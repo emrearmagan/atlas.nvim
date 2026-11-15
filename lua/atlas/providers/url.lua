@@ -65,6 +65,19 @@ function M.configured_base(provider)
 	return M.parse(base_url)
 end
 
+---@param provider AtlasProviderId
+---@return AtlasParsedUrl[]
+function M.configured_bases(provider)
+	local bases = {}
+	for _, options in ipairs(config.provider_instances(provider)) do
+		local base = options.base_url and M.parse(options.base_url)
+		if base then
+			table.insert(bases, base)
+		end
+	end
+	return bases
+end
+
 ---@param parsed AtlasParsedUrl
 ---@param base AtlasParsedUrl|nil
 ---@return string|nil
@@ -94,9 +107,14 @@ end
 ---@param host string
 ---@return string
 function M.base_url(provider, host)
-	local configured = (config.provider_options(provider) or {}).base_url
-	configured = type(configured) == "string" and configured:gsub("/+$", "") or ""
-	return configured ~= "" and configured or "https://" .. host
+	for _, options in ipairs(config.provider_instances(provider)) do
+		local configured = (options.base_url or ""):gsub("/+$", "")
+		local base = configured ~= "" and M.parse(configured)
+		if base and base.host == host then
+			return configured
+		end
+	end
+	return "https://" .. host
 end
 
 return M

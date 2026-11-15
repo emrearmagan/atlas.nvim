@@ -23,7 +23,7 @@ local ROUTES = {
 ---@param parsed AtlasParsedUrl|nil
 ---@return AtlasTarget|nil, string|nil
 function M.resolve(value, parsed)
-	if parsed == nil or parsed.host ~= client.hostname() then
+	if parsed == nil or not vim.tbl_contains(client.hostnames(), parsed.host) then
 		return nil, nil
 	end
 
