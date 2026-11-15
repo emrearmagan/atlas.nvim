@@ -27,6 +27,9 @@ M.statusline = statusline.new({
 			end
 		end,
 		components.user,
+		function()
+			return pulls_state.instance
+		end,
 		function(ctx)
 			if vim.bo[ctx.buf].filetype == "atlas-ui.detail" then
 				return components.hints(ctx.buf, require("atlas.pulls.ui.detail.keymaps").hints())
