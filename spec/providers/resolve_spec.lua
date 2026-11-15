@@ -334,10 +334,18 @@ describe("providers.resolve", function()
 			)
 		end)
 
-		it("rejects other hosts", function()
-			local target, err = providers.resolve("https://jira.other.example.com/browse/ATLAS-123")
+		it("rejects other hosts unless they are configured as an instance", function()
+			local value = "https://jira.other.example.com/browse/ATLAS-123"
+			local target, err = providers.resolve(value)
 			assert.is_nil(target)
 			assert.are.equal("Unsupported Atlas URL", err)
+
+			config.options.providers.jira.instances = {
+				work = { base_url = "https://jira.other.example.com", token = "token" },
+			}
+			target = providers.resolve(value)
+			---@cast target -nil
+			assert.are.equal("ATLAS-123", target.id)
 		end)
 	end)
 
@@ -392,10 +400,18 @@ describe("providers.resolve", function()
 			assert.is_nil(providers.resolve(base .. "/commits"))
 		end)
 
-		it("rejects other organizations", function()
-			local target, err = providers.resolve("https://dev.azure.com/other/platform/_git/api/pullrequest/17")
+		it("rejects other organizations unless they are configured as an instance", function()
+			local value = "https://dev.azure.com/other/platform/_git/api/pullrequest/17"
+			local target, err = providers.resolve(value)
 			assert.is_nil(target)
 			assert.are.equal("Azure DevOps URL organization does not match providers.azure.base_url", err)
+
+			config.options.providers.azure.instances = {
+				other = { base_url = "https://dev.azure.com/other", token = "token" },
+			}
+			target = providers.resolve(value)
+			---@cast target -nil
+			assert.are.equal(17, target.id)
 		end)
 	end)
 end)

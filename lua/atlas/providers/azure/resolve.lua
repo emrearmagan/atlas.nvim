@@ -34,8 +34,12 @@ function M.resolve(value, parsed)
 		return nil, "Unsupported Azure DevOps URL. Expected a repository, pull request, or work item URL"
 	end
 
-	local base = url.configured_base("azure")
-	if base and base.path:lower() ~= "/" .. organization:lower() then
+	local bases = url.configured_bases("azure")
+	local known = #bases == 0
+	for _, base in ipairs(bases) do
+		known = known or base.path:lower() == "/" .. organization:lower()
+	end
+	if not known then
 		return nil, "Azure DevOps URL organization does not match providers.azure.base_url"
 	end
 

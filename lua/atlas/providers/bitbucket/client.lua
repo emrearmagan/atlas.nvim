@@ -78,7 +78,8 @@ end
 ---@param key string
 ---@return string
 local function cache_key(key)
-	return "bitbucket:" .. key
+	local bb = config.provider_options("bitbucket") or {}
+	return "bitbucket:" .. tostring(bb.user or "") .. ":" .. key
 end
 
 ---@param key string
