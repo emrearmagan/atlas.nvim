@@ -470,23 +470,7 @@ end
 ---@param id AtlasProviderId
 ---@return table|nil
 function M.provider_options(id)
-	local providers = type(M.options.providers) == "table" and M.options.providers or nil
-	local options = providers and providers[id] or nil
-	return type(options) == "table" and options or nil
-end
-
----@param id AtlasProviderId
----@return table[]
-function M.provider_instances(id)
-	local providers = type(M.options.providers) == "table" and M.options.providers or nil
-	local options = providers and providers[id] or nil
-	if type(options) ~= "table" then
-		return {}
-	end
-
-	local instances = vim.tbl_values(options.instances or {})
-	table.insert(instances, 1, options)
-	return instances
+	return require("atlas.providers.instances").options(id)
 end
 
 ---@param id AtlasProviderId

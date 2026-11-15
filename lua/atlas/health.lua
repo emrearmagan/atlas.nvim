@@ -146,14 +146,18 @@ local function check_github()
 end
 
 local function check_gitlab()
-	local provider = config.provider_options("gitlab")
-	if provider == nil then
+	local provider = config.options.providers and config.options.providers.gitlab
+	if type(provider) ~= "table" then
 		vim.health.info("GitLab not configured")
 		return
 	end
 
 	check_credentials(provider, { "base_url", "token" }, "GitLab")
 	check_https_url(provider.base_url, "providers.gitlab.base_url")
+	for name, instance in pairs(provider.instances or {}) do
+		check_credentials(instance, { "base_url", "token" }, "GitLab instance " .. name)
+		check_https_url(instance.base_url, string.format("providers.gitlab.instances.%s.base_url", name))
+	end
 	check_provider_views("gitlab")
 end
 

@@ -351,6 +351,10 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
       -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
       token = vim.env.GITLAB_TOKEN,
       cache_ttl = 300, -- Set to 0 to disable caching.
+      -- More GitLab instances, see `:Atlas switch`.
+      instances = {
+        -- work = { base_url = "https://gitlab.company.com", token = vim.env.GITLAB_WORK_TOKEN },
+      },
     },
 
     ---@type AtlasBitbucketConfig

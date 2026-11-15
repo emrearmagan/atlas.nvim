@@ -2,6 +2,7 @@ local M = {}
 
 local cache = require("atlas.core.cache")
 local config = require("atlas.config")
+local instances = require("atlas.providers.instances")
 local logger = require("atlas.core.logger")
 local memory = require("atlas.core.memory_cache")
 
@@ -29,11 +30,13 @@ end
 
 ---@return string[]
 function M.hostnames()
-	local instances = config.provider_instances("github")
-	if #instances == 0 then
+	local list = instances.list("github")
+	if #list == 0 then
 		return { M.hostname() }
 	end
-	return vim.tbl_map(hostname_of, instances)
+	return vim.tbl_map(function(instance)
+		return hostname_of(instance.options)
+	end, list)
 end
 
 ---@param key string

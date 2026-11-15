@@ -85,7 +85,7 @@ end
 ---@param key string
 ---@return string
 local function cache_key(key)
-	return "gitlab:" .. key
+	return "gitlab:" .. M.base_url() .. ":" .. key
 end
 
 ---@param key string
