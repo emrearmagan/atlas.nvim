@@ -195,6 +195,23 @@ _G.vim = {
 		return keys
 	end,
 
+	tbl_values = function(t)
+		local values = {}
+		for _, v in pairs(t) do
+			table.insert(values, v)
+		end
+		return values
+	end,
+
+	tbl_contains = function(t, value)
+		for _, v in pairs(t) do
+			if v == value then
+				return true
+			end
+		end
+		return false
+	end,
+
 	env = { HOME = os.getenv("HOME") or "" },
 
 	json = { encode = json_encode },

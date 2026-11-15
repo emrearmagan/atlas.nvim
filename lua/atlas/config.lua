@@ -476,6 +476,20 @@ function M.provider_options(id)
 end
 
 ---@param id AtlasProviderId
+---@return table[]
+function M.provider_instances(id)
+	local providers = type(M.options.providers) == "table" and M.options.providers or nil
+	local options = providers and providers[id] or nil
+	if type(options) ~= "table" then
+		return {}
+	end
+
+	local instances = vim.tbl_values(options.instances or {})
+	table.insert(instances, 1, options)
+	return instances
+end
+
+---@param id AtlasProviderId
 ---@param domain "pulls"|"issues"
 ---@return table|nil
 function M.domain_options(id, domain)
@@ -504,8 +518,8 @@ function M.setup(opts)
 	end
 
 	-- " example.atlassian.net/ " -> https://example.atlassian.net
-	for _, id in ipairs({ "azure", "gitlab", "jira" }) do
-		local options = M.provider_options(id) or {}
+	---@param options table
+	local function normalize_base_url(options)
 		if type(options.base_url) == "string" then
 			local base_url = vim.trim(options.base_url):gsub("/+$", "")
 			if base_url ~= "" and not base_url:match("^%a+://") then
@@ -513,6 +527,15 @@ function M.setup(opts)
 			end
 
 			options.base_url = base_url
+		end
+	end
+
+	for _, options in pairs(M.options.providers or {}) do
+		if type(options) == "table" then
+			normalize_base_url(options)
+			for _, instance in pairs(options.instances or {}) do
+				normalize_base_url(instance)
+			end
 		end
 	end
 end

@@ -8,10 +8,10 @@ local memory = require("atlas.core.memory_cache")
 local DEFAULT_HOST = "github.com"
 local DEFAULT_CACHE_TTL = 300
 
+---@param options AtlasGitHubConfig|nil
 ---@return string
-function M.hostname()
-	local options = config.provider_options("github") or {}
-	local hostname = options.hostname
+local function hostname_of(options)
+	local hostname = (options or {}).hostname
 	if hostname == nil or hostname == "" then
 		hostname = vim.env.GH_HOST
 	end
@@ -20,6 +20,20 @@ function M.hostname()
 	end
 
 	return (vim.trim(hostname):lower():gsub("^%a+://", ""):gsub("/.*$", ""))
+end
+
+---@return string
+function M.hostname()
+	return hostname_of(config.provider_options("github"))
+end
+
+---@return string[]
+function M.hostnames()
+	local instances = config.provider_instances("github")
+	if #instances == 0 then
+		return { M.hostname() }
+	end
+	return vim.tbl_map(hostname_of, instances)
 end
 
 ---@param key string
