@@ -67,7 +67,7 @@ end
 ---@param key string
 ---@return string
 local function cache_key(key)
-	return "jira:" .. key
+	return "jira:" .. M.base_url() .. ":" .. key
 end
 
 ---@param key string

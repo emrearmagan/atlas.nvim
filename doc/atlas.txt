@@ -10,6 +10,7 @@ CONTENTS                                                       *atlas-contents*
   2. Installation ........................... |atlas-installation|
      Requirements ........................... |atlas-requirements|
   3. Configuration .......................... |atlas-configuration|
+     Multiple instances ..................... |atlas-instances|
      Statusline ............................. |atlas-statusline|
      Custom actions ......................... |atlas-custom-actions|
   4. Pulls .................................. |atlas-pulls|
@@ -95,6 +96,7 @@ up and what's missing.
       listed_buffer = false,
     },
 
+    -- See |atlas-instances| to add more accounts or servers per provider.
     providers = {
       ---@type AtlasBitbucketConfig
       bitbucket = {
@@ -114,13 +116,6 @@ up and what's missing.
         -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
         token = vim.env.GITLAB_TOKEN,
         cache_ttl = 300, -- Set to 0 to disable caching.
-        -- More GitLab instances, see `:Atlas switch`.
-        instances = {
-          -- work = {
-          --   base_url = "https://gitlab.company.com",
-          --   token = vim.env.GITLAB_WORK_TOKEN,
-          -- },
-        },
       },
       ---@type AtlasAzureConfig
       azure = {
@@ -147,6 +142,28 @@ up and what's missing.
     -- See |atlas-issues-configuration|.
     issues = { },
   })
+<
+
+------------------------------------------------------------------------------
+MULTIPLE INSTANCES                                           *atlas-instances*
+
+Each provider can list more `instances`, for example a company GitLab next to
+gitlab.com. An instance takes the same fields as its provider. Switch between
+them with `:Atlas switch`.
+
+>lua
+  providers = {
+    gitlab = {
+      base_url = "https://gitlab.com",
+      token = vim.env.GITLAB_TOKEN,
+      instances = {
+        work = {
+          base_url = "https://gitlab.company.com",
+          token = vim.env.GITLAB_WORK_TOKEN,
+        },
+      },
+    },
+  },
 <
 
 ------------------------------------------------------------------------------

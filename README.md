@@ -337,6 +337,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     listed_buffer = false,
   },
 
+  -- See Multiple Instances below to add more accounts or servers per provider.
   providers = {
     ---@type AtlasGitHubConfig
     github = {
@@ -351,10 +352,6 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
       -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
       token = vim.env.GITLAB_TOKEN,
       cache_ttl = 300, -- Set to 0 to disable caching.
-      -- More GitLab instances, see `:Atlas switch`.
-      instances = {
-        -- work = { base_url = "https://gitlab.company.com", token = vim.env.GITLAB_WORK_TOKEN },
-      },
     },
 
     ---@type AtlasBitbucketConfig
@@ -393,6 +390,21 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 }
 ```
 
+### Multiple Instances
+
+Each provider can list more `instances`, for example a company GitLab next to gitlab.com. An instance takes the same fields as its provider. Switch between them with `:Atlas switch`.
+
+```lua
+providers = {
+  gitlab = {
+    base_url = "https://gitlab.com",
+    token = vim.env.GITLAB_TOKEN,
+    instances = {
+      work = { base_url = "https://gitlab.company.com", token = vim.env.GITLAB_WORK_TOKEN },
+    },
+  },
+},
+```
 ### Statusline
 
 Atlas shows its own statusline in its windows. You can turn it off or change what it shows.
