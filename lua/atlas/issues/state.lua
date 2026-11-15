@@ -13,6 +13,7 @@
 ---@field collapsed_issue_keys table<string, boolean>
 ---@field board_column integer
 ---@field provider IssuesProvider|nil
+---@field instance string|nil
 ---@field views IssuesViewConfig[]
 ---@field starred_items AtlasStarredItem[]
 ---@field reloading_issue_keys table<string, boolean>
@@ -32,6 +33,7 @@ local M = {
 	collapsed_issue_keys = {},
 	board_column = 1,
 	provider = nil,
+	instance = nil,
 	views = {},
 	starred_items = {},
 	reloading_issue_keys = {},

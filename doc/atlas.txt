@@ -929,6 +929,9 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         Clear all Atlas data, or only cached data and cloned repositories,
         notes, locally saved reviewed file marks, or locally starred items.
 
+:Atlas switch [provider] [instance]
+        Switch a provider to another configured instance.
+
 :Atlas logs
         Toggle the Atlas log buffer.
 

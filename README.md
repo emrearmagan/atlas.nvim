@@ -405,6 +405,7 @@ providers = {
   },
 },
 ```
+
 ### Statusline
 
 Atlas shows its own statusline in its windows. You can turn it off or change what it shows.
@@ -1039,6 +1040,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
+- `:Atlas switch [provider] [instance]` - Switch a provider to another configured instance
 - `:Atlas logs` - Toggle Atlas logs
 - `:Atlas console` - Open the latest command output
 

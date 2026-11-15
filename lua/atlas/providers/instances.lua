@@ -24,7 +24,12 @@ function M.list(id)
 		return {}
 	end
 
-	local names = vim.tbl_keys(options.instances or {})
+	local names = {}
+	for name, instance in pairs(options.instances or {}) do
+		if type(instance) == "table" then
+			table.insert(names, name)
+		end
+	end
 	table.sort(names)
 	local list = { { name = "default", options = options } }
 	for _, name in ipairs(names) do
