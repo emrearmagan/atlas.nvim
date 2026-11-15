@@ -275,6 +275,21 @@ M.register({
 })
 
 M.register({
+	name = "switch",
+	usage = "switch [provider] [instance]",
+	description = "Switch a provider to another configured instance",
+	choices = function()
+		return require("atlas.commands.switch").choices()
+	end,
+	complete = function(arglead, args)
+		return require("atlas.commands.switch").complete(arglead, args)
+	end,
+	run = function(args)
+		return require("atlas.commands.switch").run(args[1] and args[1]:lower() or nil, args[2])
+	end,
+})
+
+M.register({
 	name = "console",
 	description = "Open the latest command output",
 	run = function()

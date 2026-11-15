@@ -14,6 +14,8 @@ describe("providers.instances", function()
 					instances = {
 						work = { base_url = "https://gitlab.example.com", token = "token" },
 						client = { base_url = "https://client.example.com", token = "token" },
+						---@diagnostic disable-next-line: assign-type-mismatch
+						token = "token",
 					},
 				},
 			},
@@ -25,7 +27,7 @@ describe("providers.instances", function()
 		config.options = original_options
 	end)
 
-	it("lists the provider's own config first, then its instances by name", function()
+	it("lists the provider's own config first, then its named instances", function()
 		local names = vim.tbl_map(function(instance)
 			return instance.name
 		end, instances.list("gitlab"))
