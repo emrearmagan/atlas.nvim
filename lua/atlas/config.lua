@@ -15,6 +15,7 @@
 ---@field layout AtlasPullsViewLayout|nil
 ---@field current_repo boolean|nil
 ---@field search string|nil
+---@field instance "default"|string|nil
 ---@field _states PullsStateFilter[]|nil
 
 ---@class AtlasIssuesViewConfig
@@ -22,6 +23,7 @@
 ---@field key string|nil
 ---@field layout AtlasIssuesViewLayout|nil
 ---@field search string|nil
+---@field instance "default"|string|nil
 
 ---@class AtlasPullsRepoConfig
 ---@field settings table<string, AtlasPullsRepoSettings>|nil

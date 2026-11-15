@@ -149,7 +149,8 @@ MULTIPLE INSTANCES                                           *atlas-instances*
 
 Each provider can list more `instances`, for example a company GitLab next to
 gitlab.com. An instance takes the same fields as its provider. Switch between
-them with `:Atlas switch`.
+them with `:Atlas switch`. A view with `instance = "work"` only shows while
+that instance is active.
 
 >lua
   providers = {

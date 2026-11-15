@@ -392,7 +392,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 
 ### Multiple Instances
 
-Each provider can list more `instances`, for example a company GitLab next to gitlab.com. An instance takes the same fields as its provider. Switch between them with `:Atlas switch`.
+Each provider can list more `instances`, for example a company GitLab next to gitlab.com. An instance takes the same fields as its provider. Switch between them with `:Atlas switch`. A view with `instance = "work"` only shows while that instance is active.
 
 ```lua
 providers = {

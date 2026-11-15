@@ -97,7 +97,9 @@ function M.init(provider, opts)
 	end
 	state.provider = provider
 	state.instance = instance
-	state.views = provider.views()
+	state.views = vim.tbl_filter(function(view)
+		return view.instance == nil or view.instance == (instance or "default")
+	end, provider.views())
 	state.error = nil
 	state.pulls = {}
 	state.current_page = 1
