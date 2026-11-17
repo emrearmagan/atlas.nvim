@@ -500,7 +500,8 @@ Uses the `gh` CLI. No tokens to configure in the plugin - run
           -- current_repo = true, -- Limit this view to the local repository.
           search = "author:@me sort:updated-desc" },
         { name = "Team",   key = "2", layout = "compact",
-          search = "org:your-org sort:updated-desc" },
+          search = "org:your-org sort:updated-desc",
+          instance = "work" }, -- Only shown while the work instance is active.
         { name = "Repo",   key = "3", layout = "grouped",
           search = "repo:your-org/your-repo" },
       },
@@ -540,6 +541,7 @@ Bitbucket Cloud only. Auth uses an API token.
           key    = "1",
           layout = "grouped",
           search = 'project:your-workspace/TEAM destination.branch.name = "main"',
+          instance = "work", -- Only shown while the work instance is active.
         },
       },
       bookmarks = {
@@ -575,7 +577,8 @@ self-hosted URL.
         { name = "GitLab",    key = "G", project = "gitlab-org/gitlab",
           target_branch = "main" },
         -- Projects directly in a group:
-        { name = "GitLab Org", key = "O", group = "gitlab-org" },
+        { name = "GitLab Org", key = "O", group = "gitlab-org",
+          instance = "work" }, -- Only shown while the work instance is active.
       },
       bookmarks = {
         -- key   = "S",      -- default
@@ -615,6 +618,7 @@ AZURE DEVOPS PULLS                                          *atlas-pulls-azure*
           extra_params = {
             ["searchCriteria.targetRefName"] = "refs/heads/main",
           },
+          instance = "work", -- Only shown while the work instance is active.
         },
       },
     },
@@ -681,7 +685,8 @@ overview tab can toggle between Markdown and ADF to inspect the conversion.
         { name = "My Board",  key = "M", layout = "board",
           jql = "project = KAN AND assignee = currentUser() ORDER BY updated DESC" },
         { name = "Team Board", key = "T", layout = "compact",
-          jql = "project = KAN ORDER BY updated DESC" },
+          jql = "project = KAN ORDER BY updated DESC",
+          instance = "work" }, -- Only shown while the work instance is active.
       },
       bookmarks = {
         -- key   = "J",   -- default
@@ -768,7 +773,8 @@ issue search expression.
         { name = "Created",  key = "2", layout = "compact",
           search = "author:@me is:open" },
         { name = "Mentions", key = "3", layout = "plain",
-          search = "mentions:@me is:open" },
+          search = "mentions:@me is:open",
+          instance = "work" }, -- Only shown while the work instance is active.
       },
       bookmarks = {
         -- key   = "S",      -- default
@@ -800,7 +806,8 @@ Uses the shared `providers.gitlab` authentication from |atlas-configuration|.
         { name = "Created",  key = "2",
           scope = "created_by_me", state = "opened" },
         { name = "All open", key = "3",
-          scope = "all", state = "opened" },
+          scope = "all", state = "opened",
+          instance = "work" }, -- Only shown while the work instance is active.
       },
       bookmarks = {
         -- key   = "S",      -- default
@@ -836,6 +843,7 @@ Comments: https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/g
           key = "1",
           project = "YourProject",
           -- current_repo = true, -- Use the project of the local repository instead of project.
+          -- instance = "work", -- Only shown while the work instance is active.
           search = [[
             SELECT [System.Id] FROM WorkItems
             WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me
