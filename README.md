@@ -581,6 +581,7 @@ pulls = {
         key = "2",
         layout = "compact",
         search = "org:your-org sort:updated-desc",
+        instance = "work", -- Only shown while the work instance is active.
       },
       {
         name = "Repo",
@@ -633,6 +634,7 @@ pulls = {
         key = "1",
         layout = "grouped",
         search = 'project:your-workspace/TEAM destination.branch.name = "main"',
+        instance = "work", -- Only shown while the work instance is active.
       },
     },
 
@@ -693,6 +695,7 @@ pulls = {
         name = "GitLab Org",
         key = "O",
         group = "gitlab-org",
+        instance = "work", -- Only shown while the work instance is active.
       },
     },
 
@@ -742,6 +745,7 @@ pulls = {
         extra_params = {
           ["searchCriteria.targetRefName"] = "refs/heads/main",
         },
+        instance = "work", -- Only shown while the work instance is active.
       },
     },
   },
@@ -794,6 +798,7 @@ issues = {
         key = "T",
         layout = "compact",
         jql = "project = KAN ORDER BY updated DESC",
+        instance = "work", -- Only shown while the work instance is active.
       },
     },
 
@@ -913,6 +918,7 @@ issues = {
         key = "3",
         layout = "plain",
         search = "mentions:@me is:open",
+        instance = "work", -- Only shown while the work instance is active.
       },
     },
 
@@ -964,6 +970,7 @@ issues = {
         key = "3",
         scope = "all",
         state = "opened",
+        instance = "work", -- Only shown while the work instance is active.
       },
     },
 
@@ -1004,6 +1011,7 @@ issues = {
         key = "1",
         project = "YourProject",
         -- current_repo = true, -- Use the project of the local repository instead of project.
+        -- instance = "work", -- Only shown while the work instance is active.
         search = [[
           SELECT [System.Id] FROM WorkItems
           WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me
