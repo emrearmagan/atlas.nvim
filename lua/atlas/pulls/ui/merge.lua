@@ -37,26 +37,6 @@ local function defaults(pr)
 	}
 end
 
----@param pr PullRequest
----@param commits PullsCommit[]
----@return string
-local function squash_message(pr, commits)
-	if #commits == 0 then
-		return pr.title
-	end
-	if #commits == 1 then
-		local message = vim.trim(commits[1].message):gsub("\r\n", "\n")
-		return message
-	end
-	local messages = {}
-	-- Provider commit lists are newest first; compose the message oldest first.
-	for i = #commits, 1, -1 do
-		local text = vim.trim(commits[i].message):gsub("\r\n", "\n")
-		messages[#messages + 1] = "* " .. text:gsub("\n([^\n])", "\n  %1")
-	end
-	return pr.title .. "\n\n" .. table.concat(messages, "\n")
-end
-
 ---@param state PullsMergeState
 ---@return string
 local function read_message(state)
@@ -127,7 +107,7 @@ local function load_message(state)
 		end
 	end
 
-	if not core.fetch_merge_message and method == "merge" then
+	if not core.fetch_merge_message then
 		finish(state.pr.title)
 		return
 	end
@@ -135,21 +115,14 @@ local function load_message(state)
 	state.status = "loading"
 	render(state, "Loading commit messages...")
 
-	if core.fetch_merge_message then
-		core.fetch_merge_message(state.pr, method, function(message, err)
-			if not message then
-				finish(state.pr.title, err)
-			elseif message.body == "" then
-				finish(message.title)
-			else
-				finish(message.title .. "\n\n" .. message.body)
-			end
-		end)
-		return
-	end
-
-	core.fetch_commits(state.pr, { force_refresh = true }, function(commits, err)
-		finish(squash_message(state.pr, commits or {}), err)
+	core.fetch_merge_message(state.pr, method, function(message, err)
+		if not message then
+			finish(state.pr.title, err)
+		elseif message.body == "" then
+			finish(message.title)
+		else
+			finish(message.title .. "\n\n" .. message.body)
+		end
 	end)
 end
 

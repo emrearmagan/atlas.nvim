@@ -13,6 +13,17 @@ query($path:ID!,$iid:String!){
 }
 ]]
 
+local MERGE_MESSAGE_QUERY = [[
+query($path:ID!,$iid:String!){
+  project(fullPath:$path){
+    mergeRequest(iid:$iid){
+      defaultMergeCommitMessage
+      defaultSquashCommitMessage
+    }
+  }
+}
+]]
+
 ---@param pr PullRequest
 ---@return string project_path, integer iid
 local function project_iid(pr)
@@ -62,6 +73,30 @@ function M.fetch_commits(pr, opts, on_done)
 		on_done(commits, nil)
 	end, {
 		action = "Fetch MR commits",
+		project_path = path,
+		iid = iid,
+	})
+end
+
+---@param pr PullRequest
+---@param method AtlasMergeMethod
+---@param on_done fun(message: { title: string, body: string }|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_merge_message(pr, method, on_done)
+	local path, iid = project_iid(pr)
+	return service.graphql(MERGE_MESSAGE_QUERY, { path = path, iid = tostring(iid) }, function(result, err)
+		local merge_request = json.nilify(json.safe_table(json.safe_table(result).project).mergeRequest)
+		if err or not merge_request then
+			on_done(nil, err or "GitLab did not return the merge request")
+			return
+		end
+
+		local field = method == "squash" and "defaultSquashCommitMessage" or "defaultMergeCommitMessage"
+		local message = vim.trim(json.safe_str(merge_request[field]) or pr.title)
+		local title, body = message:match("^([^\n]*)\n*(.*)$")
+		on_done({ title = title, body = body }, nil)
+	end, {
+		action = "Fetch MR merge message",
 		project_path = path,
 		iid = iid,
 	})
