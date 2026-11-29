@@ -5,12 +5,13 @@ local modules = {
 	"atlas.providers.github.completion.users",
 	"atlas.providers.github.completion.issues",
 	"atlas.providers.github.completion.pulls",
+	"atlas.providers.github.completion.references",
 	"atlas.ui.shared.icons",
 }
 
 describe("GitHub completion", function()
 	local saved, source, calls, failure, repository_users, participants, reviewers
-	local issue_source, pull_source, reference_response
+	local issue_source, pull_source, reference_response, request_handle, lookup_response, timers, saved_uv
 
 	before_each(function()
 		saved = {}
@@ -23,6 +24,25 @@ describe("GitHub completion", function()
 		participants = {}
 		reviewers = {}
 		reference_response = { issues = { { number = 42, title = "Fix login", state = "OPEN" } }, pulls = {} }
+		request_handle = { cancel = function() end }
+		lookup_response = nil
+		timers = {}
+		saved_uv = vim.uv
+		vim.uv = {
+			new_timer = function()
+				local timer = {}
+				function timer:start(ms, _, fn)
+					timers[#timers + 1] = { ms = ms, fn = fn, timer = self }
+				end
+				function timer:stop()
+					self.stopped = true
+				end
+				function timer:close()
+					self.closed = true
+				end
+				return timer
+			end,
+		}
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
 				return name, "hl_" .. name
@@ -39,6 +59,15 @@ describe("GitHub completion", function()
 			gh = function(args, done)
 				calls[#calls + 1] = args
 				local command = table.concat(args, " ")
+				if command:find("    issueOrPullRequest(number: $number) {", 1, true) then
+					if not lookup_response then
+						done(nil, "Could not resolve to an issue or pull request")
+						return request_handle
+					end
+					local node = command:find("... on Issue", 1, true) and lookup_response.issue or lookup_response.pull
+					done({ data = { repository = { issueOrPullRequest = node or {} } } }, failure)
+					return request_handle
+				end
 				if command:find("search=repo:", 1, true) then
 					local kind = command:find(" is:pr ", 1, true) and "pulls" or "issues"
 					done({ data = { search = { nodes = reference_response[kind] } } }, failure)
@@ -63,6 +92,7 @@ describe("GitHub completion", function()
 	end)
 
 	after_each(function()
+		vim.uv = saved_uv
 		for _, name in ipairs(modules) do
 			package.loaded[name] = saved[name]
 		end
@@ -164,13 +194,29 @@ describe("GitHub completion", function()
 		assert.equal(#cases, #calls)
 	end)
 
+	local function fire()
+		local pending = timers
+		timers = {}
+		for _, entry in ipairs(pending) do
+			if not entry.timer.closed then
+				entry.fn()
+			end
+		end
+	end
+
+	local function texts(items)
+		return vim.tbl_map(function(item)
+			return item.insert_text
+		end, items)
+	end
+
 	it("fetches recent issues using repository, PR, and issue contexts", function()
 		for _, context in ipairs({
 			{ provider = "github", repository = "acme/create" },
 			{ provider = "github", pr = { id = 42, repo_full_name = "acme/pulls" } },
 			{ provider = "github", issue = { key = "acme/issues#42" } },
 		}) do
-			issue_source.complete(context, "login", function(items, err)
+			issue_source.complete(context, "", function(items, err)
 				assert.is_nil(err)
 				assert.same({
 					{
@@ -186,10 +232,11 @@ describe("GitHub completion", function()
 		for index, repo in ipairs({ "create", "pulls", "issues" }) do
 			local command = table.concat(calls[index], " ")
 			assert.truthy(command:find("search=repo:acme/" .. repo .. " is:issue sort:updated-desc", 1, true))
+			assert.truthy(command:find("first=100", 1, true))
 		end
 	end)
 
-	it("returns all cached references across typed queries and keeps repositories and kinds separate", function()
+	it("maps pull request states and keeps repositories and kinds separate", function()
 		local context = { provider = "github", repository = "acme/repo" }
 		reference_response = {
 			issues = {
@@ -204,24 +251,14 @@ describe("GitHub completion", function()
 			},
 		}
 		for _, case in ipairs({
-			{ issue_source, { "#77", "#178" }, { "issue #77", "success #178" } },
-			{
-				pull_source,
-				{ "#78", "#179", "#180", "#181" },
-				{ "pr #78", "declined_pr #179", "merged_pr #180", "draft_pr #181" },
-			},
+			{ issue_source, { "issue #77", "success #178" } },
+			{ pull_source, { "pr #78", "declined_pr #179", "merged_pr #180", "draft_pr #181" } },
 		}) do
-			for _, query in ipairs({ "", "7", "77", "Lin", "Linear" }) do
-				case[1].complete(context, query, function(items, err)
+			for _ = 1, 2 do
+				case[1].complete(context, "", function(items, err)
 					assert.is_nil(err)
 					assert.same(
 						case[2],
-						vim.tbl_map(function(item)
-							return item.insert_text
-						end, items)
-					)
-					assert.same(
-						case[3],
 						vim.tbl_map(function(item)
 							return item.icon .. " " .. item.label:match("^%S+")
 						end, items)
@@ -232,30 +269,101 @@ describe("GitHub completion", function()
 		assert.equal(2, #calls)
 		local command = table.concat(calls[2], " ")
 		assert.truthy(command:find("search=repo:acme/repo is:pr sort:updated-desc", 1, true))
+		assert.truthy(command:find("isDraft", 1, true))
 
-		for _, other in ipairs({
-			{ provider = "github", pr = { id = 7, repo_full_name = "acme/repo" } },
-			{ provider = "github", issue = { key = "acme/repo#8" } },
-		}) do
-			issue_source.complete(other, "77", function(items, err)
-				assert.is_nil(err)
-				assert.equal("#77", items[1].insert_text)
-			end)
-		end
-		assert.equal(2, #calls)
-
-		reference_response.issues = { { number = 999, title = "Other repository", state = "OPEN" } }
-		issue_source.complete({ provider = "github", repository = "acme/other" }, "Linear", function(items, err)
-			assert.is_nil(err)
-			assert.equal("#999", items[1].insert_text)
+		issue_source.complete({ provider = "github", issue = { key = "acme/repo#8" } }, "", function(items)
+			assert.equal("#77", items[1].insert_text)
 		end)
+		assert.equal(2, #calls)
+		issue_source.complete({ provider = "github", repository = "acme/other" }, "", function() end)
 		assert.equal(3, #calls)
+	end)
+
+	it("searches titles after a delay and merges results before recent references", function()
+		local context = { provider = "github", repository = "acme/repo" }
+		local items
+		issue_source.complete(context, "", function() end)
+		reference_response.issues = {
+			{ number = 7, title = "Login crash", state = "OPEN" },
+			{ number = 42, title = "Fix login", state = "OPEN" },
+		}
+		issue_source.complete(context, "Login", function(result, err)
+			assert.is_nil(err)
+			items = result
+		end)
+		assert.is_nil(items)
+		assert.equal(1, #calls)
+		assert.equal(200, timers[1].ms)
+
+		fire()
+		assert.same({ "#7", "#42" }, texts(items))
+		local command = table.concat(calls[2], " ")
+		assert.truthy(command:find('search=repo:acme/repo is:issue in:title "Login"', 1, true))
+		assert.truthy(command:find("first=20", 1, true))
+
+		items = nil
+		issue_source.complete(context, "login", function(result)
+			items = result
+		end)
+		assert.same({ "#7", "#42" }, texts(items))
+		assert.equal(0, #timers)
+		assert.equal(2, #calls)
+	end)
+
+	it("cancels a pending search before it starts", function()
+		local context = { provider = "github", repository = "acme/repo" }
+		issue_source.complete(context, "", function() end)
+		local called = false
+		local handle = issue_source.complete(context, "crash", function()
+			called = true
+		end)
+		handle.cancel()
+		fire()
+		assert.is_false(called)
+		assert.equal(1, #calls)
+		assert.is_true(timers[1] == nil)
+	end)
+
+	it("looks up typed numbers directly and falls back to recent references when missing", function()
+		local context = { provider = "github", repository = "acme/repo" }
+		lookup_response = { issue = { number = 1234, title = "Old issue", state = "CLOSED" } }
+		local items
+		for _, reference_source in ipairs({ issue_source, pull_source }) do
+			reference_source.complete(context, "1234", function(result, err)
+				assert.is_nil(err)
+				items = result
+			end)
+			fire()
+		end
+		assert.same({}, items)
+		issue_source.complete(context, "1234", function(result)
+			items = result
+		end)
+		assert.same({ "#1234", "#42" }, texts(items))
+
+		local command = table.concat(calls[2], " ")
+		assert.truthy(command:find("issueOrPullRequest", 1, true))
+		assert.truthy(command:find("owner=acme", 1, true))
+		assert.truthy(command:find("name=repo", 1, true))
+		assert.truthy(command:find("number=1234", 1, true))
+
+		lookup_response = nil
+		local before = #calls
+		for _ = 1, 2 do
+			issue_source.complete(context, "999", function(result, err)
+				assert.is_nil(err)
+				items = result
+			end)
+			fire()
+		end
+		assert.same({ "#42" }, texts(items))
+		assert.equal(before + 2, #calls)
 	end)
 
 	it("caches empty reference lists and retries failures", function()
 		reference_response.issues = {}
-		for _, query in ipairs({ "", "77" }) do
-			issue_source.complete({ provider = "github", repository = "acme/empty" }, query, function(items, err)
+		for _ = 1, 2 do
+			issue_source.complete({ provider = "github", repository = "acme/empty" }, "", function(items, err)
 				assert.is_nil(err)
 				assert.same({}, items)
 			end)
@@ -268,7 +376,8 @@ describe("GitHub completion", function()
 				assert.is_nil(items)
 				assert.equal(failure, err)
 			end)
+			fire()
 		end
-		assert.equal(3, #calls)
+		assert.equal(5, #calls)
 	end)
 end)
