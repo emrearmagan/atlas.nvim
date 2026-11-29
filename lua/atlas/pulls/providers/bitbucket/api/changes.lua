@@ -94,4 +94,35 @@ function M.fetch_commits(pr, opts, on_done)
 	end, { action = "Fetch PR commits", repo = pr.repo_full_name, id = pr.id })
 end
 
+---@param pr PullRequest
+---@param method AtlasMergeMethod
+---@param on_done fun(message: { title: string, body: string }|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_merge_message(pr, method, on_done)
+	if method == "merge" then
+		on_done({ title = pr.title, body = "" }, nil)
+		return nil
+	end
+
+	return M.fetch_commits(pr, { force_refresh = true }, function(commits, err)
+		if not commits then
+			on_done(nil, err)
+			return
+		end
+		if #commits == 1 then
+			local message = vim.trim(commits[1].message):gsub("\r\n", "\n")
+			local title, body = message:match("^([^\n]*)\n*(.*)$")
+			on_done({ title = title, body = body }, nil)
+			return
+		end
+
+		local messages = {}
+		for i = #commits, 1, -1 do
+			local text = vim.trim(commits[i].message):gsub("\r\n", "\n")
+			messages[#messages + 1] = "* " .. text:gsub("\n([^\n])", "\n  %1")
+		end
+		on_done({ title = pr.title, body = table.concat(messages, "\n") }, nil)
+	end)
+end
+
 return M

@@ -392,7 +392,7 @@ generate code for each review:
     end,
   }
 <
-`ctx` is `{ dir, repo_root, repo_full_name, pr_id, head_sha }`.
+`ctx` is `{ dir, repo_root, head_sha, pr }`, `pr` is nil without a pull request.
 
 ------------------------------------------------------------------------------
 PIPELINES                                             *atlas-pulls-pipelines*
