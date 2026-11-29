@@ -82,9 +82,8 @@ end
 ---@class AtlasWorktreeContext
 ---@field dir string
 ---@field repo_root string
----@field repo_full_name string|nil
----@field pr_id string|integer|nil
 ---@field head_sha string
+---@field pr PullRequest|nil
 
 -- Default location: <cache>/atlas/worktrees/<repo>/pr-<id>, or <repo>/<sha> without a PR.
 ---@param repo_root string
@@ -219,9 +218,8 @@ function M.claim(repo_root, head_sha, pr, cfg)
 	local ctx = {
 		dir = default_dir(repo_root, head_sha, pr),
 		repo_root = repo_root,
-		repo_full_name = pr and pr.repo_full_name,
-		pr_id = pr and pr.id,
 		head_sha = head_sha,
+		pr = pr,
 	}
 	local base, err = resolve_dir(ctx, cfg)
 	if not base then
