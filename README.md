@@ -1,4 +1,4 @@
-[![Neovim](https://img.shields.io/badge/Neovim-0.10+-blue.svg)](https://neovim.io/)
+[![Neovim](https://img.shields.io/badge/Neovim-0.11+-blue.svg)](https://neovim.io/)
 [![Version](https://img.shields.io/github/v/tag/emrearmagan/atlas.nvim.svg)](https://github.com/emrearmagan/atlas.nvim/tags)
 [![CI](https://github.com/emrearmagan/atlas.nvim/actions/workflows/ci.yml/badge.svg)](https://github.com/emrearmagan/atlas.nvim/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/emrearmagan/atlas.nvim?style=flat-square&color=blue)](LICENSE)
@@ -74,7 +74,7 @@ require("atlas").setup({})
 <details>
 <summary><strong>Requirements</strong></summary>
 
-- Neovim: `0.10+`
+- Neovim: `0.11+`
 - `git` and `curl` 7.83+ on `$PATH`
 - Jira: Jira Cloud REST API v3 (`*.atlassian.net`) or Jira Server REST API v2
 - Bitbucket: Bitbucket Cloud REST API 2.0 (`api.bitbucket.org`)
@@ -298,6 +298,8 @@ done(true, "Checks passed")
 
 Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
 
+While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. Atlas serves these completions from a built-in language server, so blink.cmp and nvim-cmp show them through their LSP source. Without a completion plugin, Atlas falls back to Neovim's built-in LSP completion.
+
 ### Bookmarks
 
 <img alt="bookmarks" src="https://github.com/user-attachments/assets/c51d1fbd-29b3-41de-a398-122caf867447" />
@@ -331,6 +333,11 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     picker = "auto",
     -- Make the main Atlas dashboard a listed buffer.
     listed_buffer = false,
+    completion = {
+      -- Built-in LSP completion in Atlas editors. "auto" enables it unless
+      -- blink.cmp, nvim-cmp or mini.completion is loaded.
+      native = "auto",
+    },
   },
 
   providers = {
@@ -1107,7 +1114,7 @@ keymaps = {
     fields = "gf", -- Jira only.
     templates = "gT",
     delete_template = "<C-d>",
-    complete = "<C-x><C-u>",
+    complete = "<C-x><C-u>", -- Only with ui.completion.native.
   },
   pulls = {
     open_diff = "gd",

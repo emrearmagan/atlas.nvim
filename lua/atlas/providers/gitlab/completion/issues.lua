@@ -47,12 +47,13 @@ return {
 			local items = {}
 			for _, item in ipairs(data.issues.nodes) do
 				local reference = "#" .. item.iid
-				local icon = icons.get(item.state == "closed" and "success" or "issue")
+				local icon, icon_hl = icons.get(item.state == "closed" and "success" or "issue")
 				items[#items + 1] = {
-					label = icon .. " " .. reference,
+					label = reference .. " " .. item.title,
+					icon = icon,
+					icon_hl = icon_hl,
 					insert_text = reference,
 					filter_text = item.iid .. " " .. item.title,
-					detail = item.title,
 				}
 			end
 			client.set_cache(key, items)
