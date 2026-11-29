@@ -346,8 +346,8 @@ end
 
 function M.check()
 	vim.health.start("Requirements")
-	if vim.fn.has("nvim-0.10") == 0 then
-		vim.health.error("Neovim >= 0.10 required")
+	if vim.fn.has("nvim-0.11") == 0 then
+		vim.health.error("Neovim >= 0.11 required")
 	else
 		vim.health.ok("Neovim version compatible")
 	end

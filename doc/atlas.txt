@@ -66,7 +66,7 @@ With vim.pack (Neovim 0.12+):
 ------------------------------------------------------------------------------
 REQUIREMENTS                                               *atlas-requirements*
 
-  - Neovim 0.10+
+  - Neovim 0.11+
   - `git` and `curl` 7.83+ on `$PATH`
   - For GitHub: the `gh` CLI, authenticated via `gh auth login`
   - For Bitbucket: Bitbucket Cloud API token (`api.bitbucket.org`)
@@ -93,6 +93,11 @@ up and what's missing.
       picker = "auto",
       -- Make the main Atlas dashboard a listed buffer.
       listed_buffer = false,
+      completion = {
+        -- Built-in LSP completion in Atlas editors. "auto" enables it unless
+        -- blink.cmp, nvim-cmp or mini.completion is loaded.
+        native = "auto",
+      },
     },
 
     providers = {
@@ -856,6 +861,15 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
 :Atlas create pr
         Create a pull request from the current branch.
 
+                                                        *atlas-completion*
+        In descriptions and comments, `#` completes issues and pull requests,
+        `@` mentions people and `:` inserts emoji. Atlas serves these from a
+        built-in language server named "atlas", so completion plugins show
+        them through their LSP source. Without one, Atlas uses
+        |vim.lsp.completion|. References show a status icon in the kind
+        column, colored in blink.cmp and the built-in completion. Other
+        plugins can read it from the `kind_icon` and `kind_hl` item fields.
+
 :Atlas create issue [provider|.]
         Create an issue. Without a provider, it uses the only one that can
         create issues or asks you to choose. `.` uses the current repository's
@@ -978,7 +992,7 @@ These `User` events fire after setup or cleanup completes:
         fields     = "gf", -- Jira only.
         templates  = "gT",
         delete_template = "<C-d>",
-        complete   = "<C-x><C-u>",
+        complete   = "<C-x><C-u>", -- Only with ui.completion.native.
       },
       pulls = {
         open_diff              = "gd",

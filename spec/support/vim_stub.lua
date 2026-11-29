@@ -92,6 +92,10 @@ _G.vim = {
 		return value:match("^%s*(.-)%s*$")
 	end,
 
+	pesc = function(value)
+		return (value:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"))
+	end,
+
 	fs = {
 		basename = function(path)
 			return path:match("[^/]*$")
