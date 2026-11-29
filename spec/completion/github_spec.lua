@@ -1,3 +1,5 @@
+local timers = require("spec.support.timers")
+
 local modules = {
 	"atlas.providers.github.client",
 	"atlas.providers.github.users",
@@ -11,7 +13,7 @@ local modules = {
 
 describe("GitHub completion", function()
 	local saved, source, calls, failure, repository_users, participants, reviewers
-	local issue_source, pull_source, reference_response, request_handle, lookup_response, timers, saved_uv
+	local issue_source, pull_source, reference_response, request_handle, lookup_response
 
 	before_each(function()
 		saved = {}
@@ -26,23 +28,7 @@ describe("GitHub completion", function()
 		reference_response = { issues = { { number = 42, title = "Fix login", state = "OPEN" } }, pulls = {} }
 		request_handle = { cancel = function() end }
 		lookup_response = nil
-		timers = {}
-		saved_uv = vim.uv
-		vim.uv = {
-			new_timer = function()
-				local timer = {}
-				function timer:start(ms, _, fn)
-					timers[#timers + 1] = { ms = ms, fn = fn, timer = self }
-				end
-				function timer:stop()
-					self.stopped = true
-				end
-				function timer:close()
-					self.closed = true
-				end
-				return timer
-			end,
-		}
+		timers.install()
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
 				return name, "hl_" .. name
@@ -92,7 +78,7 @@ describe("GitHub completion", function()
 	end)
 
 	after_each(function()
-		vim.uv = saved_uv
+		timers.restore()
 		for _, name in ipairs(modules) do
 			package.loaded[name] = saved[name]
 		end
@@ -194,15 +180,7 @@ describe("GitHub completion", function()
 		assert.equal(#cases, #calls)
 	end)
 
-	local function fire()
-		local pending = timers
-		timers = {}
-		for _, entry in ipairs(pending) do
-			if not entry.timer.closed then
-				entry.fn()
-			end
-		end
-	end
+	local fire = timers.fire
 
 	local function texts(items)
 		return vim.tbl_map(function(item)
@@ -293,7 +271,7 @@ describe("GitHub completion", function()
 		end)
 		assert.is_nil(items)
 		assert.equal(1, #calls)
-		assert.equal(200, timers[1].ms)
+		assert.equal(200, timers.pending()[1].ms)
 
 		fire()
 		assert.same({ "#7", "#42" }, texts(items))
@@ -306,7 +284,32 @@ describe("GitHub completion", function()
 			items = result
 		end)
 		assert.same({ "#7", "#42" }, texts(items))
-		assert.equal(0, #timers)
+		assert.equal(0, #timers.pending())
+		assert.equal(2, #calls)
+	end)
+
+	it("skips the search when the buffer changed during the delay", function()
+		local context = { provider = "github", repository = "acme/repo" }
+		local stale = true
+		local request = {
+			stale = function()
+				return stale
+			end,
+		}
+		issue_source.complete(context, "", function() end)
+		local items
+		for _ = 1, 2 do
+			issue_source.complete(context, "crash", function(result, err)
+				assert.is_nil(err)
+				items = result
+			end, request)
+			fire()
+			assert.same({ "#42" }, texts(items))
+			assert.equal(1, #calls)
+		end
+		stale = false
+		issue_source.complete(context, "crash", function() end, request)
+		fire()
 		assert.equal(2, #calls)
 	end)
 
@@ -321,7 +324,7 @@ describe("GitHub completion", function()
 		fire()
 		assert.is_false(called)
 		assert.equal(1, #calls)
-		assert.is_true(timers[1] == nil)
+		assert.equal(0, #timers.pending())
 	end)
 
 	it("looks up typed numbers directly and falls back to recent references when missing", function()

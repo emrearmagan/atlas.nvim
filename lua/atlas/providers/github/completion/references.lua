@@ -1,10 +1,8 @@
 local client = require("atlas.providers.github.client")
 local issue_mapper = require("atlas.issues.providers.github.api.mapper")
-local requests = require("atlas.core.requests")
+local references = require("atlas.completion.references")
 
 local M = {}
-
-M.SEARCH_DELAY_MS = 200
 
 local SEARCH_QUERY = [[
 query($search: String!, $first: Int!) {
@@ -100,46 +98,13 @@ local function lookup(kind, repository, number, done)
 	end, { action = "Complete " .. kind.label, repo = repository, number = number })
 end
 
----@param key string
----@param fetch fun(done: fun(items: AtlasCompletionItem[]|nil, err: string|nil)): { cancel: fun() }|nil
----@param done fun(items: AtlasCompletionItem[]|nil, err: string|nil)
-local function cached(key, fetch, done)
-	local items, found = client.get_cache(key)
-	if found then
-		done(items, nil)
-		return nil
-	end
-	return fetch(function(result, err)
-		if result then
-			client.set_cache(key, result)
-		end
-		done(result, err)
-	end)
-end
-
----@param found AtlasCompletionItem[]
----@param recent AtlasCompletionItem[]
----@return AtlasCompletionItem[]
-local function merge(found, recent)
-	local seen, items = {}, {}
-	for _, list in ipairs({ found, recent }) do
-		for _, item in ipairs(list) do
-			if not seen[item.insert_text] then
-				seen[item.insert_text] = true
-				items[#items + 1] = item
-			end
-		end
-	end
-	return items
-end
-
 ---@param kind AtlasGithubReferenceKind
 ---@return AtlasCompletionSource
 function M.source(kind)
 	return {
 		triggers = { "#" },
 
-		complete = function(context, query, done)
+		complete = function(context, query, done, request)
 			local repository = context.repository
 				or (context.pr and context.pr.repo_full_name)
 				or (context.issue and issue_mapper.parse_key(context.issue.key))
@@ -148,36 +113,23 @@ function M.source(kind)
 				return
 			end
 
-			local key = "github:completion:" .. kind.name .. ":" .. repository
-			local function recent(callback)
-				return cached(key, function(fetched)
+			return references.complete({
+				cache = client,
+				key = "github:completion:" .. kind.name .. ":" .. repository,
+				recent = function(fetched)
 					return search(kind, repository, "sort:updated-desc", 100, fetched)
-				end, callback)
-			end
-			if query == "" then
-				return recent(done)
-			end
-
-			local function find(callback)
-				return cached(key .. ":" .. query:lower(), function(fetched)
-					return requests.delay(M.SEARCH_DELAY_MS, function(delayed)
-						if query:match("^%d+$") then
-							return lookup(kind, repository, query, delayed)
+				end,
+				find = function(text)
+					if text:match("^%d+$") then
+						return function(fetched)
+							return lookup(kind, repository, text, fetched)
 						end
-						return search(kind, repository, 'in:title "' .. query .. '"', 20, delayed)
-					end, fetched)
-				end, callback)
-			end
-
-			local scope = requests.new()
-			scope.all({ recent = recent, found = find }, function(results, errors)
-				if errors.recent then
-					done(nil, errors.recent)
-					return
-				end
-				done(merge(results.found or {}, results.recent), nil)
-			end)
-			return scope
+					end
+					return function(fetched)
+						return search(kind, repository, 'in:title "' .. text .. '"', 20, fetched)
+					end
+				end,
+			}, query, done, request)
 		end,
 	}
 end
