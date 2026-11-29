@@ -203,8 +203,8 @@ function M.open(opts)
 		completion.attach(editor_buf, {
 			context = opts.completion.context,
 			sources = opts.completion.sources,
-			enabled = function()
-				return vim.api.nvim_win_get_cursor(0)[1] > 1
+			enabled = function(row)
+				return row > 1
 			end,
 		})
 	end

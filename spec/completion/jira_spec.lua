@@ -31,7 +31,7 @@ describe("Jira completion", function()
 		request_handle = { cancel = function() end }
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
-				return name
+				return name, "hl_" .. name
 			end,
 		}
 		package.loaded["atlas.config"] = {
@@ -204,16 +204,18 @@ describe("Jira completion", function()
 		}
 		local expected = {
 			{
-				label = "todo KAN-7",
+				label = "KAN-7 Linear issue",
+				icon = "todo",
+				icon_hl = "AtlasTextMuted",
 				insert_text = "[KAN-7](https://jira.example/jira/browse/KAN-7)",
 				filter_text = "KAN-7 Linear issue",
-				detail = "Linear issue",
 			},
 			{
-				label = "done KAN-77",
+				label = "KAN-77 Completed issue",
+				icon = "done",
+				icon_hl = "AtlasTextPositive",
 				insert_text = "[KAN-77](https://jira.example/jira/browse/KAN-77)",
 				filter_text = "KAN-77 Completed issue",
-				detail = "Completed issue",
 			},
 		}
 		for _, query in ipairs({ "", "7", "77", "Lin", "Linear" }) do

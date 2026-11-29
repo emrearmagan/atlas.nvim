@@ -150,8 +150,12 @@
 ---@field layout? fun(buf: integer, win: integer, ctx: AtlasStatuslineContext): AtlasStatuslineLayout|nil
 ---@field show_hints? boolean
 
+---@class AtlasUICompletionConfig
+---@field native boolean|"auto"|nil Use Neovim's built-in LSP completion in Atlas editors. "auto" enables it unless blink.cmp, nvim-cmp or mini.completion is loaded (default: "auto")
+
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
+---@field completion AtlasUICompletionConfig|nil
 ---@field picker AtlasPickerName|nil
 ---@field listed_buffer boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
 
@@ -171,6 +175,9 @@ local defaults = {
 			enable = true,
 			layout = nil,
 			show_hints = false,
+		},
+		completion = {
+			native = "auto",
 		},
 		picker = "auto",
 		listed_buffer = false,
