@@ -1,6 +1,7 @@
 local M = {}
 
 local notify = require("atlas.core.notify")
+local border = require("atlas.ui.border")
 local statusline = require("atlas.ui.statusline")
 local icons = require("atlas.ui.shared.icons")
 local utils = require("atlas.ui.shared.utils")
@@ -332,7 +333,7 @@ function M.open(provider, on_update)
 		width = width,
 		height = height,
 		style = "minimal",
-		border = "rounded",
+		border = border.get(),
 		title = window_title(provider),
 		title_pos = "center",
 		footer = build_footer_text(provider),
