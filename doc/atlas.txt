@@ -377,7 +377,9 @@ by default.
 The diff uses a detached worktree at the head revision, removed when the diff
 closes. The default directory is
 `stdpath("cache")/atlas/worktrees/<repo>/pr-<id>`, or
-`stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request.
+`stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request. The
+diff tab uses the worktree as its working directory, so tools such as task
+runners and terminals act on the reviewed code.
 
 Configure it under `pulls.worktree`, for example to reuse your dependencies and
 generate code for each review:
