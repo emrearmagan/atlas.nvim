@@ -1,9 +1,7 @@
 local M = {}
 
-local BORDER_TOP_LEFT = "╭"
-local BORDER_TOP_RIGHT = "╮"
-local BORDER_BOTTOM_LEFT = "╰"
-local BORDER_BOTTOM_RIGHT = "╯"
+local border = require("atlas.ui.border")
+
 local BORDER_HORIZONTAL = "─"
 local BORDER_VERTICAL = "│"
 
@@ -24,6 +22,7 @@ function M.render(groups, opts)
 	local line_prefix_width = vim.fn.strdisplaywidth(line_prefix)
 
 	local inner_width = math.max(4, opts.width - (padding_x * 2) - 2)
+	local corners = border.corners()
 
 	local lines = {}
 	local highlights = {}
@@ -39,7 +38,7 @@ function M.render(groups, opts)
 	end
 
 	-- Top border
-	local top = outer_pad .. BORDER_TOP_LEFT .. string.rep(BORDER_HORIZONTAL, inner_width) .. BORDER_TOP_RIGHT
+	local top = outer_pad .. corners.top_left .. string.rep(BORDER_HORIZONTAL, inner_width) .. corners.top_right
 	table.insert(lines, top)
 	add_border_hl(#lines - 1, top)
 
@@ -103,7 +102,10 @@ function M.render(groups, opts)
 	end
 
 	-- Bottom border
-	local bottom = outer_pad .. BORDER_BOTTOM_LEFT .. string.rep(BORDER_HORIZONTAL, inner_width) .. BORDER_BOTTOM_RIGHT
+	local bottom = outer_pad
+		.. corners.bottom_left
+		.. string.rep(BORDER_HORIZONTAL, inner_width)
+		.. corners.bottom_right
 	table.insert(lines, bottom)
 	add_border_hl(#lines - 1, bottom)
 

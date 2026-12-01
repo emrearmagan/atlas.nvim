@@ -1,4 +1,5 @@
 local box = require("atlas.ui.components.box")
+local border = require("atlas.ui.border")
 local icons = require("atlas.ui.shared.icons")
 local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
@@ -588,7 +589,7 @@ function M.open(owner, pr, path, items, on_action)
 		width = width,
 		height = height,
 		style = "minimal",
-		border = "rounded",
+		border = border.get(),
 		title = " " .. title .. " ",
 		title_pos = "center",
 		zindex = 40,

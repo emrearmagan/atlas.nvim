@@ -1,6 +1,7 @@
 local M = {}
 
 local utils = require("atlas.ui.shared.utils")
+local border = require("atlas.ui.border")
 local highlights = require("atlas.ui.highlights")
 local markdown = require("atlas.formats.markdown")
 local reactions = require("atlas.ui.shared.reactions")
@@ -497,6 +498,7 @@ function M.render_comments(items, width, opts)
 
 	local lines, spans, line_map = {}, {}, {}
 	local content_offset = #padding + #"│ "
+	local corners = border.corners()
 
 	for index, item in ipairs(items) do
 		if index > 1 then
@@ -508,9 +510,9 @@ function M.render_comments(items, width, opts)
 
 		for row, text in ipairs(source) do
 			local title = row == 1
-			local leading = padding .. (title and "╭ " or "│ ")
+			local leading = padding .. (title and (corners.top_left .. " ") or "│ ")
 			local space = math.max(0, inner_width - vim.fn.strdisplaywidth(text))
-			local trailing = " " .. string.rep(title and "─" or " ", space) .. (title and "╮" or "│")
+			local trailing = " " .. string.rep(title and "─" or " ", space) .. (title and corners.top_right or "│")
 			lines[#lines + 1] = leading .. text .. trailing
 			line_map[#lines] = source_map[row]
 
@@ -518,7 +520,7 @@ function M.render_comments(items, width, opts)
 			span(spans, #lines - 1, #leading + #text, #lines[#lines], "AtlasBorder")
 		end
 
-		lines[#lines + 1] = padding .. "╰" .. string.rep("─", inner_width + 2) .. "╯"
+		lines[#lines + 1] = padding .. corners.bottom_left .. string.rep("─", inner_width + 2) .. corners.bottom_right
 		span(spans, #lines - 1, #padding, #lines[#lines], "AtlasBorder")
 
 		for _, highlight in ipairs(source_spans) do
