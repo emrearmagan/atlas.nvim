@@ -1,4 +1,5 @@
 local box = require("atlas.ui.components.box")
+local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
@@ -41,7 +42,7 @@ function M.draw_signs(ns, buf, lookup)
 
 	for line in pairs(lines) do
 		vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-			sign_text = "┃",
+			sign_text = config.options.pulls.diff.signs.comment,
 			sign_hl_group = "AtlasLogInfo",
 			number_hl_group = "CursorLineNr",
 			priority = 1100,
@@ -61,7 +62,7 @@ function M.draw_changed_lines(ns, buf, session, file, side)
 	for _, line in ipairs(session:changed_lines(path, side)) do
 		if line <= count then
 			vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-				sign_text = "»",
+				sign_text = config.options.pulls.diff.signs.changed,
 				sign_hl_group = "AtlasTextMuted",
 				priority = 1000,
 			})
@@ -72,7 +73,7 @@ function M.draw_changed_lines(ns, buf, session, file, side)
 		for _, line in ipairs(session:outdated_lines(path)) do
 			if line <= count then
 				vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-					sign_text = "~",
+					sign_text = config.options.pulls.diff.signs.outdated,
 					sign_hl_group = "AtlasLogWarn",
 					priority = 1000,
 				})

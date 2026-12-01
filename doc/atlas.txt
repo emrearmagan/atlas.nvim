@@ -299,6 +299,11 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
         open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
         comment_display = "virtual_lines", -- or compact "virtual_text" hints
+        signs = {
+          comment = "┃", -- lines with comments or notes
+          changed = "»", -- lines changed by other commits
+          outdated = "~", -- lines with outdated comments
+        },
         review_panel = {
           hidden = true, -- set false to show the review panel initially
           height = 10,

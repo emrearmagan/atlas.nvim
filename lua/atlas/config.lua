@@ -68,6 +68,11 @@
 ---@field link string[]|nil
 ---@field on_create (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted), write: fun(text: string)))|nil
 
+---@class AtlasPullsDiffSignsConfig
+---@field comment string|nil
+---@field changed string|nil
+---@field outdated string|nil
+
 ---@class AtlasPullsDiffConfig
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
 ---@field layout "side-by-side"|"inline"|nil
@@ -76,6 +81,7 @@
 ---@field explorer AtlasPullsDiffExplorerConfig|nil
 ---@field review_panel AtlasPullsDiffReviewPanelConfig|nil
 ---@field lsp AtlasPullsDiffLspConfig|nil
+---@field signs AtlasPullsDiffSignsConfig|nil
 
 ---@class AtlasPullsCommentTemplate
 ---@field label string
@@ -210,6 +216,11 @@ local defaults = {
 			layout = "inline",
 			compact = true,
 			comment_display = "virtual_lines",
+			signs = {
+				comment = "┃",
+				changed = "»",
+				outdated = "~",
+			},
 			review_panel = {
 				hidden = true,
 				height = 10,
