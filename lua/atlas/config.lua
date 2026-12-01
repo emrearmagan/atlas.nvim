@@ -72,6 +72,12 @@
 ---@field comment string|nil
 ---@field changed string|nil
 ---@field outdated string|nil
+---@field added string|nil
+---@field modified string|nil
+---@field deleted string|nil
+---@field renamed string|nil
+---@field copied string|nil
+---@field type_changed string|nil
 
 ---@class AtlasPullsDiffConfig
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
@@ -82,6 +88,7 @@
 ---@field review_panel AtlasPullsDiffReviewPanelConfig|nil
 ---@field lsp AtlasPullsDiffLspConfig|nil
 ---@field signs AtlasPullsDiffSignsConfig|nil
+---@field winbar boolean|nil
 
 ---@class AtlasPullsCommentTemplate
 ---@field label string
@@ -220,7 +227,14 @@ local defaults = {
 				comment = "┃",
 				changed = "»",
 				outdated = "~",
+				added = "A",
+				modified = "M",
+				deleted = "D",
+				renamed = "R",
+				copied = "C",
+				type_changed = "T",
 			},
+			winbar = true,
 			review_panel = {
 				hidden = true,
 				height = 10,

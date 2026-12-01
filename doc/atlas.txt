@@ -303,7 +303,15 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           comment = "┃", -- lines with comments or notes
           changed = "»", -- lines changed by other commits
           outdated = "~", -- lines with outdated comments
+          -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
+          added = "A",
+          modified = "M",
+          deleted = "D",
+          renamed = "R",
+          copied = "C",
+          type_changed = "T",
         },
+        winbar = true, -- file path breadcrumbs above the diff
         review_panel = {
           hidden = true, -- set false to show the review panel initially
           height = 10,
