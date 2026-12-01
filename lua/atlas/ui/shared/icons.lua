@@ -146,6 +146,48 @@ function M.get(name, section)
 	return style.icon, style.hl_group
 end
 
+---@param category "file"|"directory"
+---@param name string
+---@return string|nil, string|nil
+local function external(category, name)
+	local has_mini, mini_icons = pcall(require, "mini.icons")
+	if has_mini then
+		local ok, glyph, highlight = pcall(mini_icons.get, category, name)
+		if ok and glyph then
+			return glyph, highlight
+		end
+	end
+
+	if category == "file" then
+		local has_devicons, devicons = pcall(require, "nvim-web-devicons")
+		if has_devicons then
+			return devicons.get_icon(name, nil, { default = true })
+		end
+	end
+end
+
+-- Prefers mini.icons, then nvim-web-devicons, so file trees match the user's other plugins.
+---@param name string File name
+---@return string icon, string|nil hl_group
+function M.file(name)
+	local glyph, highlight = external("file", name)
+	if glyph then
+		return glyph, highlight
+	end
+	return M.get("file")
+end
+
+---@param name string Directory name
+---@param collapsed boolean|nil
+---@return string icon, string|nil hl_group
+function M.directory(name, collapsed)
+	local glyph, highlight = external("directory", name)
+	if glyph then
+		return glyph, highlight
+	end
+	return M.get(collapsed and "folder_closed" or "folder_open")
+end
+
 ---@param provider_id AtlasProviderId
 ---@param domain AtlasDomain
 ---@return string, string
