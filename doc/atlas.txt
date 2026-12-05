@@ -45,7 +45,7 @@ With lazy.nvim:
   {
     "emrearmagan/atlas.nvim",
     dependencies = {
-      "nvim-tree/nvim-web-devicons",              -- optional, recommended
+      "nvim-tree/nvim-web-devicons",              -- optional, recommended; or "nvim-mini/mini.icons"
       "esmuellert/codediff.nvim",                  -- optional, PR diffs
       "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
     },
