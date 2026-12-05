@@ -45,7 +45,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
 {
   "emrearmagan/atlas.nvim",
   dependencies = {
-    "nvim-tree/nvim-web-devicons", -- optional but recommended
+    "nvim-tree/nvim-web-devicons", -- optional but recommended; or "nvim-mini/mini.icons"
     "esmuellert/codediff.nvim", -- optional (PullRequest diff)
     "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
   },
@@ -469,6 +469,19 @@ pulls = {
     -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
     open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
     comment_display = "virtual_lines", -- "virtual_lines" or compact "virtual_text" hints.
+    signs = {
+      comment = "┃", -- Lines with comments or notes.
+      changed = "»", -- Lines changed by other commits.
+      outdated = "~", -- Lines with outdated comments.
+      -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
+      added = "A",
+      modified = "M",
+      deleted = "D",
+      renamed = "R",
+      copied = "C",
+      type_changed = "T",
+    },
+    winbar = true, -- File path breadcrumbs above the diff.
     review_panel = {
       hidden = true, -- Set false to show the review panel when a diff opens.
       height = 10,

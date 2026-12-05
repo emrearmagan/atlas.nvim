@@ -45,7 +45,7 @@ With lazy.nvim:
   {
     "emrearmagan/atlas.nvim",
     dependencies = {
-      "nvim-tree/nvim-web-devicons",              -- optional, recommended
+      "nvim-tree/nvim-web-devicons",              -- optional, recommended; or "nvim-mini/mini.icons"
       "esmuellert/codediff.nvim",                  -- optional, PR diffs
       "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
     },
@@ -299,6 +299,19 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
         open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
         comment_display = "virtual_lines", -- or compact "virtual_text" hints
+        signs = {
+          comment = "┃", -- lines with comments or notes
+          changed = "»", -- lines changed by other commits
+          outdated = "~", -- lines with outdated comments
+          -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
+          added = "A",
+          modified = "M",
+          deleted = "D",
+          renamed = "R",
+          copied = "C",
+          type_changed = "T",
+        },
+        winbar = true, -- file path breadcrumbs above the diff
         review_panel = {
           hidden = true, -- set false to show the review panel initially
           height = 10,
