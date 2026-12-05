@@ -494,11 +494,11 @@ end
 function M.render_comments(items, width, opts)
 	local padding = string.rep(" ", opts and opts.padding_x or 1)
 	local inner_width = math.max(1, width - #padding * 2 - 4)
-	opts = vim.tbl_extend("force", opts or {}, { padding_x = 0, header_fill = "─" })
+	local chars = border.chars()
+	opts = vim.tbl_extend("force", opts or {}, { padding_x = 0, header_fill = chars.horizontal })
 
 	local lines, spans, line_map = {}, {}, {}
-	local content_offset = #padding + #"│ "
-	local corners = border.corners()
+	local content_offset = #padding + #chars.vertical + 1
 
 	for index, item in ipairs(items) do
 		if index > 1 then
@@ -510,17 +510,22 @@ function M.render_comments(items, width, opts)
 
 		for row, text in ipairs(source) do
 			local title = row == 1
-			local leading = padding .. (title and (corners.top_left .. " ") or "│ ")
+			local leading = padding .. (title and chars.top_left or chars.vertical) .. " "
 			local space = math.max(0, inner_width - vim.fn.strdisplaywidth(text))
-			local trailing = " " .. string.rep(title and "─" or " ", space) .. (title and corners.top_right or "│")
+			local trailing = " "
+				.. string.rep(title and chars.horizontal or " ", space)
+				.. (title and chars.top_right or chars.vertical)
 			lines[#lines + 1] = leading .. text .. trailing
 			line_map[#lines] = source_map[row]
 
-			span(spans, #lines - 1, #padding, #padding + #"│", "AtlasBorder")
+			span(spans, #lines - 1, #padding, #padding + #chars.vertical, "AtlasBorder")
 			span(spans, #lines - 1, #leading + #text, #lines[#lines], "AtlasBorder")
 		end
 
-		lines[#lines + 1] = padding .. corners.bottom_left .. string.rep("─", inner_width + 2) .. corners.bottom_right
+		lines[#lines + 1] = padding
+			.. chars.bottom_left
+			.. string.rep(chars.horizontal, inner_width + 2)
+			.. chars.bottom_right
 		span(spans, #lines - 1, #padding, #lines[#lines], "AtlasBorder")
 
 		for _, highlight in ipairs(source_spans) do

@@ -13,21 +13,25 @@ describe("ui.border", function()
 	it("defaults to rounded", function()
 		vim.o.winborder = ""
 		assert.are.equal("rounded", border.get())
-		assert.are.equal("╭", border.corners().top_left)
+		assert.are.equal("╭", border.chars().top_left)
 	end)
 
 	it("follows winborder", function()
 		vim.o.winborder = "single"
 		assert.are.equal("single", border.get())
-		assert.are.same(
-			{ top_left = "┌", top_right = "┐", bottom_left = "└", bottom_right = "┘" },
-			border.corners()
-		)
+		assert.are.same({
+			top_left = "┌",
+			top_right = "┐",
+			bottom_left = "└",
+			bottom_right = "┘",
+			horizontal = "─",
+			vertical = "│",
+		}, border.chars())
 	end)
 
 	it("splits a comma-separated winborder and keeps rounded corners", function()
 		vim.o.winborder = "+,-,+,|,+,-,+,|"
 		assert.are.same({ "+", "-", "+", "|", "+", "-", "+", "|" }, border.get())
-		assert.are.equal("╭", border.corners().top_left)
+		assert.are.equal("╭", border.chars().top_left)
 	end)
 end)

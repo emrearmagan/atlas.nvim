@@ -1,10 +1,47 @@
 local M = {}
 
-local CORNERS = {
-	rounded = { top_left = "╭", top_right = "╮", bottom_left = "╰", bottom_right = "╯" },
-	single = { top_left = "┌", top_right = "┐", bottom_left = "└", bottom_right = "┘" },
-	double = { top_left = "╔", top_right = "╗", bottom_left = "╚", bottom_right = "╝" },
-	bold = { top_left = "┏", top_right = "┓", bottom_left = "┗", bottom_right = "┛" },
+---@class AtlasBorderChars
+---@field top_left string
+---@field top_right string
+---@field bottom_left string
+---@field bottom_right string
+---@field horizontal string
+---@field vertical string
+
+---@type table<string, AtlasBorderChars>
+local CHARS = {
+	rounded = {
+		top_left = "╭",
+		top_right = "╮",
+		bottom_left = "╰",
+		bottom_right = "╯",
+		horizontal = "─",
+		vertical = "│",
+	},
+	single = {
+		top_left = "┌",
+		top_right = "┐",
+		bottom_left = "└",
+		bottom_right = "┘",
+		horizontal = "─",
+		vertical = "│",
+	},
+	double = {
+		top_left = "╔",
+		top_right = "╗",
+		bottom_left = "╚",
+		bottom_right = "╝",
+		horizontal = "═",
+		vertical = "║",
+	},
+	bold = {
+		top_left = "┏",
+		top_right = "┓",
+		bottom_left = "┗",
+		bottom_right = "┛",
+		horizontal = "━",
+		vertical = "┃",
+	},
 }
 
 --- Border for floating windows: 'winborder' when set, otherwise "rounded".
@@ -22,10 +59,10 @@ function M.get()
 	return winborder
 end
 
---- Corner characters for boxes drawn in buffers, falling back to "rounded".
----@return { top_left: string, top_right: string, bottom_left: string, bottom_right: string }
-function M.corners()
-	return CORNERS[M.get()] or CORNERS.rounded
+--- Characters for boxes drawn in buffers, falling back to "rounded".
+---@return AtlasBorderChars
+function M.chars()
+	return CHARS[M.get()] or CHARS.rounded
 end
 
 return M
