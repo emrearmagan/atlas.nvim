@@ -1,6 +1,7 @@
 local M = {}
 
 local icons = require("atlas.ui.shared.icons")
+local border = require("atlas.ui.border")
 local keymaps = require("atlas.core.keymaps")
 local picker = require("atlas.ui.picker")
 local spinner = require("atlas.ui.components.spinner")
@@ -96,7 +97,7 @@ function M.open(request)
 		width = picker_layout.main_width,
 		height = picker_layout.height,
 		style = "minimal",
-		border = "rounded",
+		border = border.get(),
 		title = " " .. request.title .. " ",
 		title_pos = "center",
 	})
@@ -108,7 +109,7 @@ function M.open(request)
 				width = picker_layout.preview_width,
 				height = picker_layout.height,
 				style = "minimal",
-				border = "rounded",
+				border = border.get(),
 				title = " Preview ",
 				title_pos = "center",
 			})
