@@ -10,8 +10,10 @@ local CORNERS = {
 --- Border for floating windows: 'winborder' when set, otherwise "rounded".
 ---@return string|string[]
 function M.get()
-	local winborder = vim.o.winborder or ""
-	if winborder == "" then
+	local ok, winborder = pcall(function()
+		return vim.o.winborder
+	end)
+	if not ok or not winborder or winborder == "" then
 		return "rounded"
 	end
 	if winborder:find(",", 1, true) then
