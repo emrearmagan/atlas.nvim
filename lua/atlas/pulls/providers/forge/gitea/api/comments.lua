@@ -59,15 +59,9 @@ local function squash_pushes(entries)
 end
 
 ---@param pr PullRequest
----@return string|nil
+---@return string
 local function endpoint(pr)
-	if not tostring(pr.id):match("^%d+$") then
-		return nil
-	end
-	local owner, repo = pr.repo_full_name:match("^([^/]+)/([^/]+)$")
-	if owner then
-		return string.format("/repos/%s/%s", service.url_encode(owner), service.url_encode(repo))
-	end
+	return string.format("/repos/%s/%s", service.url_encode(pr.repo.owner), service.url_encode(pr.repo.repo_name))
 end
 
 ---@param base string
@@ -126,10 +120,6 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch(pr, opts, on_done)
 	local base = endpoint(pr)
-	if not base then
-		on_done(nil, "Invalid Gitea repository")
-		return nil
-	end
 	local requests = request_scope.new()
 	requests.all({
 		timeline = function(done)
@@ -188,8 +178,8 @@ end
 
 function M.add(pr, content, opts, on_done)
 	local base = endpoint(pr)
-	if not base or vim.trim(content) == "" then
-		on_done(nil, not base and "Invalid Gitea repository" or "Comment cannot be empty")
+	if vim.trim(content) == "" then
+		on_done(nil, "Comment cannot be empty")
 		return nil
 	end
 	local parent = opts and opts.parent or nil
@@ -198,11 +188,7 @@ function M.add(pr, content, opts, on_done)
 			on_done(nil, "Gitea does not support pending replies to review comments")
 			return nil
 		end
-		local root_id = tostring(parent.parent_id or parent.id)
-		if not root_id:match("^%d+$") then
-			on_done(nil, "Invalid Gitea review comment")
-			return nil
-		end
+		local root_id = parent.parent_id or parent.id
 		return service.request(
 			"POST",
 			string.format("%s/pulls/%s/comments/%s/replies", base, pr.id, root_id),
@@ -248,16 +234,14 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.set_thread_resolved(pr, root, resolved, on_done)
-	local base = endpoint(pr)
-	local root_id = tostring(root.parent_id or root.id)
-	if not base or not root_id:match("^%d+$") or not root.inline then
+	if not root.inline then
 		on_done(false, "Invalid Gitea review thread")
 		return nil
 	end
 	local action = resolved and "resolve" or "unresolve"
 	return service.request(
 		"POST",
-		string.format("%s/pulls/comments/%s/%s", base, root_id, action),
+		string.format("%s/pulls/comments/%s/%s", endpoint(pr), root.parent_id or root.id, action),
 		nil,
 		function(_, err)
 			on_done(err == nil, err)
@@ -266,13 +250,7 @@ function M.set_thread_resolved(pr, root, resolved, on_done)
 end
 
 function M.edit(pr, comment, content, on_done)
-	local base = endpoint(pr)
-	local id = tostring(comment.id)
-	if not base or not id:match("^%d+$") then
-		on_done(nil, "Invalid Gitea repository")
-		return nil
-	end
-	return service.request("PATCH", string.format("%s/issues/comments/%s", base, id), {
+	return service.request("PATCH", string.format("%s/issues/comments/%s", endpoint(pr), comment.id), {
 		body = content,
 	}, function(_, err)
 		if err then
@@ -284,36 +262,23 @@ function M.edit(pr, comment, content, on_done)
 end
 
 function M.delete(pr, comment, on_done)
-	local base = endpoint(pr)
-	local id = tostring(comment.id)
-	if not base or not id:match("^%d+$") then
-		on_done(false, "Invalid Gitea repository")
-		return nil
-	end
 	if comment.inline then
 		return reviews.delete(pr, comment, on_done)
 	end
-	return service.request("DELETE", string.format("%s/issues/comments/%s", base, id), nil, function(_, err)
+	local target = string.format("%s/issues/comments/%s", endpoint(pr), comment.id)
+	return service.request("DELETE", target, nil, function(_, err)
 		on_done(err == nil, err)
 	end)
 end
 
 ---@param pr PullRequest
 ---@param comment PullsComment
----@return string|nil, string|nil
+---@return string
 local function reactions_endpoint(pr, comment)
-	local base = endpoint(pr)
-	if not base then
-		return nil, "Invalid Gitea repository"
-	end
 	if comment.id == "description" then
-		return string.format("%s/issues/%s/reactions", base, pr.id), nil
+		return string.format("%s/issues/%s/reactions", endpoint(pr), pr.id)
 	end
-	local id = tostring(comment.id)
-	if not id:match("^%d+$") then
-		return nil, "Invalid Gitea comment"
-	end
-	return string.format("%s/issues/comments/%s/reactions", base, id), nil
+	return string.format("%s/issues/comments/%s/reactions", endpoint(pr), comment.id)
 end
 
 ---@param pr PullRequest
@@ -321,13 +286,8 @@ end
 ---@param key string
 ---@param on_done fun(ok: boolean, err: string|nil)
 function M.add_reaction(pr, comment, key, on_done)
-	local target, err = reactions_endpoint(pr, comment)
-	if not target then
-		on_done(false, err)
-		return nil
-	end
-	return service.request("POST", target, { content = key }, function(_, request_err)
-		on_done(request_err == nil, request_err)
+	return service.request("POST", reactions_endpoint(pr, comment), { content = key }, function(_, err)
+		on_done(err == nil, err)
 	end)
 end
 
@@ -336,13 +296,8 @@ end
 ---@param key string
 ---@param on_done fun(ok: boolean, err: string|nil)
 function M.remove_reaction(pr, comment, key, on_done)
-	local target, err = reactions_endpoint(pr, comment)
-	if not target then
-		on_done(false, err)
-		return nil
-	end
-	return service.request("DELETE", target, { content = key }, function(_, request_err)
-		on_done(request_err == nil, request_err)
+	return service.request("DELETE", reactions_endpoint(pr, comment), { content = key }, function(_, err)
+		on_done(err == nil, err)
 	end)
 end
 

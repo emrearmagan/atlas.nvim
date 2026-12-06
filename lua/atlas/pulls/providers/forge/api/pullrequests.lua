@@ -3,6 +3,7 @@ local create_remotes = require("atlas.pulls.create.remotes")
 local json = require("atlas.core.json")
 local mapping = require("atlas.providers.forge.mapping")
 local request_scope = require("atlas.core.requests")
+local users = require("atlas.providers.forge.users")
 
 local SCOPES = { assigned = true, created = true, mentioned = true, review_requested = true, reviewed = true }
 
@@ -18,10 +19,6 @@ local function new(service, mapper)
 
 	local function cache_scope()
 		return string.format("%s:pulls:%s", provider, service.base_url())
-	end
-
-	local function invalidate_list_cache()
-		service.clear_cache(cache_scope() .. ":list:")
 	end
 
 	local function draft_prefix()
@@ -113,11 +110,7 @@ local function new(service, mapper)
 	---@param on_done fun(result: PullsCreatePRResult|nil, err: string|nil)
 	---@return { cancel: fun() }|nil
 	function M.create(opts, on_done)
-		local endpoint = repo_endpoint(opts.repo_slug)
-		if not endpoint then
-			on_done(nil, invalid_repository)
-			return nil
-		end
+		local endpoint = repo_endpoint(opts.repo_slug) --[[@as string]]
 		local title = vim.trim(opts.title)
 		local branch = vim.trim(opts.head)
 		local base = vim.trim(opts.base)
@@ -147,17 +140,12 @@ local function new(service, mapper)
 				on_done(nil, request_err)
 				return
 			end
-			invalidate_list_cache()
 			local message = "Pull request created"
 			if (raw.draft == true) ~= (opts.draft == true) then
 				message = message .. "; draft state could not be applied (check draft_prefix)"
 			end
 			on_done({ id = raw.number, url = raw.html_url, message = message }, nil)
 		end)
-	end
-
-	local function detail_cache_key(pr)
-		return string.format("%s:pr:%s:%s", cache_scope(), pr.repo_full_name, tostring(pr.id))
 	end
 
 	---@param pr PullRequest
@@ -192,7 +180,7 @@ local function new(service, mapper)
 	---@param statuses string[]
 	---@param opts PullsFetchOpts
 	---@param on_done fun(page: PullsPage, err: string|nil)
-	local function list(view, statuses, opts, on_done)
+	function M.list(view, statuses, opts, on_done)
 		local endpoint = repo_endpoint(view.repo)
 		if not endpoint then
 			on_done({ items = {} }, provider_name .. " pull view requires repo = 'owner/repo'")
@@ -211,7 +199,7 @@ local function new(service, mapper)
 		local limit = math.max(1, math.min(50, opts.pagelen or 50))
 		local cache_key = list_cache_key(view, statuses, false, page_number, limit)
 		if not opts.force_refresh then
-			local cached, ok = service.get_cache(cache_key)
+			local cached, ok = service.get_persistent_cache(cache_key)
 			if ok then
 				on_done(cached, nil)
 				return nil
@@ -242,7 +230,7 @@ local function new(service, mapper)
 				items = pulls,
 				next_cursor = #raw == limit and { page = tostring(page_number + 1) } or nil,
 			}
-			service.set_cache(cache_key, page)
+			service.set_persistent_cache(cache_key, page)
 			on_done(page, nil)
 		end, { action = "List pull requests", repo = view.repo })
 	end
@@ -253,14 +241,14 @@ local function new(service, mapper)
 	function M.get(ref, opts, on_done)
 		opts = opts or {}
 		local endpoint = pull_endpoint(ref)
-		local repo = repo_endpoint(ref.repo_full_name)
 		if not endpoint then
 			on_done(nil, invalid_repository)
 			return nil
 		end
-		local cache_key = detail_cache_key(ref)
+		local repo = repo_endpoint(ref.repo_full_name) --[[@as string]]
+		local cache_key = string.format("%s:pr:%s:%s", cache_scope(), ref.repo_full_name, tostring(ref.id))
 		if opts.force_refresh ~= true then
-			local cached, ok = service.get_memory_cache(cache_key)
+			local cached, ok = service.get_cache(cache_key)
 			if ok then
 				on_done(cached, nil)
 				return nil
@@ -274,7 +262,7 @@ local function new(service, mapper)
 			subscription = function(done)
 				return service.request(
 					"GET",
-					string.format("%s/issues/%s/subscriptions/check", assert(repo), tostring(ref.id)),
+					string.format("%s/issues/%s/subscriptions/check", repo, tostring(ref.id)),
 					nil,
 					function(raw, err)
 						done(raw and raw.subscribed, err)
@@ -283,7 +271,7 @@ local function new(service, mapper)
 			end,
 			reactions = function(done)
 				return service.fetch_all(
-					string.format("%s/issues/%s/reactions", assert(repo), tostring(ref.id)),
+					string.format("%s/issues/%s/reactions", repo, tostring(ref.id)),
 					nil,
 					nil,
 					done
@@ -302,7 +290,7 @@ local function new(service, mapper)
 			if errors.reactions == nil then
 				pr.reactions = mapping.to_reactions(values.reactions, values.user and values.user.username)
 			end
-			service.set_memory_cache(cache_key, pr)
+			service.set_cache(cache_key, pr)
 			on_done(pr, nil)
 		end)
 		return requests
@@ -349,19 +337,8 @@ local function new(service, mapper)
 		return requests
 	end
 
-	function M.description(pr, opts, on_done)
-		opts = opts or {}
-		return M.get(pr, opts, function(fresh, err)
-			on_done(fresh and fresh.description or nil, err)
-		end)
-	end
-
-	function M.review_data(pr, _, on_done)
-		local endpoint = pull_endpoint(pr)
-		if not endpoint then
-			on_done(nil, invalid_repository)
-			return nil
-		end
+	local function review_data(pr, on_done)
+		local endpoint = pull_endpoint(pr) --[[@as string]]
 		return service.fetch_all(endpoint .. "/reviews", nil, nil, function(raw, err)
 			if err then
 				on_done(nil, err)
@@ -371,8 +348,8 @@ local function new(service, mapper)
 		end)
 	end
 
-	function M.reviewers(pr, opts, on_done)
-		return M.review_data(pr, opts, function(data, err)
+	function M.reviewers(pr, _, on_done)
+		return review_data(pr, function(data, err)
 			on_done(data and data.reviewers or nil, err)
 		end)
 	end
@@ -380,11 +357,7 @@ local function new(service, mapper)
 	---@param opts { repo_slug: string, repo_root: string|nil, head: string, base: string, pr: PullRequest|nil }
 	---@param on_done fun(reviewers: PullsReviewerCandidate[]|nil, err: string|nil)
 	function M.fetch_reviewer_candidates(opts, on_done)
-		local endpoint = repo_endpoint(opts.repo_slug)
-		if not endpoint then
-			on_done(nil, invalid_repository)
-			return nil
-		end
+		local endpoint = repo_endpoint(opts.repo_slug) --[[@as string]]
 		local requests = request_scope.new()
 		local starts = {
 			candidates = function(done)
@@ -402,7 +375,7 @@ local function new(service, mapper)
 		}
 		if opts.pr then
 			starts.reviews = function(done)
-				return M.review_data(opts.pr, {}, done)
+				return review_data(opts.pr, done)
 			end
 		end
 		requests.all(starts, function(values, errors)
@@ -432,7 +405,7 @@ local function new(service, mapper)
 			end
 			local reviewers, seen = {}, {}
 			for _, value in ipairs(values.candidates) do
-				local mapped = mapper.author(value)
+				local mapped = users.to_user(value) --[[@as AtlasUser]]
 				local key = mapped.username:lower()
 				if not excluded[key] and not seen[key] then
 					seen[key] = true
@@ -460,10 +433,10 @@ local function new(service, mapper)
 	---@param title string
 	---@param on_done fun(ok: boolean, err: string|nil)
 	local function patch_title(pr, title, on_done)
-		local endpoint = pull_endpoint(pr)
+		local endpoint = pull_endpoint(pr) --[[@as string]]
 		title = vim.trim(title)
-		if not endpoint or title == "" then
-			on_done(false, endpoint and "Title cannot be empty" or invalid_repository)
+		if title == "" then
+			on_done(false, "Title cannot be empty")
 			return nil
 		end
 		return service.request("PATCH", endpoint, { title = title }, function(raw, err)
@@ -475,8 +448,6 @@ local function new(service, mapper)
 			pr.title = updated.title
 			pr.state = updated.state
 			copy_provider_metadata(pr, updated)
-			service.delete_memory_cache(detail_cache_key(pr))
-			invalidate_list_cache()
 			on_done(true, nil)
 		end)
 	end
@@ -513,11 +484,7 @@ local function new(service, mapper)
 	end
 
 	local function update_reviewers(pr, selected, original, on_done)
-		local endpoint = pull_endpoint(pr)
-		if not endpoint then
-			on_done(false, invalid_repository)
-			return nil
-		end
+		local endpoint = pull_endpoint(pr) --[[@as string]]
 		local selected_logins = reviewer_logins(selected)
 		local original_logins = reviewer_logins(original)
 		local selected_set, original_set = {}, {}
@@ -553,23 +520,13 @@ local function new(service, mapper)
 				data = { reviewers = removed, team_reviewers = {} },
 			})
 		end
-		return run_requests(requests, function(ok, err)
-			if ok then
-				service.delete_memory_cache(detail_cache_key(pr))
-				invalidate_list_cache()
-			end
-			on_done(ok, err)
-		end)
+		return run_requests(requests, on_done)
 	end
 
 	---@param slug string
 	---@param on_done fun(labels: table[]|nil, err: string|nil)
 	function M.list_labels(slug, on_done)
-		local endpoint = repo_endpoint(slug)
-		if not endpoint then
-			on_done(nil, invalid_repository)
-			return nil
-		end
+		local endpoint = repo_endpoint(slug) --[[@as string]]
 		return service.fetch_all(endpoint .. "/labels", nil, nil, on_done)
 	end
 
@@ -577,11 +534,7 @@ local function new(service, mapper)
 	---@param opts PullsUpdatePROpts
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function M.update_pr(pr, opts, on_done)
-		local endpoint = pull_endpoint(pr)
-		if not endpoint then
-			on_done(false, invalid_repository)
-			return nil
-		end
+		local endpoint = pull_endpoint(pr) --[[@as string]]
 		local title
 		local draft = opts.draft
 		if draft == nil then
@@ -603,7 +556,7 @@ local function new(service, mapper)
 		end
 		if opts.reviewers ~= nil then
 			starts.reviews = function(done)
-				return M.review_data(pr, {}, done)
+				return review_data(pr, done)
 			end
 		end
 		requests.all(starts, function(values, errors)
@@ -660,8 +613,6 @@ local function new(service, mapper)
 						return
 					end
 					copy_provider_metadata(pr, mapper.to_pull_request(raw))
-					service.delete_memory_cache(detail_cache_key(pr))
-					invalidate_list_cache()
 					save_reviewers()
 				end)
 			end
@@ -696,17 +647,8 @@ local function new(service, mapper)
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function M.set_subscription(pr, username, subscribed, on_done)
 		local endpoint = repo_endpoint(pr.repo_full_name)
-		username = vim.trim(username)
-		if not endpoint or username == "" or not tostring(pr.id):match("^%d+$") then
-			on_done(false, "Invalid " .. provider_name .. " subscription")
-			return nil
-		end
-		local target =
-			string.format("%s/issues/%s/subscriptions/%s", endpoint, tostring(pr.id), service.url_encode(username))
+		local target = string.format("%s/issues/%s/subscriptions/%s", endpoint, pr.id, service.url_encode(username))
 		return service.request(subscribed and "PUT" or "DELETE", target, nil, function(_, err)
-			if not err then
-				service.delete_memory_cache(detail_cache_key(pr))
-			end
 			on_done(err == nil, err)
 		end)
 	end
@@ -715,10 +657,6 @@ local function new(service, mapper)
 	---@param on_done fun(subscribed: boolean|nil, err: string|nil)
 	function M.subscription(pr, on_done)
 		local endpoint = repo_endpoint(pr.repo_full_name)
-		if not endpoint or not tostring(pr.id):match("^%d+$") then
-			on_done(nil, invalid_repository)
-			return nil
-		end
 		return service.request(
 			"GET",
 			string.format("%s/issues/%s/subscriptions/check", endpoint, pr.id),
@@ -737,19 +675,13 @@ local function new(service, mapper)
 	---@param state "open"|"closed"
 	---@param on_done fun(pr: PullRequest|nil, err: string|nil)
 	function M.set_state(pr, state, on_done)
-		local endpoint = pull_endpoint(pr)
-		if not endpoint or (state ~= "open" and state ~= "closed") then
-			on_done(nil, endpoint and "Invalid pull request state" or invalid_repository)
-			return nil
-		end
+		local endpoint = pull_endpoint(pr) --[[@as string]]
 		return service.request("PATCH", endpoint, { state = state }, function(raw, err)
 			if err then
 				on_done(nil, err)
 				return
 			end
 			local updated = mapper.to_pull_request(raw)
-			service.delete_memory_cache(detail_cache_key(pr))
-			invalidate_list_cache()
 			on_done(updated, nil)
 		end)
 	end
@@ -767,21 +699,9 @@ local function new(service, mapper)
 	---@param on_done fun(ok: boolean, err: string|nil)
 	---@return { cancel: fun() }|nil
 	function M.update_branch(pr, style, on_done)
-		local endpoint = pull_endpoint(pr)
-		style = style or "merge"
-		if not endpoint then
-			on_done(false, invalid_repository)
-			return nil
-		end
-		if style ~= "merge" and style ~= "rebase" then
-			on_done(false, "Invalid update style")
-			return nil
-		end
-		return service.request("POST", endpoint .. "/update" .. service.query({ style = style }), nil, function(_, err)
-			if not err then
-				service.delete_memory_cache(detail_cache_key(pr))
-				invalidate_list_cache()
-			end
+		local endpoint = pull_endpoint(pr) --[[@as string]]
+		local query = service.query({ style = style or "merge" })
+		return service.request("POST", endpoint .. "/update" .. query, nil, function(_, err)
 			on_done(err == nil, err)
 		end)
 	end
@@ -790,11 +710,7 @@ local function new(service, mapper)
 	---@param opts PullsMergeOpts
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function M.merge(pr, opts, on_done)
-		local endpoint = pull_endpoint(pr)
-		if not endpoint then
-			on_done(false, invalid_repository)
-			return nil
-		end
+		local endpoint = pull_endpoint(pr) --[[@as string]]
 		if opts.method ~= "merge" and opts.method ~= "squash" then
 			on_done(false, "Invalid merge strategy")
 			return nil
@@ -807,16 +723,8 @@ local function new(service, mapper)
 			head_commit_id = vim.trim(pr.source.commit_hash) ~= "" and pr.source.commit_hash or nil,
 		}
 		return service.request("POST", endpoint .. "/merge", payload, function(_, err)
-			if not err then
-				service.delete_memory_cache(detail_cache_key(pr))
-				invalidate_list_cache()
-			end
 			on_done(err == nil, err)
 		end)
-	end
-
-	function M.list(view, statuses, opts, on_done)
-		return list(view, statuses, opts, on_done)
 	end
 
 	---@param view AtlasGiteaPullsSearchConfig|AtlasForgejoPullsSearchConfig
@@ -845,7 +753,7 @@ local function new(service, mapper)
 		local limit = math.max(1, math.min(50, opts.pagelen or 50))
 		local cache_key = list_cache_key(view, statuses, true, page_number, limit)
 		if not opts.force_refresh then
-			local cached, ok = service.get_cache(cache_key)
+			local cached, ok = service.get_persistent_cache(cache_key)
 			if ok then
 				on_done(cached, nil)
 				return nil
@@ -891,7 +799,7 @@ local function new(service, mapper)
 				items = prs,
 				next_cursor = #raw == limit and { page = tostring(page_number + 1) } or nil,
 			}
-			service.set_cache(cache_key, page)
+			service.set_persistent_cache(cache_key, page)
 			on_done(page, nil)
 		end, { action = "Search pull requests" })
 	end

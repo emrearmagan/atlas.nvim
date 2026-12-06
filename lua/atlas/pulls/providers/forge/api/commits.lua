@@ -4,7 +4,6 @@ local factory = {}
 function factory.new(service)
 	local json = require("atlas.core.json")
 	local provider_id = service.id
-	local provider_name = service.name
 	local M = {}
 
 	---@param pr PullRequest
@@ -25,23 +24,17 @@ function factory.new(service)
 	end
 
 	function M.fetch(pr, opts, on_done)
-		local owner, repo = pr.repo_full_name:match("^([^/]+)/([^/]+)$")
-		local id = tostring(pr.id)
-		if not owner or not id:match("^%d+$") then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
 		opts = opts or {}
 		local key = cache_key(pr)
 		if key and opts.force_refresh ~= true then
-			local cached, ok = service.get_memory_cache(key)
+			local cached, ok = service.get_cache(key)
 			if ok then
 				on_done(cached, nil)
 				return nil
 			end
 		end
-		local endpoint =
-			string.format("/repos/%s/%s/pulls/%s/commits", service.url_encode(owner), service.url_encode(repo), id)
+		local owner, repo = service.url_encode(pr.repo.owner), service.url_encode(pr.repo.repo_name)
+		local endpoint = string.format("/repos/%s/%s/pulls/%s/commits", owner, repo, pr.id)
 		return service.fetch_all(endpoint, nil, {}, function(raw, err)
 			if err then
 				on_done(nil, err)
@@ -65,14 +58,14 @@ function factory.new(service)
 					html_url = value.html_url,
 					statuses_url = string.format(
 						"/repos/%s/%s/commits/%s/status",
-						service.url_encode(owner),
-						service.url_encode(repo),
+						owner,
+						repo,
 						service.url_encode(hash)
 					),
 				})
 			end
 			if key then
-				service.set_memory_cache(key, commits)
+				service.set_cache(key, commits)
 			end
 			on_done(commits, nil)
 		end)

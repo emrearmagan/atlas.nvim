@@ -9,7 +9,6 @@ local factory = {}
 ---@return ForgeRepositoriesApi
 function factory.new(service)
 	local request_scope = require("atlas.core.requests")
-	local provider_name = service.name
 	---@type ForgeRepositoriesApi
 	local M = {}
 
@@ -32,22 +31,17 @@ function factory.new(service)
 		return "README.md"
 	end
 
-	local function endpoint(slug)
-		local owner, repo = slug:match("^([^/]+)/([^/]+)$")
-		if owner then
-			return string.format("/repos/%s/%s", service.url_encode(owner), service.url_encode(repo))
-		end
+	---@param repo AtlasRepository
+	---@return string
+	local function endpoint(repo)
+		return string.format("/repos/%s/%s", service.url_encode(repo.owner), service.url_encode(repo.repo_name))
 	end
 
 	---@param repo AtlasRepository
 	---@param on_done fun(repo: AtlasRepositoryDetails|nil, err: string|nil)
 	---@return { cancel: fun() }|nil
 	function M.fetch_details(repo, on_done)
-		local base = endpoint(repo.full_name)
-		if not base then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
+		local base = endpoint(repo)
 		local requests = request_scope.new()
 		requests.run(function(done)
 			return service.request("GET", base, nil, done)
@@ -104,11 +98,7 @@ function factory.new(service)
 	---@param opts { cursor?: string, search?: string }
 	---@param on_done fun(result: table[]|nil, err: string|nil, next_cursor: string|nil)
 	local function refs(repo, kind, opts, on_done)
-		local base = endpoint(repo.full_name)
-		if not base then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
+		local base = endpoint(repo)
 		local page = math.max(1, math.floor(tonumber(opts.cursor) or 1))
 		local limit = 50
 		local search = vim.trim(opts.search or ""):lower()
@@ -171,12 +161,7 @@ function factory.new(service)
 	---@param on_done fun(releases: AtlasRepositoryRelease[]|nil, err: string|nil)
 	---@return { cancel: fun() }|nil
 	function M.fetch_releases(repo, on_done)
-		local base = endpoint(repo.full_name)
-		if not base then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
-		return service.fetch_all(base .. "/releases", nil, nil, function(values, err)
+		return service.fetch_all(endpoint(repo) .. "/releases", nil, nil, function(values, err)
 			if err then
 				on_done(nil, err)
 				return
@@ -206,12 +191,7 @@ function factory.new(service)
 	---@param on_done fun(release: AtlasRepositoryReleaseDetails|nil, err: string|nil, status?: integer)
 	---@return { cancel: fun() }|nil
 	function M.fetch_release(repo, opts, on_done)
-		local base = endpoint(repo.full_name)
-		if not base then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
-		local target = base .. "/releases/" .. (opts.id and service.url_encode(opts.id) or "latest")
+		local target = endpoint(repo) .. "/releases/" .. (opts.id and service.url_encode(opts.id) or "latest")
 		return service.request("GET", target, nil, function(result, err, status)
 			if err then
 				on_done(nil, err, status)
@@ -259,13 +239,8 @@ function factory.new(service)
 	---@param branch AtlasRepositoryBranch
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function M.delete_branch(repo, branch, on_done)
-		local base = endpoint(repo.full_name)
-		local name = vim.trim(branch.name)
-		if not base or name == "" then
-			on_done(false, "Invalid " .. provider_name .. " branch")
-			return nil
-		end
-		return service.request("DELETE", base .. "/branches/" .. service.url_encode(name), nil, function(_, err)
+		local target = endpoint(repo) .. "/branches/" .. service.url_encode(branch.name)
+		return service.request("DELETE", target, nil, function(_, err)
 			on_done(err == nil, err)
 		end)
 	end

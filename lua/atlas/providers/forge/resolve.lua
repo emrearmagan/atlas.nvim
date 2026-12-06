@@ -65,8 +65,6 @@ function M.new(service)
 				url = web_url,
 				repository_url = repository_url,
 				host = host,
-				owner = owner,
-				repo = repo,
 				repo_full_name = full_name,
 			}
 		end
@@ -94,12 +92,8 @@ function M.new(service)
 				url = value,
 				repository_url = repository_url,
 				host = host,
-				owner = owner,
-				repo = repo,
 				repo_full_name = full_name,
-				id = entity ~= "issue" and id or nil,
-				number = id,
-				issue_key = entity == "issue" and string.format("%s#%d", full_name, id) or nil,
+				id = id,
 			}
 		end
 
@@ -122,8 +116,6 @@ function M.new(service)
 				url = web_url,
 				repository_url = repository_url,
 				host = host,
-				owner = owner,
-				repo = repo,
 				repo_full_name = full_name,
 				page = page,
 			}

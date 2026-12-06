@@ -46,7 +46,12 @@ describe("Forgejo pulls", function()
 				return { cancel = function() end }
 			end,
 		})
-		local pr = { id = 3, repo_full_name = "owner/repo", source = { commit_hash = "abc" } }
+		local pr = {
+			id = 3,
+			repo_full_name = "owner/repo",
+			repo = { owner = "owner", repo_name = "repo" },
+			source = { commit_hash = "abc" },
+		}
 		for _, side in ipairs({ "to", "from" }) do
 			local created
 			reviews.add(

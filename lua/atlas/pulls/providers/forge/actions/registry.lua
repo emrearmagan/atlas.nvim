@@ -1,5 +1,6 @@
 local actions = require("atlas.pulls.actions")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local core_notify = require("atlas.core.notify")
 local icons = require("atlas.ui.shared.icons")
 local query = require("atlas.pulls.providers.forge.query")
@@ -16,12 +17,9 @@ function M.new(service, pullrequests)
 
 	---@param ctx AtlasPullActionContext
 	---@return boolean, string|nil
-	local function has_repository(ctx)
+	local function has_pr(ctx)
 		if not ctx.pr then
 			return false, "No PR selected"
-		end
-		if not ctx.pr.repo_full_name:match("^[^/]+/[^/]+$") then
-			return false, "Missing repository info"
 		end
 		return true, nil
 	end
@@ -29,7 +27,7 @@ function M.new(service, pullrequests)
 	---@param ctx AtlasPullActionContext
 	---@return boolean, string|nil
 	local function can_review(ctx)
-		local ok, err = has_repository(ctx)
+		local ok, err = has_pr(ctx)
 		if not ok then
 			return false, err
 		end
@@ -100,34 +98,14 @@ function M.new(service, pullrequests)
 			format_item = function(item)
 				return item.label
 			end,
-			preview_item = function(item, preview_done)
+			preview_item = function(item, preview_done, width)
 				local pr = item.value
 				return pullrequests.get(pr, { force_refresh = false }, function(details, err)
 					if err or not details then
 						preview_done({ title = item.label, lines = { err or "Failed to load pull request" } })
 						return
 					end
-					local lines = { "**Status:** " .. pr.state, "**Author:** @" .. pr.author.username }
-					local assignees, labels = {}, {}
-					for _, user in ipairs(details.assignees or {}) do
-						table.insert(assignees, "@" .. user.username)
-					end
-					for _, label in ipairs(details.labels or {}) do
-						table.insert(labels, label.name)
-					end
-					if #assignees > 0 then
-						table.insert(lines, "**Assignees:** " .. table.concat(assignees, ", "))
-					end
-					if #labels > 0 then
-						table.insert(lines, "**Labels:** " .. table.concat(labels, ", "))
-					end
-					vim.list_extend(lines, { "", "## Description", "" })
-					local description = vim.trim(details.description or "")
-					vim.list_extend(
-						lines,
-						vim.split(description ~= "" and description or "No description", "\n", { plain = true })
-					)
-					preview_done({ title = item.label, lines = lines })
+					preview_done(picker_format.pullrequest(pr, details, width))
 				end)
 			end,
 			fetch = function(input, fetch_done)
@@ -233,7 +211,7 @@ function M.new(service, pullrequests)
 		label = "Reopen PR",
 		icon = icons.get("reopen", "actions"),
 		is_available = function(ctx)
-			local ok, err = has_repository(ctx)
+			local ok, err = has_pr(ctx)
 			if not ok then
 				return false, err
 			end
@@ -336,11 +314,7 @@ function M.new(service, pullrequests)
 						core_notify.warn(err)
 						return
 					end
-					if require("atlas.ui.dashboard").is_active("pulls", provider_id) then
-						require("atlas.pulls.ui.dashboard.controller").switch_view(view)
-					else
-						require("atlas").open("pulls", provider_id, { initial_view = view })
-					end
+					require("atlas").open("pulls", provider_id, { initial_view = view })
 				end
 			)
 			done(nil, nil)
@@ -380,7 +354,7 @@ function M.new(service, pullrequests)
 		id = "toggle_subscription",
 		label = "Toggle subscription",
 		icon = icons.get("notification", "actions"),
-		is_available = has_repository,
+		is_available = has_pr,
 		run = function(ctx, done)
 			local pr = assert(ctx.pr)
 			local details = ctx.details
@@ -406,7 +380,7 @@ function M.new(service, pullrequests)
 					update(current, user)
 					return
 				end
-				ctx.provider.capabilities.users.fetch_user(function(current_user, err)
+				ctx.provider.shared.users.fetch_user(function(current_user, err)
 					local username = current_user and current_user.username or ""
 					if err or username == "" then
 						local message = tostring(err or ("Missing current " .. provider_name .. " user"))

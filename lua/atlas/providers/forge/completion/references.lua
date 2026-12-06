@@ -35,7 +35,7 @@ function M.new(service)
 			end
 
 			local key = table.concat({ service.id, service.base_url(), "completion:references", repository }, ":")
-			local cached, found = service.get_memory_cache(key)
+			local cached, found = service.get_cache(key)
 			if found then
 				done(cached, nil)
 				return nil
@@ -60,7 +60,7 @@ function M.new(service)
 						detail = value.title,
 					}
 				end
-				service.set_memory_cache(key, items)
+				service.set_cache(key, items)
 				done(items, nil)
 			end, { action = "Complete references", repo = repository })
 		end,

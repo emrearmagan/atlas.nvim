@@ -7,7 +7,6 @@ local M = {}
 ---@param service ForgeService
 ---@param issues ForgeIssuesApi
 function M.new(service, issues)
-	local provider_name = service.name
 	local api = {}
 
 	---@param issue GiteaIssue|ForgejoIssue
@@ -16,16 +15,11 @@ function M.new(service, issues)
 	---@return { cancel: fun() }|nil
 	function api.list(issue, opts, on_done)
 		local owner, repo = issue.repo_full_name:match("^([^/]+)/([^/]+)$")
-		local number = issue.number
-		if not owner or not number then
-			on_done(nil, "Invalid " .. provider_name .. " issue key")
-			return nil
-		end
 		local path = string.format(
 			"/repos/%s/%s/issues/%d/timeline",
 			service.url_encode(owner),
 			service.url_encode(repo),
-			number
+			issue.number
 		)
 
 		local requests = request_scope.new()

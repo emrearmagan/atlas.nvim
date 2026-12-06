@@ -1,6 +1,7 @@
 local M = {}
 
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local query = require("atlas.issues.providers.forge.query")
 local search_prompt = require("atlas.providers.forge.completion.search")
 
@@ -44,38 +45,14 @@ function M.new(service, api)
 		})
 	end
 
-	local function preview(item, done)
+	local function preview(item, done, width)
 		local issue = item.value
 		return api.get(issue, {}, function(details, err)
 			if err or not details then
 				done({ title = issue.key, lines = { err or "Failed to load issue" } })
 				return
 			end
-			local assignees, labels = {}, {}
-			for _, user in ipairs(details.assignees or {}) do
-				assignees[#assignees + 1] = "@" .. tostring(user.username or user.name)
-			end
-			for _, label in ipairs(details.labels or {}) do
-				labels[#labels + 1] = label.name
-			end
-			local lines = {
-				"**Status:** " .. tostring(issue.status or "Open"),
-				"**Author:** " .. (issue.reporter and issue.reporter.name or "Unknown"),
-				"**Assignees:** " .. (#assignees > 0 and table.concat(assignees, ", ") or "Unassigned"),
-			}
-			if #labels > 0 then
-				lines[#lines + 1] = "**Labels:** " .. table.concat(labels, ", ")
-			end
-			if details.milestone then
-				lines[#lines + 1] = "**Milestone:** " .. details.milestone.title
-			end
-			vim.list_extend(lines, { "", "## Description", "" })
-			local description = vim.trim(details.description or "")
-			vim.list_extend(
-				lines,
-				vim.split(description ~= "" and description or "No description", "\n", { plain = true })
-			)
-			done({ title = issue.key .. " - " .. issue.title, lines = lines })
+			done(picker_format.issue(issue, details, width))
 		end)
 	end
 

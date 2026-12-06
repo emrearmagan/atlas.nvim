@@ -3,7 +3,6 @@ local factory = {}
 ---@param service ForgeService
 function factory.new(service)
 	local provider_id = service.id
-	local provider_name = service.name
 	local M = {}
 
 	---@param pr PullRequest
@@ -26,32 +25,23 @@ function factory.new(service)
 		}, ":")
 	end
 
-	---@param pr PullRequest
-	---@return string|nil
-	local function endpoint(pr)
-		local owner, repo = pr.repo_full_name:match("^([^/]+)/([^/]+)$")
-		local id = tostring(pr.id)
-		if owner and id:match("^%d+$") then
-			return string.format("/repos/%s/%s/pulls/%s", service.url_encode(owner), service.url_encode(repo), id)
-		end
-	end
-
 	function M.diffstat(pr, opts, on_done)
-		local base = endpoint(pr)
-		if not base then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
 		opts = opts or {}
 		local key = diffstat_cache_key(pr)
 		if key and opts.force_refresh ~= true then
-			local cached, ok = service.get_memory_cache(key)
+			local cached, ok = service.get_cache(key)
 			if ok then
 				on_done(cached, nil)
 				return nil
 			end
 		end
-		return service.fetch_all(base .. "/files", nil, {}, function(raw, err)
+		local endpoint = string.format(
+			"/repos/%s/%s/pulls/%s/files",
+			service.url_encode(pr.repo.owner),
+			service.url_encode(pr.repo.repo_name),
+			pr.id
+		)
+		return service.fetch_all(endpoint, nil, {}, function(raw, err)
 			if err then
 				on_done(nil, err)
 				return
@@ -68,7 +58,7 @@ function factory.new(service)
 				})
 			end
 			if key then
-				service.set_memory_cache(key, entries)
+				service.set_cache(key, entries)
 			end
 			on_done(entries, nil)
 		end)

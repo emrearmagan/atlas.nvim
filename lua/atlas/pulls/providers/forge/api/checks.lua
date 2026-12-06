@@ -176,7 +176,7 @@ function factory.new(service)
 					on_done(nil, err)
 					return
 				end
-				local values = type(raw) == "table" and type(raw.statuses) == "table" and raw.statuses or {}
+				local values = type(raw.statuses) == "table" and raw.statuses or {}
 				vim.list_extend(statuses, values)
 				if #values < 50 then
 					on_done(statuses, nil)
@@ -195,15 +195,10 @@ function factory.new(service)
 	---@param on_done fun(checks: PullsMergeCheck[]|nil, err: string|nil)
 	---@return { cancel: fun() }|nil
 	function M.fetch(pr, _opts, on_done)
-		local owner, repo = tostring(pr.repo_full_name or ""):match("^([^/]+)/([^/]+)$")
-		local id = tonumber(pr.id)
-		if not owner or not id then
-			on_done(nil, "Invalid " .. provider_name .. " pull request")
-			return nil
-		end
-
-		local repo_slug = owner .. "/" .. repo
-		local base = string.format("/repos/%s/%s", service.url_encode(owner), service.url_encode(repo))
+		local repo_slug = pr.repo_full_name
+		local id = tonumber(pr.id) --[[@as integer]]
+		local base =
+			string.format("/repos/%s/%s", service.url_encode(pr.repo.owner), service.url_encode(pr.repo.repo_name))
 		local pull_endpoint = string.format("%s/pulls/%d", base, id)
 		local requests = request_scope.new()
 		requests.run(function(done)

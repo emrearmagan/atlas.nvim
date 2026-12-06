@@ -24,7 +24,7 @@ function M.new(service)
 
 	function users.fetch_user(on_done)
 		local key = service.id .. ":" .. service.base_url() .. ":current_user"
-		local cached, ok = service.get_cache(key)
+		local cached, ok = service.get_persistent_cache(key)
 		if ok then
 			on_done(M.to_user(cached), nil)
 			return nil
@@ -34,17 +34,13 @@ function M.new(service)
 				on_done(nil, err)
 				return
 			end
-			service.set_cache(key, raw)
+			service.set_persistent_cache(key, raw)
 			on_done(M.to_user(raw), nil)
 		end, { action = "Fetch current user" })
 	end
 
 	function users.get_assignable_users(slug, query, on_done)
-		local owner, repo = tostring(slug or ""):match("^([^/]+)/([^/]+)$")
-		if not owner then
-			on_done(nil, "Invalid " .. service.name .. " repository")
-			return nil
-		end
+		local owner, repo = slug:match("^([^/]+)/([^/]+)$")
 		local endpoint = string.format("/repos/%s/%s/assignees", service.url_encode(owner), service.url_encode(repo))
 		return service.request("GET", endpoint, nil, function(raw, err)
 			if err then

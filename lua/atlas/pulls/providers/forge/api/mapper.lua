@@ -10,15 +10,13 @@ local users = require("atlas.providers.forge.users")
 ---@field start_to integer|nil
 
 ---@class ForgePullMapper
----@field author fun(raw: table): AtlasUser
 ---@field pull_state fun(raw: table): "open"|"merged"|"declined"|"draft"
----@field review_lines fun(raw: table): ForgeReviewLines
 ---@field to_review_data fun(pr: PullRequest, raw_reviews: table[]): { reviewers: PullsReviewer[], raw: table[], pending_requests: integer, history: PullsReviewHistoryEntry[] }
 ---@field to_pull_request fun(raw: table): GiteaPullRequest|ForgejoPullRequest
 ---@field to_pull_request_details fun(raw: any): GiteaPullRequestDetails|ForgejoPullRequestDetails
 ---@field to_pull_requests fun(values: table[]): (GiteaPullRequest|ForgejoPullRequest)[]
 ---@field to_search_pull_request fun(raw: table): GiteaPullRequest|ForgejoPullRequest
----@field to_comment fun(raw: table, pr: PullRequest, review: table|nil, lines: ForgeReviewLines|nil): PullsComment
+---@field to_comment fun(raw: table, pr: PullRequest, review: table|nil): PullsComment
 ---@field to_activity fun(raw: table, review: table|nil): PullsActivityEntry|nil
 
 ---@param provider ForgeProviderId
@@ -27,24 +25,12 @@ local function new(provider)
 	---@type ForgePullMapper
 	local M = {}
 
-	---@param raw table
-	---@return AtlasUser
-	local function author(raw)
-		local login = raw.login
-		local name = raw.full_name or ""
-		return {
-			id = tostring(raw.id or ""),
-			name = name ~= "" and name or login,
-			username = login,
-		}
-	end
-
 	---@param values table[]
 	---@return AtlasUser[]
 	local function authors(values)
 		local result = {}
 		for _, value in ipairs(values) do
-			table.insert(result, author(value))
+			table.insert(result, users.to_user(value))
 		end
 		return result
 	end
@@ -115,7 +101,7 @@ local function new(provider)
 
 	---@param raw table
 	---@return ForgeReviewLines
-	function M.review_lines(raw)
+	local function review_lines(raw)
 		local lines = {
 			from = positive_line(raw.original_position),
 			to = positive_line(raw.position),
@@ -158,7 +144,6 @@ local function new(provider)
 		return inline, diff_parser.parse_hunk(diff_hunk)
 	end
 
-	M.author = author
 	M.pull_state = state
 
 	local review_history_states = {
@@ -185,9 +170,8 @@ local function new(provider)
 			local review_state = tostring(review.state or ""):upper()
 			local is_opinion = review_state == "APPROVED" or review_state == "REQUEST_CHANGES"
 			local is_request = review_state == "REQUEST_REVIEW"
-			local user = json.nilify(review.user)
 			local team = json.nilify(review.team)
-			local mapped_author = user and author(user) or nil
+			local mapped_author = users.to_user(review.user)
 
 			if (is_opinion or is_request) and mapped_author then
 				local key = mapped_author.id
@@ -246,7 +230,7 @@ local function new(provider)
 			if current then
 				local review = current.raw
 				local review_state = tostring(review.state or ""):upper()
-				local mapped_author = author(review.user)
+				local mapped_author = users.to_user(review.user) --[[@as AtlasUser]]
 				local role = (configured or active_request) and "reviewer" or "participant"
 				local decision = review_state == "APPROVED" and "approved"
 					or (review_state == "REQUEST_CHANGES" and "changes_requested" or "reviewed")
@@ -367,7 +351,7 @@ local function new(provider)
 			id = number,
 			title = raw.title or "",
 			state = state(raw),
-			author = author(raw.user),
+			author = users.to_user(raw.user) --[[@as AtlasUser]],
 			source = {
 				branch = head.ref or "",
 				commit_hash = head.sha or "",
@@ -446,16 +430,15 @@ local function new(provider)
 	---@param raw table
 	---@param pr PullRequest
 	---@param review table|nil
-	---@param lines ForgeReviewLines|nil
 	---@return PullsComment
-	function M.to_comment(raw, pr, review, lines)
+	function M.to_comment(raw, pr, review)
 		review = json.nilify(review)
-		local inline, hunk = inline_position(raw, lines or M.review_lines(raw))
+		local inline, hunk = inline_position(raw, review_lines(raw))
 		local review_state = review and tostring(review.state or ""):upper() or ""
 		local resolver = json.nilify(raw.resolver)
 		local comment_state = resolver and "RESOLVED" or (review and review.stale == true and "OUTDATED") or nil
 		local outdated = review ~= nil and review.stale == true
-		local comment_author = raw.user and author(raw.user) or nil
+		local comment_author = users.to_user(raw.user)
 		local comment = {
 			id = raw.id,
 			parent_id = nil,
@@ -468,7 +451,7 @@ local function new(provider)
 			hunk = hunk,
 			state = comment_state,
 			pending = review_state == "PENDING",
-			resolved_by = resolver and author(resolver) or nil,
+			resolved_by = users.to_user(resolver),
 			outdated = outdated,
 			url = json.nilify(raw.html_url),
 		}
@@ -484,7 +467,7 @@ local function new(provider)
 	---@return PullsActivityEntry|nil
 	function M.to_activity(raw, review)
 		local event = tostring(raw.type or ""):lower()
-		local actor = json.nilify(raw.user) and author(raw.user) or nil
+		local actor = users.to_user(raw.user)
 		local date = raw.created_at or ""
 
 		if event == "review" then
@@ -548,10 +531,10 @@ local function new(provider)
 		end
 
 		if event == "assignees" then
-			local assignee = json.nilify(raw.assignee) and author(raw.assignee).username or ""
+			local assignee = users.to_user(raw.assignee)
 			local team = object_name(raw.assignee_team, "name")
 			local removed = raw.removed_assignee == true
-			local subject = assignee ~= "" and assignee or team
+			local subject = assignee and assignee.username or team
 			return {
 				kind = removed and "unassigned" or "assigned",
 				actor = actor,
@@ -561,9 +544,9 @@ local function new(provider)
 		end
 
 		if event == "review_request" then
-			local reviewer = json.nilify(raw.assignee) and author(raw.assignee).username or ""
+			local reviewer = users.to_user(raw.assignee)
 			local team = object_name(raw.assignee_team, "name")
-			local subject = reviewer ~= "" and reviewer or team
+			local subject = reviewer and reviewer.username or team
 			local removed = raw.removed_assignee == true
 			return {
 				kind = "review_requested",

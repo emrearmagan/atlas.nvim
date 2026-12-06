@@ -82,8 +82,8 @@ function M.new(service, issues)
 	return {
 		views = views,
 		issue_ref = function(target)
-			if target.repo_full_name and target.number then
-				return { key = string.format("%s#%d", target.repo_full_name, target.number) }
+			if target.repo_full_name and target.id then
+				return { key = string.format("%s#%s", target.repo_full_name, target.id) }
 			end
 		end,
 		capabilities = {

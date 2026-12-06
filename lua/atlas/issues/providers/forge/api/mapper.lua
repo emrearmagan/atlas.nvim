@@ -88,8 +88,6 @@ local function change(before, after)
 	return after or before
 end
 
-M.to_user = user
-
 ---@param raw table
 ---@param scoped_slug string|nil Repository slug supplied by repository-scoped endpoints.
 ---@return GiteaIssue|ForgejoIssue|nil
@@ -131,7 +129,6 @@ function M.to_issue(raw, scoped_slug)
 		updated_at = json.nilify(raw.updated_at),
 		closed_at = json.nilify(raw.closed_at),
 		comment_count = raw.comments,
-		is_subscribed = json.nilify(raw.subscribed),
 		number = number,
 		repo_full_name = slug,
 		is_pinned = (tonumber(raw.pin_order) or 0) > 0,
@@ -142,9 +139,8 @@ function M.to_issue(raw, scoped_slug)
 end
 
 ---@param raw table
----@param _scoped_slug string|nil Repository slug supplied by repository-scoped endpoints.
 ---@return GiteaIssueDetails|ForgejoIssueDetails|nil
-function M.to_issue_details(raw, _scoped_slug)
+function M.to_issue_details(raw)
 	if json.nilify(raw.pull_request) ~= nil then
 		return nil
 	end

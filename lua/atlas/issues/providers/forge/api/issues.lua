@@ -15,10 +15,7 @@ local M = {}
 ---@field due_date string|nil
 
 ---@class ForgeIssueCreateResult
----@field number integer
 ---@field key string
----@field url string|nil
----@field issue GiteaIssue|ForgejoIssue
 
 ---@class ForgeIssuePatch
 ---@field title string|nil
@@ -46,7 +43,6 @@ local M = {}
 ---@field list_labels fun(slug: string, on_done: fun(labels: (GiteaIssueLabel|ForgejoIssueLabel)[]|nil, err: string|nil)): AtlasRequestScope|nil
 ---@field list_milestones fun(slug: string, on_done: fun(milestones: (GiteaIssueMilestone|ForgejoIssueMilestone)[]|nil, err: string|nil)): AtlasRequestScope|nil
 ---@field update_labels fun(issue: GiteaIssue|ForgejoIssue, labels: (integer|string)[], on_done: fun(ok: boolean, err: string|nil)): ForgeRequestHandle|nil
----@field check_subscription fun(issue: GiteaIssue|ForgejoIssue, on_done: fun(subscribed: boolean|nil, err: string|nil)): ForgeRequestHandle|nil
 ---@field set_subscription fun(issue: GiteaIssue|ForgejoIssue, login: string, subscribe: boolean, on_done: fun(ok: boolean, err: string|nil)): ForgeRequestHandle|nil
 
 ---@param service ForgeService
@@ -59,17 +55,6 @@ function M.new(service)
 
 	local function cache_scope()
 		return string.format("%s:issues:%s", provider_id, service.base_url())
-	end
-
-	local function detail_cache_key(key)
-		return cache_scope() .. ":detail:" .. key
-	end
-
-	local function clear_issue_cache(key)
-		service.clear_cache(cache_scope() .. ":list:")
-		if key then
-			service.delete_memory_cache(detail_cache_key(key))
-		end
 	end
 
 	---@param slug string|nil
@@ -143,7 +128,7 @@ function M.new(service)
 			local request_endpoint = endpoint .. service.query(params)
 			local cache_key = cache_scope() .. ":list:v3:" .. request_endpoint
 			if not opts.force_refresh then
-				local cached, ok = service.get_cache(cache_key)
+				local cached, ok = service.get_persistent_cache(cache_key)
 				if ok then
 					done(cached, nil)
 					return nil
@@ -165,7 +150,7 @@ function M.new(service)
 					items = issues,
 					next_cursor = #raw == limit and tostring(page_number + 1) or nil,
 				}
-				service.set_cache(cache_key, result)
+				service.set_persistent_cache(cache_key, result)
 				done(result, nil)
 			end, { action = base and "List issues" or "Search issues", repo = base and repo or nil })
 		end
@@ -231,14 +216,14 @@ function M.new(service)
 	---@return { cancel: fun() }|nil
 	function api.get(ref, opts, on_done)
 		opts = opts or {}
-		local endpoint, _, repo_full_name, key = issue_endpoint(ref)
+		local endpoint, _, _, key = issue_endpoint(ref)
 		if not endpoint then
 			on_done(nil, "Invalid " .. provider_name .. " issue key")
 			return nil
 		end
-		local cache_key = detail_cache_key(key)
+		local cache_key = cache_scope() .. ":detail:" .. key
 		if not opts.force_refresh then
-			local cached, ok = service.get_memory_cache(cache_key)
+			local cached, ok = service.get_cache(cache_key)
 			if ok then
 				on_done(cached, nil)
 				return nil
@@ -249,6 +234,11 @@ function M.new(service)
 			details = function(done)
 				return service.request("GET", endpoint, nil, done)
 			end,
+			subscription = function(done)
+				return service.request("GET", endpoint .. "/subscriptions/check", nil, function(raw, err)
+					done(raw and raw.subscribed, err)
+				end)
+			end,
 			reactions = function(done)
 				return service.fetch_all(endpoint .. "/reactions", nil, nil, done)
 			end,
@@ -258,15 +248,18 @@ function M.new(service)
 				on_done(nil, errors.details)
 				return
 			end
-			local details = mapper.to_issue_details(values.details, repo_full_name)
+			local details = mapper.to_issue_details(values.details)
 			if not details then
 				on_done(nil, "The requested number is not an issue")
 				return
 			end
+			if errors.subscription == nil then
+				details.is_subscribed = values.subscription
+			end
 			if errors.reactions == nil then
 				details.reactions = mapping.to_reactions(values.reactions, values.user and values.user.username)
 			end
-			service.set_memory_cache(cache_key, details)
+			service.set_cache(cache_key, details)
 			on_done(details, nil)
 		end)
 		return requests
@@ -316,11 +309,10 @@ function M.new(service)
 	---@param opts ForgeIssueCreateParams
 	---@param on_done fun(result: ForgeIssueCreateResult|nil, err: string|nil)
 	function api.create(opts, on_done)
-		local slug = vim.trim(opts.repo_slug)
-		local base = repo_endpoint(slug)
+		local base = repo_endpoint(opts.repo_slug) --[[@as string]]
 		local title = vim.trim(opts.title)
-		if not base or title == "" then
-			on_done(nil, not base and ("Invalid " .. provider_name .. " repository") or "Title is required")
+		if title == "" then
+			on_done(nil, "Title is required")
 			return nil
 		end
 		return service.request("POST", base .. "/issues", {
@@ -335,10 +327,7 @@ function M.new(service)
 				on_done(nil, err)
 				return
 			end
-			local issue = mapper.to_issue(raw, slug)
-			---@cast issue GiteaIssue|ForgejoIssue
-			clear_issue_cache(nil)
-			on_done({ number = issue.number, key = issue.key, url = issue.url, issue = issue }, nil)
+			on_done({ key = mapper.to_issue(raw, opts.repo_slug).key }, nil)
 		end)
 	end
 
@@ -346,7 +335,7 @@ function M.new(service)
 	---@param changes ForgeIssuePatch
 	---@param on_done fun(issue: GiteaIssue|ForgejoIssue|nil, err: string|nil)
 	local function update(issue, changes, on_done)
-		local endpoint, _, repo_full_name, key = issue_endpoint(issue)
+		local endpoint, _, repo_full_name = issue_endpoint(issue)
 		if not endpoint then
 			on_done(nil, "Invalid " .. provider_name .. " issue key")
 			return nil
@@ -361,7 +350,6 @@ function M.new(service)
 				on_done(nil, "The updated number is not an issue")
 				return
 			end
-			clear_issue_cache(key)
 			on_done(updated, nil)
 		end)
 	end
@@ -388,15 +376,12 @@ function M.new(service)
 	---@param issue GiteaIssue|ForgejoIssue
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function api.delete(issue, on_done)
-		local endpoint, _, _, key = issue_endpoint(issue)
+		local endpoint = issue_endpoint(issue)
 		if not endpoint then
 			on_done(false, "Invalid " .. provider_name .. " issue key")
 			return nil
 		end
 		return service.request("DELETE", endpoint, nil, function(_, err)
-			if not err then
-				clear_issue_cache(key)
-			end
 			on_done(err == nil, err)
 		end)
 	end
@@ -405,15 +390,12 @@ function M.new(service)
 	---@param pinned boolean
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function api.set_pinned(issue, pinned, on_done)
-		local endpoint, _, _, key = issue_endpoint(issue)
+		local endpoint = issue_endpoint(issue)
 		if not endpoint then
 			on_done(false, "Invalid " .. provider_name .. " issue key")
 			return nil
 		end
 		return service.request(pinned and "POST" or "DELETE", endpoint .. "/pin", nil, function(_, err)
-			if not err then
-				clear_issue_cache(key)
-			end
 			on_done(err == nil, err)
 		end)
 	end
@@ -423,7 +405,7 @@ function M.new(service)
 	---@param reason string|nil
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function api.set_locked(issue, locked, reason, on_done)
-		local endpoint, _, _, key = issue_endpoint(issue)
+		local endpoint = issue_endpoint(issue)
 		if not endpoint then
 			on_done(false, "Invalid " .. provider_name .. " issue key")
 			return nil
@@ -434,9 +416,6 @@ function M.new(service)
 			body = reason ~= "" and { lock_reason = reason } or vim.empty_dict()
 		end
 		return service.request(locked and "PUT" or "DELETE", endpoint .. "/lock", body, function(_, err)
-			if not err then
-				clear_issue_cache(key)
-			end
 			on_done(err == nil, err)
 		end)
 	end
@@ -462,11 +441,7 @@ function M.new(service)
 	---@param slug string
 	---@param on_done fun(labels: (GiteaIssueLabel|ForgejoIssueLabel)[]|nil, err: string|nil)
 	function api.list_labels(slug, on_done)
-		local base = repo_endpoint(slug)
-		if not base then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
+		local base = repo_endpoint(slug) --[[@as string]]
 		return service.fetch_all(base .. "/labels", nil, {}, function(raw, err)
 			if err then
 				on_done(nil, err)
@@ -487,11 +462,7 @@ function M.new(service)
 	---@param slug string
 	---@param on_done fun(milestones: (GiteaIssueMilestone|ForgejoIssueMilestone)[]|nil, err: string|nil)
 	function api.list_milestones(slug, on_done)
-		local base = repo_endpoint(slug)
-		if not base then
-			on_done(nil, "Invalid " .. provider_name .. " repository")
-			return nil
-		end
+		local base = repo_endpoint(slug) --[[@as string]]
 		return service.fetch_all(base .. "/milestones", { state = "open" }, {}, function(raw, err)
 			if err then
 				on_done(nil, err)
@@ -509,33 +480,13 @@ function M.new(service)
 	---@param labels (integer|string)[]
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function api.update_labels(issue, labels, on_done)
-		local endpoint, _, _, key = issue_endpoint(issue)
+		local endpoint = issue_endpoint(issue)
 		if not endpoint then
 			on_done(false, "Invalid " .. provider_name .. " issue key")
 			return nil
 		end
 		return service.request("PUT", endpoint .. "/labels", { labels = labels }, function(_, err)
-			if not err then
-				clear_issue_cache(key)
-			end
 			on_done(err == nil, err)
-		end)
-	end
-
-	---@param issue GiteaIssue|ForgejoIssue
-	---@param on_done fun(subscribed: boolean|nil, err: string|nil)
-	function api.check_subscription(issue, on_done)
-		local endpoint = issue_endpoint(issue)
-		if not endpoint then
-			on_done(nil, "Invalid " .. provider_name .. " issue key")
-			return nil
-		end
-		return service.request("GET", endpoint .. "/subscriptions/check", nil, function(raw, err)
-			if err then
-				on_done(nil, err)
-				return
-			end
-			on_done(raw.subscribed, nil)
 		end)
 	end
 
@@ -545,16 +496,12 @@ function M.new(service)
 	---@param on_done fun(ok: boolean, err: string|nil)
 	function api.set_subscription(issue, login, subscribe, on_done)
 		local endpoint = issue_endpoint(issue)
-		if not endpoint or vim.trim(login) == "" then
-			local invalid = "Invalid " .. provider_name .. " issue key"
-			on_done(false, not endpoint and invalid or "Missing user login")
+		if not endpoint then
+			on_done(false, "Invalid " .. provider_name .. " issue key")
 			return nil
 		end
 		local path = endpoint .. "/subscriptions/" .. service.url_encode(login)
 		return service.request(subscribe and "PUT" or "DELETE", path, nil, function(_, err)
-			if not err then
-				service.clear_cache(cache_scope() .. ":list:")
-			end
 			on_done(err == nil, err)
 		end)
 	end

@@ -87,10 +87,10 @@ describe("Gitea", function()
 				params = values
 				return ""
 			end,
-			get_cache = function()
+			get_persistent_cache = function()
 				return nil, false
 			end,
-			set_cache = function() end,
+			set_persistent_cache = function() end,
 			request = function(_, path, _, done)
 				endpoint = path
 				local user = { id = 1, login = "alice" }
@@ -130,6 +130,13 @@ describe("Gitea", function()
 		)
 	end)
 
+	local review_pr = {
+		id = 3,
+		repo_full_name = "owner/repo",
+		repo = { owner = "owner", repo_name = "repo" },
+		source = { commit_hash = "head" },
+	}
+
 	it("groups comments by review position and keeps pending state separate from resolution", function()
 		local service = {
 			id = "gitea",
@@ -160,14 +167,10 @@ describe("Gitea", function()
 			return service
 		end
 		local result
-		require(PREFIX .. ".api.reviews").fetch(
-			{ id = 3, repo_full_name = "owner/repo", source = { commit_hash = "head" } },
-			nil,
-			function(value, err)
-				assert.is_nil(err)
-				result = value.comments
-			end
-		)
+		require(PREFIX .. ".api.reviews").fetch(review_pr, nil, function(value, err)
+			assert.is_nil(err)
+			result = value.comments
+		end)
 		assert.same(
 			{ 101, 102, 103, 121 },
 			vim.tbl_map(function(comment)
@@ -194,7 +197,7 @@ describe("Gitea", function()
 			}
 		end
 		require(PREFIX .. ".api.reviews").add(
-			{ id = 3, repo_full_name = "owner/repo", source = { commit_hash = "head" } },
+			review_pr,
 			"Range",
 			{ path = "main.lua", start_to = 2, to = 4 },
 			nil,
@@ -223,8 +226,6 @@ describe("Gitea", function()
 			base_url = function()
 				return "https://forge.example"
 			end,
-			clear_cache = function() end,
-			delete_memory_cache = function() end,
 			fetch_all = function(_, _, _, done)
 				done({
 					{ id = 1, state = "REQUEST_REVIEW", user = { id = 2, login = "keep" } },

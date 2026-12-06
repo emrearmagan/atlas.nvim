@@ -9,7 +9,7 @@ local M = {}
 ---@param slug string|nil
 ---@param value string|nil
 ---@return string|nil run_id, string|nil run_url, string|nil job_id
-function M.actions_run(slug, value)
+local function actions_run(slug, value)
 	local owner, repo = tostring(slug or ""):match("^([^/]+)/([^/]+)$")
 	local url = service.absolute_url(value)
 	if not owner or not url then
@@ -31,30 +31,30 @@ end
 ---@param value string|nil
 ---@param conclusion string|nil
 ---@return PullsPipelineState
-function M.state(value, conclusion)
-	local state = (conclusion or ""):lower()
-	if state == "" then
-		state = (value or ""):lower()
+local function state(value, conclusion)
+	local result = (conclusion or ""):lower()
+	if result == "" then
+		result = (value or ""):lower()
 	end
-	if state == "success" then
+	if result == "success" then
 		return "SUCCESSFUL"
-	elseif state == "failure" or state == "error" then
+	elseif result == "failure" or result == "error" then
 		return "FAILED"
 	elseif
-		state == "pending"
-		or state == "queued"
-		or state == "in_progress"
-		or state == "waiting"
-		or state == "running"
-		or state == "blocked"
-		or state == "cancelling"
+		result == "pending"
+		or result == "queued"
+		or result == "in_progress"
+		or result == "waiting"
+		or result == "running"
+		or result == "blocked"
+		or result == "cancelling"
 	then
 		return "INPROGRESS"
-	elseif state == "cancelled" or state == "canceled" then
+	elseif result == "cancelled" or result == "canceled" then
 		return "CANCELED"
-	elseif state == "skipped" then
+	elseif result == "skipped" then
 		return "SKIPPED"
-	elseif state == "warning" then
+	elseif result == "warning" then
 		return "STOPPED"
 	end
 	return "UNKNOWN"
@@ -70,23 +70,22 @@ local function external_pipeline(raw, index)
 	return {
 		id = "status:" .. (id ~= "" and id or (context ~= "" and context or tostring(index))),
 		name = name ~= "" and name or "Commit status",
-		state = M.state(raw.status),
+		state = state(raw.status),
 		url = service.absolute_url(raw.target_url),
 		stages = {},
 	}
 end
 
 ---@param result table[]
----@param _sha string
 ---@param slug string|nil
 ---@return PullsPipeline[]
-function M.map(result, _sha, slug)
+local function map(result, slug)
 	local pipelines = {}
 	local actions_runs = {}
 
 	for index, raw in ipairs(result) do
 		local target_url = service.absolute_url(raw.target_url)
-		local run_id, run_url, job_id = M.actions_run(slug, target_url)
+		local run_id, run_url, job_id = actions_run(slug, target_url)
 		if not run_id then
 			table.insert(pipelines, external_pipeline(raw, index))
 		else
@@ -114,7 +113,7 @@ function M.map(result, _sha, slug)
 			table.insert(pipeline.stages[1].jobs, {
 				id = job_id or string.format("summary:%s:%s:%d", run_id, tostring(raw.id or context), index),
 				name = job_name or (context ~= "" and context or "Job"),
-				state = M.state(raw.status),
+				state = state(raw.status),
 				url = target_url,
 			})
 		end
@@ -131,6 +130,13 @@ function M.map(result, _sha, slug)
 end
 
 ---@param context PullsPipelineContext
+---@return string
+local function repo_endpoint(context)
+	local owner, repo = context.repo_full_name:match("^([^/]+)/([^/]+)$")
+	return string.format("/repos/%s/%s", service.url_encode(owner), service.url_encode(repo))
+end
+
+---@param context PullsPipelineContext
 ---@param opts { force_refresh?: boolean }|nil
 ---@param on_done fun(pipelines: PullsPipeline[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
@@ -139,19 +145,13 @@ function M.fetch(context, opts, on_done)
 	local target = context.target
 	local pr = type(target) == "table" and target.source and target or nil
 	local branch = type(target) == "string" and target or nil
-	local owner, repo = context.repo_full_name:match("^([^/]+)/([^/]+)$")
-	if not owner or (not pr and (not branch or branch == "")) then
-		on_done(nil, "Invalid Gitea repository or pipeline target")
+	if not pr and (not branch or branch == "") then
+		on_done(nil, "Invalid Gitea pipeline target")
 		return nil
 	end
 	local requests = request_scope.new()
 	local function fetch_statuses(sha)
-		local endpoint = string.format(
-			"/repos/%s/%s/commits/%s/status",
-			service.url_encode(owner),
-			service.url_encode(repo),
-			service.url_encode(sha)
-		)
+		local endpoint = string.format("%s/commits/%s/status", repo_endpoint(context), service.url_encode(sha))
 		requests.run(function(done)
 			return service.request("GET", endpoint, nil, done)
 		end, function(raw, err)
@@ -161,7 +161,7 @@ function M.fetch(context, opts, on_done)
 			end
 			local statuses = type(raw.statuses) == "table" and raw.statuses or {}
 			local tasks = {}
-			for index, item in ipairs(M.map(statuses, sha, context.repo_full_name)) do
+			for index, item in ipairs(map(statuses, context.repo_full_name)) do
 				tasks[index] = function(done)
 					return M.fetch_pipeline(context, item, function(detailed, detail_err)
 						-- Status links remain useful when Actions details are inaccessible.
@@ -182,7 +182,7 @@ function M.fetch(context, opts, on_done)
 
 	if branch then
 		fetch_statuses(branch)
-	elseif tostring(pr.source.commit_hash or "") ~= "" then
+	elseif pr.source.commit_hash ~= "" then
 		fetch_statuses(pr.source.commit_hash)
 	else
 		-- Global search omits the source SHA, so load the selected PR first.
@@ -218,23 +218,13 @@ function M.fetch_commit_status(commit, _opts, on_done)
 			return
 		end
 		local statuses = type(raw.statuses) == "table" and raw.statuses or {}
-		local pipelines = M.map(statuses, commit.hash, nil)
+		local pipelines = map(statuses, nil)
 		local url
 		for _, pipeline in ipairs(pipelines) do
 			url = url or pipeline.url
 		end
 		on_done(pipeline_utils.aggregate_state(pipelines):lower(), url, nil)
 	end)
-end
-
----@param context PullsPipelineContext
----@return string|nil
-local function repo_endpoint(context)
-	local owner, repo = context.repo_full_name:match("^([^/]+)/([^/]+)$")
-	if not owner then
-		return nil
-	end
-	return string.format("/repos/%s/%s", service.url_encode(owner), service.url_encode(repo))
 end
 
 ---@param context PullsPipelineContext
@@ -245,7 +235,7 @@ function M.parse_run_id(context, pipeline)
 	if id ~= nil then
 		return id
 	end
-	local run_id = M.actions_run(context.repo_full_name, pipeline.url)
+	local run_id = actions_run(context.repo_full_name, pipeline.url)
 	return tonumber(run_id)
 end
 
@@ -274,7 +264,7 @@ local function map_jobs(raw)
 		table.insert(jobs, {
 			id = tostring(value.id or ""),
 			name = tostring(value.name or "Job"),
-			state = M.state(value.status, value.conclusion),
+			state = state(value.status, value.conclusion),
 			url = service.absolute_url(value.html_url),
 			started_at = started_at,
 			duration = pipeline_utils.duration(started_at, completed_at),
@@ -291,8 +281,7 @@ local function fetch_jobs(base, run_id, on_done)
 	local page, jobs = 1, {}
 	local requests = request_scope.new()
 
-	local fetch_page
-	function fetch_page()
+	local function fetch_page()
 		local endpoint = string.format("%s/actions/runs/%d/jobs", base, run_id)
 			.. service.query({ limit = 50, page = page })
 		requests.run(function(done)
@@ -302,8 +291,8 @@ local function fetch_jobs(base, run_id, on_done)
 				on_done(nil, err)
 				return
 			end
-			local values = type(raw) == "table" and type(raw.jobs) == "table" and raw.jobs or {}
-			local total = type(raw) == "table" and tonumber(raw.total_count) or nil
+			local values = type(raw.jobs) == "table" and raw.jobs or {}
+			local total = tonumber(raw.total_count)
 			vim.list_extend(jobs, values)
 			if (total ~= nil and #jobs >= total) or #values == 0 then
 				on_done({ total_count = total, jobs = jobs }, nil)
@@ -332,7 +321,7 @@ local function map_run(run)
 	return {
 		id = tostring(run.id),
 		name = workflow or ("Actions run #" .. tostring(run.run_number or run.id)),
-		state = M.state(run.status, run.conclusion),
+		state = state(run.status, run.conclusion),
 		url = service.absolute_url(run.html_url),
 		number = tonumber(run.run_number),
 		commit = run.head_sha,
@@ -356,11 +345,6 @@ function M.fetch_pipeline(context, pipeline, on_done)
 		return nil
 	end
 	local base = repo_endpoint(context)
-	if base == nil then
-		on_done(nil, "Invalid Gitea repository")
-		return nil
-	end
-
 	local requests = request_scope.new()
 	requests.run(function(done)
 		return service.request("GET", string.format("%s/actions/runs/%d", base, run_id), nil, done)
@@ -400,21 +384,20 @@ end
 ---@param on_done fun(pipelines: PullsPipeline[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_history(context, on_done)
-	local base = repo_endpoint(context)
 	local target = context.target
 	local branch = type(target) == "string" and target or (target.source and target.source.branch) or target.branch
-	if base == nil or not branch or branch == "" then
+	if not branch or branch == "" then
 		on_done(nil, "Gitea build history needs a branch")
 		return nil
 	end
-	local endpoint = base .. "/actions/runs" .. service.query({ branch = branch, limit = 30 })
+	local endpoint = repo_endpoint(context) .. "/actions/runs" .. service.query({ branch = branch, limit = 30 })
 	return service.request("GET", endpoint, nil, function(raw, err)
 		if err then
 			on_done(nil, err)
 			return
 		end
 		local runs = {}
-		for _, run in ipairs(type(raw) == "table" and raw.workflow_runs or {}) do
+		for _, run in ipairs(raw.workflow_runs or {}) do
 			table.insert(runs, map_run(run))
 		end
 		on_done(runs, nil)
@@ -427,13 +410,13 @@ end
 ---@param on_done fun(log: PullsLog|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_job_log(context, pipeline, job, on_done)
-	local base = repo_endpoint(context)
 	local job_id = tonumber(job.id)
-	if base == nil or M.parse_run_id(context, pipeline) == nil or job_id == nil then
+	if M.parse_run_id(context, pipeline) == nil or job_id == nil then
 		on_done(nil, "Invalid Gitea Actions job")
 		return nil
 	end
-	return service.request_text("GET", string.format("%s/actions/jobs/%d/logs", base, job_id), function(raw, err)
+	local endpoint = string.format("%s/actions/jobs/%d/logs", repo_endpoint(context), job_id)
+	return service.request_text("GET", endpoint, function(raw, err)
 		on_done(raw and { raw = raw } or nil, err)
 	end)
 end
@@ -443,12 +426,7 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 local function post_action(context, endpoint, on_done)
-	local base = repo_endpoint(context)
-	if base == nil then
-		on_done(false, "Invalid Gitea repository")
-		return nil
-	end
-	return service.request("POST", base .. endpoint, nil, function(_, err)
+	return service.request("POST", repo_endpoint(context) .. endpoint, nil, function(_, err)
 		on_done(err == nil, err)
 	end)
 end

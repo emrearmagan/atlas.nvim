@@ -47,7 +47,7 @@ function M.new(provider_id, provider_name, default_host)
 		if client.cache_ttl() <= 0 then
 			return nil, false
 		end
-		local entry = cache.get(key)
+		local entry = memory_cache.get(key)
 		return entry and entry.value or nil, entry ~= nil and entry.value ~= nil
 	end
 
@@ -55,30 +55,27 @@ function M.new(provider_id, provider_name, default_host)
 		if client.cache_ttl() <= 0 then
 			return
 		end
-		cache.set(key, value, client.cache_ttl())
-	end
-
-	function client.clear_cache(prefix)
-		cache.clear_prefix(prefix)
-	end
-
-	function client.get_memory_cache(key)
-		if client.cache_ttl() <= 0 then
-			return nil, false
-		end
-		local entry = memory_cache.get(key)
-		return entry and entry.value or nil, entry ~= nil and entry.value ~= nil
-	end
-
-	function client.set_memory_cache(key, value)
-		if client.cache_ttl() <= 0 then
-			return
-		end
 		memory_cache.set(key, value, client.cache_ttl())
 	end
 
-	function client.delete_memory_cache(key)
-		memory_cache.delete(key)
+	function client.get_persistent_cache(key)
+		if client.cache_ttl() <= 0 then
+			return nil, false
+		end
+		local entry = cache.get(key)
+		return entry and entry.value or nil, entry ~= nil and entry.value ~= nil
+	end
+
+	function client.set_persistent_cache(key, value)
+		if client.cache_ttl() <= 0 then
+			return
+		end
+		cache.set(key, value, client.cache_ttl())
+	end
+
+	function client.clear_cache()
+		memory_cache.clear_prefix(provider_id .. ":")
+		cache.clear_prefix(provider_id .. ":")
 	end
 
 	---@param value string|nil
@@ -182,9 +179,15 @@ function M.new(provider_id, provider_name, default_host)
 		logger.loginfo(message, log)
 		return http.curl_request(method, client.url(endpoint), client.headers(), payload, function(result, err, status)
 			if err then
+				if type(result) == "table" and type(result.message) == "string" and result.message ~= "" then
+					err = result.message
+				end
 				logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = err }))
 				on_done(nil, err, status)
 				return
+			end
+			if method ~= "GET" then
+				client.clear_cache()
 			end
 			on_done(result, nil, status)
 		end)

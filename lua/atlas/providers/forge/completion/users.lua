@@ -29,7 +29,7 @@ function M.new(service)
 				context.pr and "pull" or "issue",
 				number or "",
 			}, ":")
-			local cached, found = service.get_memory_cache(key)
+			local cached, found = service.get_cache(key)
 			if found then
 				done(cached, nil)
 				return nil
@@ -48,7 +48,7 @@ function M.new(service)
 						}
 					end
 				end
-				service.set_memory_cache(key, items)
+				service.set_cache(key, items)
 				done(items, nil)
 			end
 

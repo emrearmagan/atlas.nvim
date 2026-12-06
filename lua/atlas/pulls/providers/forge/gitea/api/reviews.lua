@@ -12,20 +12,21 @@ local function positive_line(value)
 end
 
 ---@param pr PullRequest
----@return string|nil
-function M.endpoint(pr)
-	local owner, repo = pr.repo_full_name:match("^([^/]+)/([^/]+)$")
-	local id = tostring(pr.id)
-	if owner and id:match("^%d+$") then
-		return string.format("/repos/%s/%s/pulls/%s", service.url_encode(owner), service.url_encode(repo), id)
-	end
+---@return string
+local function repo_endpoint(pr)
+	return string.format("/repos/%s/%s", service.url_encode(pr.repo.owner), service.url_encode(pr.repo.repo_name))
+end
+
+---@param pr PullRequest
+---@return string
+local function endpoint(pr)
+	return string.format("%s/pulls/%s", repo_endpoint(pr), pr.id)
 end
 
 ---@param pr PullRequest
 ---@param inline PullsInlineCommentPosition
----@return { base: string, path: string, new_line: integer|nil, old_line: integer|nil, start_line: integer|nil, commit_id: string }|nil, string|nil
-function M.comment_context(pr, inline)
-	local base = M.endpoint(pr)
+---@return { path: string, new_line: integer|nil, old_line: integer|nil, start_line: integer|nil, commit_id: string }|nil, string|nil
+local function comment_context(pr, inline)
 	local path = inline.path
 	local new_line = positive_line(inline.to)
 	local old_line = positive_line(inline.from)
@@ -34,14 +35,13 @@ function M.comment_context(pr, inline)
 	if commit_id == "" then
 		commit_id = pr.source.commit_hash
 	end
-	if not base or path == "" or (not new_line and not old_line) then
+	if path == "" or (not new_line and not old_line) then
 		return nil, "Invalid Gitea inline comment position"
 	end
 	if commit_id == "" then
 		return nil, "Missing source commit hash"
 	end
 	local context = {
-		base = base,
 		path = path,
 		new_line = new_line,
 		old_line = old_line,
@@ -51,16 +51,14 @@ function M.comment_context(pr, inline)
 	return context, nil
 end
 
----@param map_comment fun(raw: table, review: table|nil): PullsComment
 ---@param pr PullRequest
 ---@param raw_comment table
 ---@param commit_id string
 ---@param opts PullsAddCommentOpts|nil
----@param pending_body string|nil
 ---@param on_done fun(comment: PullsComment|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
-function M.create_comment(map_comment, pr, raw_comment, commit_id, opts, pending_body, on_done)
-	local base = assert(M.endpoint(pr))
+local function create_comment(pr, raw_comment, commit_id, opts, on_done)
+	local base = endpoint(pr)
 	local pending = opts and opts.pending == true or false
 	local target_review = opts and opts.review or nil
 	if not pending and target_review and target_review.pending == true then
@@ -70,7 +68,7 @@ function M.create_comment(map_comment, pr, raw_comment, commit_id, opts, pending
 	local requests = request_scope.new()
 	requests.run(function(done)
 		return service.request("POST", base .. "/reviews", {
-			body = pending and pending_body or nil,
+			body = pending and "Pending review" or nil,
 			event = pending and "PENDING" or "COMMENT",
 			commit_id = commit_id,
 			comments = { raw_comment },
@@ -101,7 +99,7 @@ function M.create_comment(map_comment, pr, raw_comment, commit_id, opts, pending
 					newest_id = id
 				end
 			end
-			on_done(map_comment(newest, raw_review), nil)
+			on_done(mapper.to_comment(newest, pr, raw_review), nil)
 		end)
 	end)
 	return requests
@@ -114,12 +112,7 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 local function submit(pr, review, event, body, on_done)
-	local base = M.endpoint(pr)
-	if not base then
-		on_done(false, "Invalid Gitea repository")
-		return nil
-	end
-	body = tostring(body)
+	local base = endpoint(pr)
 	if event == "COMMENT" and vim.trim(body) == "" then
 		on_done(false, "Review body cannot be empty")
 		return nil
@@ -174,12 +167,7 @@ end
 ---@param on_done fun(comments: PullsComment[]|nil, err: string|nil, reviews: table[]|nil)
 ---@return { cancel: fun() }|nil
 local function fetch_comments(pr, on_done)
-	local base = M.endpoint(pr)
-	if not base then
-		on_done(nil, "Invalid Gitea repository")
-		return nil
-	end
-
+	local base = endpoint(pr)
 	local requests = request_scope.new()
 	requests.run(function(done)
 		return service.fetch_all(base .. "/reviews", nil, nil, done, {
@@ -197,9 +185,9 @@ local function fetch_comments(pr, on_done)
 		for _, review in ipairs(reviews) do
 			local review_id = tonumber(review.id)
 			if review_id and (tonumber(review.comments_count) or 0) > 0 then
-				local endpoint = string.format("%s/reviews/%s/comments", base, review_id)
+				local target = string.format("%s/reviews/%s/comments", base, review_id)
 				starts[tostring(review_id)] = function(done)
-					return service.request("GET", endpoint, nil, done, {
+					return service.request("GET", target, nil, done, {
 						action = string.format("Fetch %s#%s review %s comments", pr.repo_full_name, pr.id, review_id),
 						repo = pr.repo_full_name,
 						pr_id = pr.id,
@@ -296,13 +284,11 @@ end
 ---@param review PullsReview
 ---@param on_done fun(ok: boolean, err: string|nil)
 function M.discard_review(pr, review, on_done)
-	local base = M.endpoint(pr)
-	local review_id = tostring(review.id or "")
-	if not base or review.pending ~= true or not review_id:match("^%d+$") then
+	if review.pending ~= true then
 		on_done(false, "No pending Gitea review")
 		return nil
 	end
-	return service.request("DELETE", string.format("%s/reviews/%s", base, review_id), nil, function(_, err)
+	return service.request("DELETE", string.format("%s/reviews/%s", endpoint(pr), review.id), nil, function(_, err)
 		on_done(err == nil, err)
 	end)
 end
@@ -314,7 +300,7 @@ end
 ---@param on_done fun(comment: PullsComment|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.add(pr, content, inline, opts, on_done)
-	local context, err = M.comment_context(pr, inline)
+	local context, err = comment_context(pr, inline)
 	if not context then
 		on_done(nil, err)
 		return nil
@@ -331,21 +317,15 @@ function M.add(pr, content, inline, opts, on_done)
 	else
 		comment.old_position = position
 	end
-	return M.create_comment(mapper.to_comment, pr, comment, context.commit_id, opts, "Pending review", on_done)
+	return create_comment(pr, comment, context.commit_id, opts, on_done)
 end
 
 ---@param pr PullRequest
 ---@param comment PullsComment
 ---@param on_done fun(ok: boolean, err: string|nil)
 function M.delete(pr, comment, on_done)
-	local pull = M.endpoint(pr)
-	local base = pull and pull:match("^(.-)/pulls/%d+$") or nil
-	local comment_id = tostring(comment.id)
-	if not base or not comment_id:match("^%d+$") then
-		on_done(false, "Invalid Gitea review comment")
-		return nil
-	end
-	return service.request("DELETE", string.format("%s/issues/comments/%s", base, comment_id), nil, function(_, err)
+	local target = string.format("%s/issues/comments/%s", repo_endpoint(pr), comment.id)
+	return service.request("DELETE", target, nil, function(_, err)
 		on_done(err == nil, err)
 	end)
 end

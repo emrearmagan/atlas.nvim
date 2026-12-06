@@ -15,25 +15,6 @@ local function has_issue(ctx)
 	return true, nil
 end
 
----@param left any[]
----@param right any[]
----@return boolean
-local function same_values(left, right)
-	if #left ~= #right then
-		return false
-	end
-	local first, second = {}, {}
-	for _, value in ipairs(left) do
-		table.insert(first, tostring(value))
-	end
-	for _, value in ipairs(right) do
-		table.insert(second, tostring(value))
-	end
-	table.sort(first)
-	table.sort(second)
-	return table.concat(first, "\0") == table.concat(second, "\0")
-end
-
 ---@param service ForgeService
 ---@param api ForgeIssuesApi
 ---@return AtlasIssueAction[]
@@ -45,13 +26,6 @@ function M.new(service, api)
 	local search = require("atlas.issues.providers.forge.actions.search").new(service, api)
 	local set_locked_api = api.set_locked
 
-	---@param issue Issue
-	---@return string
-	local function issue_slug(issue)
-		---@cast issue GiteaIssue|ForgejoIssue
-		return issue.repo_full_name
-	end
-
 	---@param ctx AtlasIssueActionContext
 	---@return string|nil
 	local function context_slug(ctx)
@@ -60,10 +34,8 @@ function M.new(service, api)
 			return explicit
 		end
 		if ctx.issue then
-			local slug = issue_slug(ctx.issue)
-			if slug ~= "" then
-				return slug
-			end
+			local issue = ctx.issue --[[@as GiteaIssue|ForgejoIssue]]
+			return issue.repo_full_name
 		end
 		local issues_state = require("atlas.issues.state")
 		if issues_state.provider and issues_state.provider.id == provider_id then
@@ -140,7 +112,7 @@ function M.new(service, api)
 		---@cast issue GiteaIssue|ForgejoIssue
 		notify.loading("Loading assignees...")
 		with_details(issue, done, function(details)
-			users_api.get_assignable_users(issue_slug(issue), nil, function(users, err)
+			users_api.get_assignable_users(issue.repo_full_name, nil, function(users, err)
 				if err then
 					notify.error(err)
 					done(nil, err)
@@ -174,7 +146,9 @@ function M.new(service, api)
 						for _, item in ipairs(values) do
 							table.insert(logins, item.username)
 						end
-						if same_values(logins, current_logins) then
+						table.sort(logins)
+						table.sort(current_logins)
+						if vim.deep_equal(logins, current_logins) then
 							done(nil, nil)
 							return
 						end
@@ -200,7 +174,7 @@ function M.new(service, api)
 		---@cast issue GiteaIssue|ForgejoIssue
 		notify.loading("Loading labels...")
 		with_details(issue, done, function(details)
-			api.list_labels(issue_slug(issue), function(labels, err)
+			api.list_labels(issue.repo_full_name, function(labels, err)
 				if err then
 					notify.error(err)
 					done(nil, err)
@@ -232,7 +206,9 @@ function M.new(service, api)
 						for _, item in ipairs(values) do
 							table.insert(ids, item.id)
 						end
-						if same_values(ids, current_ids) then
+						table.sort(ids)
+						table.sort(current_ids)
+						if vim.deep_equal(ids, current_ids) then
 							done(nil, nil)
 							return
 						end
@@ -258,7 +234,7 @@ function M.new(service, api)
 		---@cast issue GiteaIssue|ForgejoIssue
 		notify.loading("Loading milestones...")
 		with_details(issue, done, function(details)
-			api.list_milestones(issue_slug(issue), function(milestones, err)
+			api.list_milestones(issue.repo_full_name, function(milestones, err)
 				if err then
 					notify.error(err)
 					done(nil, err)
@@ -305,8 +281,11 @@ function M.new(service, api)
 		local issue = assert(ctx.issue)
 		---@cast issue GiteaIssue|ForgejoIssue
 		local login = ctx.current_user and ctx.current_user.username or nil
-		local function update(subscribed, user_login)
-			local next_state = not subscribed
+
+		---@param details IssueDetails
+		---@param user_login string
+		local function update(details, user_login)
+			local next_state = details.is_subscribed ~= true
 			notify.loading(next_state and "Subscribing..." or "Unsubscribing...")
 			api.set_subscription(issue, user_login, next_state, function(ok, err)
 				if not ok then
@@ -314,14 +293,20 @@ function M.new(service, api)
 					done(nil, err)
 					return
 				end
-				issue.is_subscribed = next_state
+				details.is_subscribed = next_state
 				notify.success(next_state and "Subscribed" or "Unsubscribed", { timeout = 1200 })
+				if ctx.details then
+					done(nil, nil)
+					return
+				end
 				done({ issue_key = issue.key }, nil)
 			end)
 		end
-		local function resolve_login(subscribed)
+
+		---@param details IssueDetails
+		local function resolve_login(details)
 			if login then
-				update(subscribed, login)
+				update(details, login)
 				return
 			end
 			users_api.fetch_user(function(user, err)
@@ -331,21 +316,22 @@ function M.new(service, api)
 					done(nil, err)
 					return
 				end
-				update(subscribed, user.username)
+				update(details, user.username)
 			end)
 		end
 
-		if issue.is_subscribed ~= nil then
-			resolve_login(issue.is_subscribed)
+		if ctx.details then
+			resolve_login(ctx.details)
 			return
 		end
-		api.check_subscription(issue, function(subscribed, err)
-			if err then
+		api.get(issue, nil, function(details, err)
+			if not details then
+				err = err or "Failed to load issue details"
 				notify.error(err)
 				done(nil, err)
 				return
 			end
-			resolve_login(subscribed)
+			resolve_login(details)
 		end)
 	end
 

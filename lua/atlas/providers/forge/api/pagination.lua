@@ -32,8 +32,7 @@ function M.new(service)
 			on_done(result, err)
 		end
 
-		local fetch_page
-		function fetch_page()
+		local function fetch_page()
 			local query = {}
 			for key, value in pairs(params or {}) do
 				query[key] = value

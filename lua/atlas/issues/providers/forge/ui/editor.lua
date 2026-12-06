@@ -378,12 +378,7 @@ local function submit(state)
 			return
 		end
 		state.issue = updated
-		local result = {
-			number = updated.number,
-			key = updated.key,
-			url = updated.url,
-			issue = updated,
-		}
+		local result = { key = updated.key }
 		if vim.deep_equal(labels, state.initial.labels) then
 			finish(state, result)
 			return

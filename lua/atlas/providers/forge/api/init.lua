@@ -34,10 +34,9 @@ local pagination_factory = require("atlas.providers.forge.api.pagination")
 ---@field cache_ttl fun(): number
 ---@field get_cache fun(key: string): any|nil, boolean
 ---@field set_cache fun(key: string, value: any)
----@field clear_cache fun(prefix: string)
----@field get_memory_cache fun(key: string): any|nil, boolean
----@field set_memory_cache fun(key: string, value: any)
----@field delete_memory_cache fun(key: string)
+---@field get_persistent_cache fun(key: string): any|nil, boolean
+---@field set_persistent_cache fun(key: string, value: any)
+---@field clear_cache fun()
 ---@field absolute_url fun(value: string|nil): string|nil
 ---@field url fun(endpoint: string): string
 ---@field url_encode fun(value: string): string
