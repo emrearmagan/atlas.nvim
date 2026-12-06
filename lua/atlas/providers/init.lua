@@ -1,4 +1,6 @@
 local config = require("atlas.config")
+local gitea = require("atlas.providers.forge.gitea")
+local forgejo = require("atlas.providers.forge.forgejo")
 local url = require("atlas.providers.url")
 local azure = require("atlas.providers.azure")
 local jira = require("atlas.providers.jira")
@@ -8,8 +10,8 @@ local gitlab = require("atlas.providers.gitlab")
 
 local M = {}
 
----@alias AtlasPullsProviderId "azure"|"bitbucket"|"github"|"gitlab"
----@alias AtlasIssuesProviderId "azure"|"jira"|"github"|"gitlab"
+---@alias AtlasPullsProviderId "azure"|"bitbucket"|"github"|"gitlab"|"gitea"|"forgejo"
+---@alias AtlasIssuesProviderId "azure"|"jira"|"github"|"gitlab"|"gitea"|"forgejo"
 ---@alias AtlasProviderId AtlasPullsProviderId|AtlasIssuesProviderId
 ---@alias AtlasDomain "pulls"|"issues"
 ---@alias AtlasEntity "pr"|"issue"|"repo"|"pipeline"
@@ -155,5 +157,8 @@ add(github)
 add(bitbucket)
 add(gitlab)
 add(azure)
+
+add(gitea)
+add(forgejo)
 
 return M
