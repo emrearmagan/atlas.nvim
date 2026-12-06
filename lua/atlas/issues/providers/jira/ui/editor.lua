@@ -1,6 +1,7 @@
 local M = {}
 
 local config = require("atlas.config")
+local border = require("atlas.ui.border")
 local form = require("atlas.ui.form")
 local issues = require("atlas.issues.providers.jira.api.issues")
 local service = require("atlas.providers.jira.client")
@@ -626,7 +627,7 @@ local function preview_description(state, editor)
 		vim.split(text, "\n", { plain = true }),
 		service.is_server() and "text" or "json",
 		{
-			border = "rounded",
+			border = border.get(),
 			focus_id = "atlas_jira_description",
 		}
 	)

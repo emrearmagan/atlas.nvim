@@ -1,5 +1,10 @@
 local M = {}
 
+---@alias AtlasIconProvider fun(category: "file"|"directory", name: string): string|nil, string|nil
+
+---@type AtlasIconProvider|false|nil
+local icon_provider
+
 ---@class AtlasIconStyle
 ---@field icon string
 ---@field hl_group string|nil
@@ -144,6 +149,61 @@ local SECTIONS = {
 function M.get(name, section)
 	local style = (section and SECTIONS[section] or ICONS)[name:lower()] or ICONS.fallback
 	return style.icon, style.hl_group
+end
+
+---@return AtlasIconProvider|false
+local function resolve_icon_provider()
+	-- selene: allow(global_usage)
+	local mini_icons = _G.MiniIcons
+	if mini_icons then
+		return function(category, name)
+			return mini_icons.get(category, name)
+		end
+	end
+
+	local has_devicons, devicons = pcall(require, "nvim-web-devicons")
+	if has_devicons then
+		return function(category, name)
+			if category == "file" then
+				return devicons.get_icon(name, nil, { default = true })
+			end
+		end
+	end
+
+	return false
+end
+
+---@param category "file"|"directory"
+---@param name string
+---@return string|nil, string|nil
+local function provider_icon(category, name)
+	if icon_provider == nil then
+		icon_provider = resolve_icon_provider()
+	end
+	if icon_provider then
+		return icon_provider(category, name)
+	end
+end
+
+---@param name string File name
+---@return string icon, string|nil hl_group
+function M.file(name)
+	local icon, hl_group = provider_icon("file", name)
+	if icon then
+		return icon, hl_group
+	end
+	return M.get("file")
+end
+
+---@param name string Directory name
+---@param collapsed boolean|nil
+---@return string icon, string|nil hl_group
+function M.directory(name, collapsed)
+	local icon, hl_group = provider_icon("directory", name)
+	if icon then
+		return icon, hl_group
+	end
+	return M.get(collapsed and "folder_closed" or "folder_open")
 end
 
 ---@param provider_id AtlasProviderId

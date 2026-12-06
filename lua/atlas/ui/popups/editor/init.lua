@@ -1,6 +1,7 @@
 local M = {}
 
 local completion = require("atlas.completion")
+local border = require("atlas.ui.border")
 local keymaps = require("atlas.core.keymaps")
 local notify = require("atlas.core.notify")
 local utils = require("atlas.ui.shared.utils")
@@ -187,7 +188,7 @@ function M.open(opts)
 	local win = vim.api.nvim_open_win(buf, true, {
 		relative = "editor",
 		style = "minimal",
-		border = "rounded",
+		border = border.get(),
 		width = width,
 		height = height,
 		row = row,

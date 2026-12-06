@@ -45,7 +45,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
 {
   "emrearmagan/atlas.nvim",
   dependencies = {
-    "nvim-tree/nvim-web-devicons", -- optional but recommended
+    "nvim-tree/nvim-web-devicons", -- optional but recommended; or "nvim-mini/mini.icons"
     "esmuellert/codediff.nvim", -- optional (PullRequest diff)
     "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
   },
@@ -134,7 +134,7 @@ My dotfiles include a [Pi extension that wraps this script](https://github.com/e
 
 Use your configured language servers for hover and go-to-definition on the new side of AtlasDiff or CodeDiff.
 
-The diff uses a temporary worktree, removed when the diff closes. Configure it under `pulls.worktree`, for example to reuse your dependencies and generate code for each review:
+The diff uses a temporary worktree as the working directory of its tab, removed when the diff closes. Configure it under `pulls.worktree`, for example to reuse your dependencies and generate code for each review:
 
 ```lua
 pulls = {
@@ -362,6 +362,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     azure = {
       base_url = "https://dev.azure.com/your-organization",
       -- https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+      -- Leave unset to use the Azure CLI instead.
       token = vim.env.AZURE_DEVOPS_TOKEN,
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
@@ -470,6 +471,20 @@ pulls = {
     -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
     open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
     comment_display = "virtual_lines", -- "virtual_lines" or compact "virtual_text" hints.
+    signs = {
+      comment = "┃", -- Lines with comments or notes.
+      changed = "»", -- Lines changed by other commits.
+      outdated = "~", -- Lines with outdated comments.
+      -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
+      added = "A",
+      modified = "M",
+      deleted = "D",
+      renamed = "R",
+      copied = "C",
+      type_changed = "T",
+      conflicted = "!",
+    },
+    winbar = true, -- File path breadcrumbs above the diff.
     review_panel = {
       hidden = true, -- Set false to show the review panel when a diff opens.
       height = 10,

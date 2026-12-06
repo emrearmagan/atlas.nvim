@@ -45,7 +45,7 @@ With lazy.nvim:
   {
     "emrearmagan/atlas.nvim",
     dependencies = {
-      "nvim-tree/nvim-web-devicons",              -- optional, recommended
+      "nvim-tree/nvim-web-devicons",              -- optional, recommended; or "nvim-mini/mini.icons"
       "esmuellert/codediff.nvim",                  -- optional, PR diffs
       "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
     },
@@ -119,6 +119,7 @@ up and what's missing.
       azure = {
         base_url = "https://dev.azure.com/your-organization",
         -- https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+        -- Leave unset to use the Azure CLI instead.
         token = vim.env.AZURE_DEVOPS_TOKEN,
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
@@ -298,6 +299,20 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
         open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
         comment_display = "virtual_lines", -- or compact "virtual_text" hints
+        signs = {
+          comment = "┃", -- lines with comments or notes
+          changed = "»", -- lines changed by other commits
+          outdated = "~", -- lines with outdated comments
+          -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
+          added = "A",
+          modified = "M",
+          deleted = "D",
+          renamed = "R",
+          copied = "C",
+          type_changed = "T",
+          conflicted = "!",
+        },
+        winbar = true, -- file path breadcrumbs above the diff
         review_panel = {
           hidden = true, -- set false to show the review panel initially
           height = 10,
@@ -376,7 +391,9 @@ by default.
 The diff uses a detached worktree at the head revision, removed when the diff
 closes. The default directory is
 `stdpath("cache")/atlas/worktrees/<repo>/pr-<id>`, or
-`stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request.
+`stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request. The
+diff tab uses the worktree as its working directory, so tools such as task
+runners and terminals act on the reviewed code.
 
 Configure it under `pulls.worktree`, for example to reuse your dependencies and
 generate code for each review:
@@ -391,7 +408,7 @@ generate code for each review:
     end,
   }
 <
-`ctx` is `{ dir, repo_root, repo_full_name, pr_id, head_sha }`.
+`ctx` is `{ dir, repo_root, head_sha, pr }`, `pr` is nil without a pull request.
 
 ------------------------------------------------------------------------------
 PIPELINES                                             *atlas-pulls-pipelines*

@@ -12,7 +12,7 @@ local namespace = vim.api.nvim_create_namespace("atlas.pulls.merge")
 ---@field pr PullRequest
 ---@field callbacks { on_submit: fun(options: PullsMergeOpts, completed: fun(ok: boolean)), on_cancel: fun() }
 ---@field options PullsMergeOpts
----@field drafts { merge: string, squash?: string }
+---@field drafts { merge?: string, squash?: string }
 ---@field status "editing"|"loading"|"submitting"|"finished"
 ---@field buf integer
 ---@field footer string[]
@@ -35,26 +35,6 @@ local function defaults(pr)
 		method = (settings.merge_method or pulls.default_merge_method) == "squash" and "squash" or "merge",
 		delete_source_branch = delete_source_branch == true,
 	}
-end
-
----@param pr PullRequest
----@param commits PullsCommit[]
----@return string
-local function squash_message(pr, commits)
-	if #commits == 0 then
-		return pr.title
-	end
-	if #commits == 1 then
-		local message = vim.trim(commits[1].message):gsub("\r\n", "\n")
-		return message
-	end
-	local messages = {}
-	-- Provider commit lists are newest first; compose the message oldest first.
-	for i = #commits, 1, -1 do
-		local text = vim.trim(commits[i].message):gsub("\r\n", "\n")
-		messages[#messages + 1] = "* " .. text:gsub("\n([^\n])", "\n  %1")
-	end
-	return pr.title .. "\n\n" .. table.concat(messages, "\n")
 end
 
 ---@param state PullsMergeState
@@ -105,25 +85,43 @@ end
 
 ---@param state PullsMergeState
 local function load_message(state)
-	local draft = state.drafts[state.options.method]
+	local method = state.options.method
+	local draft = state.drafts[method]
 	if draft then
 		state.status = "editing"
 		render(state, draft)
 		return
 	end
 
-	state.status = "loading"
-	render(state, "Loading commit messages...")
 	local core = providers.load(state.pr.provider, "pulls").capabilities.core
-	core.fetch_commits(state.pr, { force_refresh = true }, function(commits, err)
+
+	local function finish(message, err)
 		if not vim.api.nvim_buf_is_valid(state.buf) then
 			return
 		end
-		state.drafts.squash = squash_message(state.pr, commits or {})
+		state.drafts[method] = message
 		state.status = "editing"
-		render(state, state.drafts.squash)
+		render(state, message)
 		if err then
 			notify.error("Could not load commit messages: " .. err .. ". Enter a message manually.")
+		end
+	end
+
+	if not core.fetch_merge_message then
+		finish(state.pr.title)
+		return
+	end
+
+	state.status = "loading"
+	render(state, "Loading commit messages...")
+
+	core.fetch_merge_message(state.pr, method, function(message, err)
+		if not message then
+			finish(state.pr.title, err)
+		elseif message.body == "" then
+			finish(message.title)
+		else
+			finish(message.title .. "\n\n" .. message.body)
 		end
 	end)
 end
@@ -333,7 +331,7 @@ function M.open(pr, callbacks, opts)
 		pr = pr,
 		callbacks = callbacks,
 		options = defaults(pr),
-		drafts = { merge = pr.title },
+		drafts = {},
 		status = "editing",
 		submit_label = opts.submit_label,
 		submitting_label = opts.submitting_label or "merging...",

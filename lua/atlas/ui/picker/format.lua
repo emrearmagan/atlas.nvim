@@ -4,7 +4,6 @@ local code_preview = require("atlas.ui.components.code_preview")
 local icons = require("atlas.ui.shared.icons")
 local markdown = require("atlas.formats.markdown")
 local utils = require("atlas.ui.shared.utils")
-local has_devicons, devicons = pcall(require, "nvim-web-devicons")
 
 ---@param items { name: string, username: string|nil }[]|nil
 ---@return string
@@ -43,11 +42,7 @@ end
 ---@return string, AtlasPickerChunk[]
 function M.file(path, line)
 	local name = vim.fs.basename(path)
-	local icon, icon_hl = icons.get("file")
-	if has_devicons then
-		local glyph, highlight = devicons.get_icon(name, nil, { default = true })
-		icon, icon_hl = glyph or icon, highlight or icon_hl
-	end
+	local icon, icon_hl = icons.file(name)
 
 	icon = icon .. " "
 	name = line and name .. ":" .. line or name
