@@ -2,6 +2,7 @@ local keymap_resolver = require("atlas.core.keymaps")
 local keymaps = require("atlas.pulls.diff.ui.review_panel.keymaps")
 local providers = require("atlas.providers")
 local renderer = require("atlas.pulls.diff.ui.review_panel.renderer")
+local utils = require("atlas.ui.shared.utils")
 
 ---@class AtlasDiffReviewPanel
 ---@field session AtlasDiffSession
@@ -21,8 +22,8 @@ local filter_labels = { all = "All", unresolved = "Unresolved", mine = "Mine" }
 ---@param action AtlasKeymapActionId
 ---@return string|nil
 local function key_label(action)
-	local keys = keymap_resolver.resolve(action)
-	return keys and #keys > 0 and table.concat(keys, " / ") or nil
+	local keymap = keymap_resolver.resolve(action)
+	return keymap and table.concat(keymap.key, " / ") or nil
 end
 
 function ReviewPanel:render()
@@ -41,8 +42,13 @@ function ReviewPanel:render()
 	---@cast provider PullsProvider|nil
 	local comments = provider and provider.capabilities.comments
 	local can_react = comments and comments.reactions ~= nil
+	local reviews = provider and provider.capabilities.reviews
+	local reply_action = "pulls.review.submit_comment"
+	if reviews and reviews.submit_review then
+		reply_action = "pulls.review.add_comment"
+	end
 	local lines, spans, line_map = renderer.render(self.session, self.filter, vim.api.nvim_win_get_width(self.win), {
-		reply = key_label("pulls.review.add_comment"),
+		reply = key_label(reply_action),
 		add_task = key_label("pulls.review.add_task"),
 		edit = key_label("ui.comments.edit"),
 		delete = key_label("ui.delete"),
@@ -60,13 +66,7 @@ function ReviewPanel:render()
 	vim.bo[self.buf].modifiable = true
 	vim.api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
 	vim.bo[self.buf].modifiable = false
-	vim.api.nvim_buf_clear_namespace(self.buf, namespace, 0, -1)
-	for _, span in ipairs(spans) do
-		vim.api.nvim_buf_set_extmark(self.buf, namespace, span.line, span.start_col, {
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
+	utils.apply_spans(self.buf, namespace, spans)
 end
 
 ---@param session AtlasDiffSession

@@ -5,7 +5,7 @@ local mapper = require("atlas.pulls.providers.bitbucket.api.mapper")
 
 ---@param raw_content string
 ---@param opts? { parent_id?: number|string|nil, file?: PullsFileCommentPosition|nil, inline?: { from?: number, to?: number, start_from?: number, start_to?: number, path?: string }|nil, pending?: boolean|nil }
----@return string
+---@return table
 local function encode_comment_payload(raw_content, opts)
 	opts = opts or {}
 	local payload = {
@@ -31,7 +31,7 @@ local function encode_comment_payload(raw_content, opts)
 		payload.inline = { path = opts.file.path }
 	end
 
-	return vim.json.encode(payload)
+	return payload
 end
 
 ---@param pr PullRequest
@@ -52,6 +52,7 @@ local function fetch_comments(pr, opts, query, on_done)
 	local fields = "%2Bvalues.resolution.user%2C%2Bvalues.resolution.created_on"
 		.. "%2C%2Bvalues.inline.*%2C-values.inline.context_lines"
 		.. "%2C-values.inline.src_rev%2C-values.inline.dest_rev%2C-values.inline.base_rev"
+		.. "%2C-values.pullrequest%2C-values.user.links%2C-values.links.self%2C-values.links.code"
 	local filter = query and "&q=" .. query or ""
 	local url = string.format("%s%spagelen=%d&fields=%s%s", comments_url, sep, 100, fields, filter)
 	local key = "bitbucket:pr:comments:" .. url
@@ -110,12 +111,11 @@ function M.add_comment(pr, content, opts, on_done)
 		inline = opts and opts.inline or nil,
 		pending = (opts and opts.pending == true) or (parent ~= nil and parent.pending == true),
 	})
-	return service.request("POST", comments_url, nil, body, function(result, err)
+	return service.request("POST", comments_url, body, function(result, err)
 		if err then
 			on_done(nil, err)
 			return
 		end
-		service.clear_cache()
 		local comment = mapper.to_comment(result, pr.author.id)
 		if comment == nil then
 			on_done(nil, "Bitbucket did not return the created comment")
@@ -140,12 +140,11 @@ function M.edit_comment(pr, comment, content, on_done)
 
 	local url = comments_url .. "/" .. tostring(comment.id)
 	local body = encode_comment_payload(content)
-	return service.request("PUT", url, nil, body, function(result, err)
+	return service.request("PUT", url, body, function(result, err)
 		if err then
 			on_done(nil, err)
 			return
 		end
-		service.clear_cache()
 		local updated = mapper.to_comment(result, pr.author.id)
 		if updated == nil then
 			on_done(nil, "Bitbucket did not return the updated comment")
@@ -170,12 +169,11 @@ function M.delete_comment(pr, comment, on_done)
 	end
 
 	local url = comments_url .. "/" .. tostring(comment.id)
-	return service.request("DELETE", url, nil, nil, function(_, err)
+	return service.request("DELETE", url, nil, function(_, err)
 		if err then
 			on_done(false, err)
 			return
 		end
-		service.clear_cache()
 		on_done(true, nil)
 	end, { action = "Delete PR comment", repo = pr.repo_full_name, id = pr.id, comment_id = comment.id })
 end
@@ -194,10 +192,7 @@ function M.set_thread_resolved(pr, root, resolved, on_done)
 	end
 
 	local url = string.format("%s/%s/resolve", comments_url, tostring(root.parent_id or root.id))
-	return service.request_text(resolved and "POST" or "DELETE", url, nil, nil, function(_, err)
-		if not err then
-			service.clear_cache()
-		end
+	return service.request_text(resolved and "POST" or "DELETE", url, nil, function(_, err)
 		on_done(err == nil, err)
 	end, {
 		action = resolved and "Resolve PR thread" or "Reopen PR thread",

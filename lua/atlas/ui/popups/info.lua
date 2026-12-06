@@ -1,6 +1,7 @@
 local M = {}
 
 local utils = require("atlas.ui.shared.utils")
+local border = require("atlas.ui.border")
 local ns = vim.api.nvim_create_namespace("atlas.popup.info")
 local group = vim.api.nvim_create_augroup("AtlasInfoPopup", { clear = true })
 
@@ -42,7 +43,7 @@ local function popup_config(lines, owner)
 		row = 1,
 		col = 0,
 		style = "minimal",
-		border = "rounded",
+		border = border.get(),
 		focusable = false,
 		zindex = 260,
 		width = width,

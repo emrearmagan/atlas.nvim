@@ -42,7 +42,7 @@ local function repository_view(repository, branch)
 	return {
 		name = "Search",
 		layout = "compact",
-		search = search_query.for_repo(repository.workspace, repository.repo, filter),
+		search = search_query.for_repo(assert(repository.repo_full_name), filter),
 	}
 end
 
@@ -56,8 +56,8 @@ local function resolve_view(view, on_done)
 	end
 	return git.local_repository(vim.fn.getcwd(), function(target)
 		local resolved = vim.tbl_extend("force", {}, view)
-		if target and target.provider == "bitbucket" and target.workspace and target.repo then
-			resolved.search = search_query.for_repo(target.workspace, target.repo, view.search)
+		if target and target.provider == "bitbucket" and target.repo_full_name then
+			resolved.search = search_query.for_repo(target.repo_full_name, view.search)
 		end
 		on_done(resolved)
 	end)
@@ -72,13 +72,12 @@ local function fetch_pullrequests(view, opts, on_done)
 	requests.run(function(done)
 		return resolve_view(view, done)
 	end, function(resolved)
-		local query = search_query.query(resolved)
+		local query, states = search_query.query(resolved)
 		local parsed, parse_err = search_query.parse(resolved.search)
 		if parsed == nil then
 			on_done({ items = {}, next_cursor = nil, query = query }, { parse_err })
 			return
 		end
-		local states = resolved._states or parsed.states or { "open" }
 		requests.run(function(done)
 			return pullrequests_api.fetch_for_targets(parsed.targets, {
 				cursor = opts.cursor,
@@ -116,14 +115,13 @@ return {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
 			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
-			-- fetch_links = nil,
-			fetch_description = pullrequests_api.fetch_description,
 			fetch_reviewers = pullrequests_api.fetch_reviewers,
 			fetch_merge_checks = checks_api.fetch,
 			merge = pullrequests_api.merge,
 			decline = pullrequests_api.decline,
 			fetch_diffstat = changes_api.fetch_diffstat,
 			fetch_commits = changes_api.fetch_commits,
+			fetch_merge_message = changes_api.fetch_merge_message,
 		},
 		write = {
 			create = pullrequests_api.create_pr,

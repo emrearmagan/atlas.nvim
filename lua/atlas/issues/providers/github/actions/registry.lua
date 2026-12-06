@@ -3,12 +3,14 @@
 ---| "close"
 ---| "reopen"
 ---| "labels"
+---| "issue_type"
 ---| "open_repo"
 
 local actions = require("atlas.issues.actions")
 local utils = require("atlas.issues.actions.utils")
 local icons = require("atlas.ui.shared.icons")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local notify = require("atlas.core.notify")
 local cli = require("atlas.providers.github.client")
 local issues_api = require("atlas.issues.providers.github.api.issues")
@@ -295,6 +297,94 @@ local function labels(ctx, done)
 end
 
 ---@param ctx AtlasIssueActionContext
+---@return boolean, string|nil
+local function issue_type_available(ctx)
+	local ok, err = repository_available(ctx)
+	if not ok then
+		return ok, err
+	end
+	local issue = assert(ctx.issue)
+	---@cast issue GitHubIssue
+	return issue.can_set_type, "You cannot change the type of this issue"
+end
+
+---@param ctx AtlasIssueActionContext
+---@param done fun(result: IssuesActionResult|nil, err: string|nil)
+local function issue_type(ctx, done)
+	local issue = assert(ctx.issue)
+	---@cast issue GitHubIssue
+	local key = issue.key
+	local current = issue.type
+
+	notify.loading("Loading issue types...")
+	issues_api.list_issue_types(issue.repo_full_name, function(types, err)
+		if err or types == nil then
+			local message = err or "Failed to load issue types"
+			notify.error(message)
+			done(nil, message)
+			return
+		end
+		notify.clear()
+
+		if #types == 0 then
+			local message = "No issue types available"
+			notify.warn(message)
+			done(nil, message)
+			return
+		end
+
+		local none = { name = "None" }
+		local items = vim.list_extend(current and { none } or {}, types)
+		local initial_index = 1
+		for index, item in ipairs(items) do
+			if current and item.id == current.id then
+				initial_index = index
+			end
+		end
+
+		picker.select({
+			title = string.format("Issue type for %s", key),
+			items = items,
+			initial_index = initial_index,
+			format_item = function(item)
+				if item == none then
+					return item.name, "AtlasTextMuted"
+				end
+				local icon = item.icon.icon .. " "
+				local chunks = { { icon, item.icon.hl_group }, { item.name } }
+				local text = icon .. item.name
+				if item.description then
+					local description = "  " .. item.description
+					table.insert(chunks, { description, "AtlasTextMuted" })
+					text = text .. description
+				end
+				return text, chunks
+			end,
+			on_select = function(selected)
+				local name = selected ~= none and selected and selected.name or nil
+				if selected == nil or (current and current.name or nil) == name then
+					done(nil, nil)
+					return
+				end
+
+				notify.loading(string.format("Updating issue type on %s...", key))
+				issues_api.set_issue_type(key, name, function(ok, set_err)
+					if not ok then
+						notify.error(set_err or "Failed")
+						done(nil, set_err or "Failed")
+						return
+					end
+					local msg = name and string.format("Set %s to %s", key, name)
+						or string.format("Removed issue type from %s", key)
+					notify.success(msg, { timeout = 1200 })
+					done({ issue_key = key }, nil)
+				end)
+			end,
+		})
+	end)
+end
+
+---@param ctx AtlasIssueActionContext
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function create_issue(ctx, done)
 	return create_issue_slug(ctx, function(slug, slug_err)
@@ -385,16 +475,17 @@ local function search_issues(repo, ctx, done)
 		title = repo ~= "" and "Search " .. repo .. " Issues" or "Search GitHub Issues",
 		fetch_on_open = false,
 		format_item = function(item)
-			return item.label
+			local title = item.value.title .. " - "
+			return title .. item.id, { { title }, { item.id, "AtlasTextMuted" } }
 		end,
-		preview_item = function(item, preview_done)
+		preview_item = function(item, preview_done, width)
 			local issue = item.value
 			return issues_api.fetch_issue(issue, nil, function(details, err)
 				if err or details == nil then
 					preview_done({ title = issue.key, lines = { err or "Failed to load issue" } })
 					return
 				end
-				preview_done(utils.issue_preview(issue, details))
+				preview_done(picker_format.issue(issue, details, width))
 			end)
 		end,
 		fetch = function(query, fetch_done)
@@ -414,11 +505,7 @@ local function search_issues(repo, ctx, done)
 				end
 				local items = {}
 				for _, issue in ipairs(page.items) do
-					table.insert(items, {
-						id = issue.key,
-						label = string.format("%s - %s", issue.key, issue.title),
-						value = issue,
-					})
+					table.insert(items, { id = issue.key, value = issue })
 				end
 				fetch_done(items, nil)
 			end, {
@@ -492,16 +579,38 @@ end
 local function toggle_subscription(ctx, done)
 	local issue = assert(ctx.issue)
 	---@cast issue GitHubIssue
-	notify.loading(issue.is_subscribed and "Unsubscribing..." or "Subscribing...")
-	issues_api.set_subscription(issue, issue.is_subscribed ~= true, function(subscribed, err)
-		if err then
-			notify.error(tostring(err))
-			done(nil, tostring(err))
+
+	---@param details IssueDetails
+	local function update(details)
+		notify.loading(details.is_subscribed and "Unsubscribing..." or "Subscribing...")
+		issues_api.set_subscription(issue, details.is_subscribed ~= true, function(subscribed, err)
+			if err then
+				notify.error(tostring(err))
+				done(nil, tostring(err))
+				return
+			end
+			details.is_subscribed = subscribed
+			notify.success(details.is_subscribed and "Subscribed" or "Unsubscribed", { timeout = 1200 })
+			if ctx.details then
+				done(nil, nil)
+				return
+			end
+			done({ issue_key = issue.key }, nil)
+		end)
+	end
+
+	if ctx.details then
+		update(ctx.details)
+		return
+	end
+	issues_api.fetch_issue(issue, nil, function(details, err)
+		if details == nil then
+			local message = tostring(err or "Failed to load issue details")
+			notify.error(message)
+			done(nil, message)
 			return
 		end
-		issue.is_subscribed = subscribed
-		notify.success(issue.is_subscribed and "Subscribed" or "Unsubscribed", { timeout = 1200 })
-		done({ issue_key = issue.key }, nil)
+		update(details)
 	end)
 end
 
@@ -549,6 +658,13 @@ register({
 	icon = icons.get("label", "actions"),
 	is_available = repository_available,
 	run = labels,
+})
+register({
+	id = "issue_type",
+	label = "Edit Issue Type",
+	icon = icons.get("issue_type", "actions"),
+	is_available = issue_type_available,
+	run = issue_type,
 })
 register({ id = "search", label = "Search Issues", icon = icons.get("search", "actions"), run = search })
 register({

@@ -11,25 +11,11 @@ local state = require("atlas.pulls.ui.detail.tabs.overview.state")
 local detail = require("atlas.pulls.ui.detail.state")
 local keymaps = require("atlas.pulls.ui.detail.tabs.overview.keymaps")
 local presentation = require("atlas.pulls.ui.presentation")
+local pipeline_api = require("atlas.pulls.pipelines")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
-local request_scope = require("atlas.core.requests")
 
 local PADDING_X = 1
 local MAX_DESCRIPTION_LINES = 15
-
----@param pr PullRequest
----@return boolean
-local function is_current(pr)
-	local current = detail.current_pr
-	return current ~= nil
-		and tostring(current.id or "") == tostring(pr.id or "")
-		and tostring(current.repo_full_name or "") == tostring(pr.repo_full_name or "")
-end
-
-local function reset_requests()
-	state.requests.cancel()
-	state.requests = request_scope.new()
-end
 
 function M.reset()
 	state.reset()
@@ -49,22 +35,35 @@ function M.on_select(pr, refresh, opts)
 
 	local force_refresh = opts.force_refresh == true
 	local can_fetch_reviewers = core.fetch_reviewers ~= nil
-	local should_fetch_reviewers = can_fetch_reviewers
-		and (force_refresh or state.reviewers == nil or state.reviewers == "loading")
+	local should_fetch_reviewers = can_fetch_reviewers and (force_refresh or state.reviewers == nil)
+	local backend = pipeline_api.get(provider)
+	local should_fetch_pipelines = backend ~= nil and (force_refresh or detail.pipelines == nil)
+
 	if should_fetch_reviewers then
-		reset_requests()
 		state.reviewers = "loading"
 		state.requests.run(function(done)
 			return core.fetch_reviewers(pr, opts, done)
 		end, function(reviewers, err)
-			if not is_current(pr) then
-				return
-			end
 			if err then
 				state.reviewers = err
 			else
 				state.reviewers = reviewers or {}
 			end
+			refresh()
+		end)
+	end
+
+	if should_fetch_pipelines then
+		---@cast backend -nil
+		detail.pipelines = "loading"
+		state.requests.run(function(done)
+			return backend.fetch(
+				{ provider = pr.provider, repo_full_name = pr.repo_full_name, target = pr },
+				{ force_refresh = force_refresh },
+				done
+			)
+		end, function(items, err)
+			detail.pipelines = err or items or {}
 			refresh()
 		end)
 	end
@@ -418,8 +417,8 @@ local function render_description(details, width, lines, spans)
 	end
 
 	if truncated then
-		local keys = require("atlas.core.keymaps").resolve("ui.toggle_fold") or {}
-		local key = keys[1] or "za"
+		local fold = require("atlas.core.keymaps").resolve("ui.toggle_fold")
+		local key = fold and fold.key[1] or "za"
 		local prefix = "Press "
 		local suffix = " to expand"
 		local hint = prefix .. key .. suffix
@@ -574,13 +573,7 @@ function M.render(pr, details, width)
 	render_merge_checks(width, lines, spans)
 	render_pipelines(pr, width, lines, spans, line_map)
 
-	if
-		state.reviewers == "loading"
-		or detail.merge_checks == "loading"
-		or detail.details_loading
-		or detail.pipelines == "loading"
-		or detail.diffstat == "loading"
-	then
+	if M.is_loading() or detail.merge_checks == "loading" or detail.details_loading or detail.diffstat == "loading" then
 		utils.push(lines, spans, spinner.with_text("Loading overview..."), "AtlasTextMuted", PADDING_X)
 	end
 
@@ -599,7 +592,7 @@ end
 ---@return boolean|nil
 function M.on_enter(_pr, entry)
 	if entry.kind == "pipeline" and entry.url and entry.url ~= "" then
-		vim.ui.open(entry.url)
+		require("atlas.ui.links").open(entry.url)
 		return true
 	end
 end
@@ -621,7 +614,6 @@ function M.deactivate(buf)
 		return
 	end
 	keymaps.teardown(buf)
-	reset_requests()
 end
 
 return M

@@ -33,9 +33,6 @@ query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
         nodes { author { login } state submittedAt }
         pageInfo { hasNextPage endCursor }
       }
-      commits(last: 1) {
-        nodes { commit { statusCheckRollup { state } } }
-      }
 %s
     }
   }
@@ -45,9 +42,12 @@ query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
 ---@return string
 local function merge_checks_query()
 	if cli.is_enterprise_server() then
-		return string.format(MERGE_CHECKS_QUERY, "")
+		return string.format(
+			MERGE_CHECKS_QUERY,
+			"      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+		)
 	end
-	return string.format(MERGE_CHECKS_QUERY, STACK_FIELDS)
+	return string.format(MERGE_CHECKS_QUERY, "      statusCheckRollup { state }\n" .. STACK_FIELDS)
 end
 
 ---@type table<string, "successful"|"failed"|"inprogress">
@@ -165,15 +165,7 @@ end
 ---@param on_done fun(result: GitHubMergeState|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 local function fetch_merge_state(pr, on_done)
-	local repo_slug = pr.repo_full_name
-	local owner, repo = repo_slug:match("^([^/]+)/([^/]+)$")
-	if not owner then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
+	local owner, repo = pr.repo.owner, pr.repo.repo_name
 	return cli.gh({
 		"api",
 		"graphql",
@@ -211,8 +203,9 @@ local function fetch_merge_state(pr, on_done)
 		end
 
 		local latest_reviews, review_requests = parse_reviews(review_nodes, pull_request.reviewRequests.nodes)
-		local last_commit = pull_request.commits.nodes[1]
-		local rollup = last_commit and json.nilify(last_commit.commit.statusCheckRollup)
+		local last_commit = json.safe_table(json.safe_table(pull_request.commits).nodes)[1]
+		local rollup = json.nilify(pull_request.statusCheckRollup)
+			or last_commit and json.nilify(last_commit.commit.statusCheckRollup)
 		local out = {
 			mergeable = pull_request.mergeable,
 			review_decision = json.safe_str(pull_request.reviewDecision) or "",
@@ -224,7 +217,7 @@ local function fetch_merge_state(pr, on_done)
 		on_done(out, nil)
 	end, {
 		action = "Fetch PR merge state",
-		repo = repo_slug,
+		repo = pr.repo_full_name,
 		number = pr.id,
 	})
 end
@@ -366,7 +359,7 @@ end
 function M.fetch(pr, opts, on_done)
 	local cache_key = string.format("github:merge-checks:%s:%s", pr.repo_full_name, tostring(pr.id))
 	if not (opts or {}).force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -407,7 +400,7 @@ function M.fetch(pr, opts, on_done)
 			table.insert(checks, stack)
 		end
 
-		cli.set_mem(cache_key, checks, cli.cache_ttl())
+		cli.set_cache(cache_key, checks)
 		on_done(checks, nil)
 	end)
 end

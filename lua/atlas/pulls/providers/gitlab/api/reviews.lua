@@ -1,6 +1,7 @@
 local M = {}
 
 local comments_api = require("atlas.pulls.providers.gitlab.api.comments")
+local gitlab_mapper = require("atlas.providers.gitlab.mapper")
 local json = require("atlas.core.json")
 local service = require("atlas.providers.gitlab.client")
 local request_scope = require("atlas.core.requests")
@@ -50,50 +51,9 @@ local HISTORY_STATES = {
 }
 
 ---@param pr PullRequest
----@return string project_path, integer|nil iid
+---@return string project_path, integer iid
 local function project_iid(pr)
-	return pr.repo_full_name, tonumber(pr.id)
-end
-
----@param path string
----@param iid integer
----@return string
-local function metadata_cache_key(path, iid)
-	return string.format("gitlab_pulls:review_metadata:%s!%d", path, iid)
-end
-
----@param path string
----@param iid integer
-local function invalidate_review_caches(path, iid)
-	comments_api.invalidate_caches(path, iid)
-	service.delete_memory_cache(string.format("gitlab_pulls:reviewers:%s!%d", path, iid))
-	service.delete_memory_cache(metadata_cache_key(path, iid))
-	service.clear_cache("gitlab_pulls:merge_requests:gql:")
-end
-
----@param pr PullRequest
-local function invalidate_details_cache(pr)
-	local path, iid = project_iid(pr)
-	if path ~= "" and iid then
-		service.delete_memory_cache(string.format("gitlab_pulls:details:%s!%d", path, iid))
-		service.clear_cache("gitlab_pulls:merge_requests:gql:")
-	end
-end
-
----@param raw table|nil
----@return AtlasUser|nil
-local function to_author(raw)
-	raw = json.safe_table(raw)
-	local username = json.safe_str(raw.username) or ""
-	local name = json.safe_str(raw.name) or ""
-	if username == "" and name == "" then
-		return nil
-	end
-	return {
-		id = json.safe_str(raw.id) or "",
-		name = name ~= "" and name or username,
-		username = username,
-	}
+	return pr.repo_full_name, tonumber(pr.id) --[[@as integer]]
 end
 
 ---@param merge_request table
@@ -102,7 +62,7 @@ local function map_reviewers(merge_request)
 	local reviewers = {}
 	local by_id = {}
 	for _, node in ipairs(json.safe_table(json.safe_table(merge_request.reviewers).nodes)) do
-		local author = to_author(node)
+		local author = gitlab_mapper.to_user(node)
 		if author then
 			local interaction = json.safe_table(node.mergeRequestInteraction)
 			local state = (json.safe_str(interaction.reviewState) or ""):lower()
@@ -118,7 +78,7 @@ local function map_reviewers(merge_request)
 		end
 	end
 	for _, node in ipairs(json.safe_table(json.safe_table(merge_request.approvedBy).nodes)) do
-		local author = to_author(node)
+		local author = gitlab_mapper.to_user(node)
 		if author then
 			local reviewer = by_id[author.id]
 			if reviewer then
@@ -144,14 +104,9 @@ end
 local function fetch_metadata(pr, opts, on_done)
 	opts = opts or {}
 	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(nil, "Invalid MR identifier")
-		return nil
-	end
-
-	local cache_key = metadata_cache_key(path, iid)
+	local cache_key = string.format("gitlab_pulls:review_metadata:%s!%d", path, iid)
 	if not opts.force_refresh then
-		local cached, ok = service.get_memory_cache(cache_key)
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -202,7 +157,7 @@ local function fetch_metadata(pr, opts, on_done)
 				if state then
 					table.insert(history, {
 						id = json.safe_str(note.id),
-						author = to_author(note.author),
+						author = gitlab_mapper.to_user(note.author),
 						state = state,
 						submitted_on = json.safe_str(note.createdAt) or "",
 						body = nil,
@@ -236,7 +191,7 @@ local function fetch_metadata(pr, opts, on_done)
 					head_sha = json.safe_str(refs.headSha),
 				},
 			}
-			service.set_memory_cache(cache_key, data)
+			service.set_cache(cache_key, data)
 			on_done(data, nil)
 		end)
 	end
@@ -267,17 +222,40 @@ local function mark_outdated(comments, current)
 	end
 end
 
+---@param all_comments PullsComment[]
+---@param diff_refs GitLabPullRequestDiffRefs|nil
+---@param reviewers PullsReviewer[]
+---@param history PullsReviewHistoryEntry[]
+---@return PullsReviewData
+local function review_data(all_comments, diff_refs, reviewers, history)
+	local comments = {}
+	local has_pending = false
+	for _, comment in ipairs(all_comments) do
+		has_pending = has_pending or comment.pending == true
+		if comment.inline or comment.file then
+			table.insert(comments, comment)
+		end
+	end
+	mark_outdated(comments, diff_refs)
+	return {
+		review = { id = nil, commit_hash = nil, pending = has_pending },
+		comments = comments,
+		tasks = {},
+		reviewers = reviewers,
+		history = history,
+	}
+end
+
 ---@param pr PullRequest
----@param opts { force_refresh: boolean|nil }|nil
+---@param opts { force_refresh?: boolean }|nil
 ---@param on_done fun(data: PullsReviewData|nil, err: string|nil)
----@param fetch_comments function
 ---@return { cancel: fun() }
-local function fetch_review(pr, opts, on_done, fetch_comments)
+function M.fetch(pr, opts, on_done)
 	---@cast pr GitLabPullRequest
 	local requests = request_scope.new()
 	requests.all({
 		comments = function(done)
-			return fetch_comments(pr, opts, done)
+			return comments_api.fetch_review_comments(pr, opts, done)
 		end,
 		metadata = function(done)
 			return fetch_metadata(pr, opts, done)
@@ -289,44 +267,29 @@ local function fetch_review(pr, opts, on_done, fetch_comments)
 		end
 
 		local metadata = values.metadata
-		local comments = {}
-		local has_pending = false
-		for _, comment in ipairs(values.comments) do
-			has_pending = has_pending or comment.pending == true
-			if comment.inline or comment.file then
-				table.insert(comments, comment)
-			end
-		end
-		mark_outdated(comments, metadata.diff_refs)
 		if complete_diff_refs(metadata.diff_refs) then
 			pr.diff_refs = metadata.diff_refs
 		end
-		on_done({
-			review = { id = nil, commit_hash = nil, pending = has_pending },
-			comments = comments,
-			tasks = {},
-			reviewers = metadata.reviewers,
-			history = metadata.history,
-		}, nil)
+		on_done(review_data(values.comments, metadata.diff_refs, metadata.reviewers, metadata.history), nil)
 	end)
 	return requests
 end
 
+-- Reviewers and history are only shown in the diff review panel.
 ---@param pr PullRequest
 ---@param opts { force_refresh?: boolean }|nil
 ---@param on_done fun(data: PullsReviewData|nil, err: string|nil)
----@return { cancel: fun() }
-function M.fetch(pr, opts, on_done)
-	return fetch_review(pr, opts, on_done, comments_api.fetch_review_comments)
-end
-
----@param pr PullRequest
----@param opts { force_refresh?: boolean }|nil
----@param on_done fun(data: PullsReviewData|nil, err: string|nil)
----@return { cancel: fun() }
+---@return { cancel: fun() }|nil
 function M.fetch_threads(pr, opts, on_done)
+	---@cast pr GitLabPullRequest
 	-- Requires GitLab 19.1+ for comment diff snippets.
-	return fetch_review(pr, opts, on_done, comments_api.fetch_review_threads)
+	return comments_api.fetch_review_threads(pr, opts, function(comments, err)
+		if comments == nil then
+			on_done(nil, err)
+			return
+		end
+		on_done(review_data(comments, pr.diff_refs, {}, {}), nil)
+	end)
 end
 
 ---@param pr PullRequest
@@ -335,17 +298,11 @@ end
 ---@return { cancel: fun() }|nil
 function M.discard(pr, _review, on_done)
 	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(false, "Invalid MR identifier")
-		return nil
-	end
-
 	local prefix = string.format("/projects/%s/merge_requests/%d/draft_notes", service.url_encode(path), iid)
 	local requests = request_scope.new()
 	local function delete_next(drafts, index)
 		local draft = drafts[index]
 		if not draft then
-			invalidate_review_caches(path, iid)
 			on_done(true, nil)
 			return
 		end
@@ -388,11 +345,6 @@ end
 ---@return { cancel: fun() }|nil
 local function publish(pr, reviewer_state, body, on_done)
 	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(false, "Invalid MR identifier")
-		return nil
-	end
-
 	local payload
 	if body and vim.trim(body) ~= "" then
 		payload = { note = body }
@@ -409,7 +361,6 @@ local function publish(pr, reviewer_state, body, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_review_caches(path, iid)
 		on_done(true, nil)
 	end, {
 		action = "Publish MR review",
@@ -423,17 +374,12 @@ end
 ---@return { cancel: fun() }|nil
 local function approve_pull_request(pr, on_done)
 	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(false, "Invalid MR identifier")
-		return nil
-	end
 	local endpoint = string.format("/projects/%s/merge_requests/%d/approve", service.url_encode(path), iid)
 	return service.request("POST", endpoint, nil, function(_, err)
 		if err then
 			on_done(false, err)
 			return
 		end
-		invalidate_details_cache(pr)
 		on_done(true, nil)
 	end, {
 		action = "Approve MR",
@@ -488,14 +434,9 @@ end
 function M.fetch_reviewers(pr, opts, on_done)
 	opts = opts or {}
 	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(nil, "Invalid MR identifier")
-		return nil
-	end
-
 	local cache_key = string.format("gitlab_pulls:reviewers:%s!%d", path, iid)
 	if opts.force_refresh ~= true then
-		local cached, ok = service.get_memory_cache(cache_key)
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -514,7 +455,7 @@ function M.fetch_reviewers(pr, opts, on_done)
 			return
 		end
 		local reviewers = map_reviewers(merge_request)
-		service.set_memory_cache(cache_key, reviewers)
+		service.set_cache(cache_key, reviewers)
 		on_done(reviewers, nil)
 	end, { action = "Fetch MR reviewers", project_path = path, iid = iid })
 end

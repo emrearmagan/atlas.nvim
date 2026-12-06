@@ -5,55 +5,9 @@ local notifications = require("atlas.ui.notifications")
 local layouts = require("atlas.pulls.ui.layouts")
 local state = require("atlas.pulls.state")
 local bookmarks = require("atlas.ui.shared.bookmarks")
-local ui_utils = require("atlas.ui.utils")
 local utils = require("atlas.ui.shared.utils")
-local window = require("atlas.pulls.ui.dashboard.window")
 
 local M = {}
-
-local PR_ICON = icons.get("pr")
-
----@param pulls PullRequest[]
----@return table[]
-local function statusline_items(pulls)
-	local items = {
-		{
-			text = string.format("%s %d PR%s", PR_ICON, #pulls, #pulls == 1 and "" or "s"),
-			hl_group = "AtlasFooterInfo",
-		},
-	}
-	local page = state.page_history[state.current_page]
-	if page == nil and state.is_loading then
-		page = state.page_history[state.current_page - 1]
-	end
-	if page ~= nil and (state.current_page > 1 or page.next_cursor ~= nil) then
-		local page_number = tostring(state.current_page)
-		if page.total_pages ~= nil then
-			page_number = page_number .. "/" .. page.total_pages
-		end
-		table.insert(items, {
-			text = "Page",
-			hl_group = "AtlasFooterText",
-		})
-		table.insert(items, {
-			text = page_number,
-			hl_group = "AtlasFooterActive",
-		})
-	end
-	local user = state.current_user
-	if user ~= nil then
-		local user_name = tostring(user.username or user.name or "")
-		if user_name ~= "" then
-			table.insert(items, {
-				text = string.format("%s @%s", icons.get("user"), user_name),
-				hl_group = "AtlasFooterText",
-				priority = 50,
-				min_width = 8,
-			})
-		end
-	end
-	return items
-end
 
 ---@param lines string[]
 ---@param text string
@@ -64,7 +18,7 @@ local function append_centered_loading(lines, text, width, height)
 	for _ = 1, math.max(0, math.floor((available_height - 1) / 2)) do
 		table.insert(lines, "")
 	end
-	local centered = ui_utils.center_text(text, width)
+	local centered = utils.center_text(text, width)
 	table.insert(lines, centered)
 end
 
@@ -132,7 +86,7 @@ local function render_header(lines, spans, width)
 			})
 		end
 	end
-	if state.provider and state.provider.capabilities.notifications then
+	if state.provider and state.provider.shared.notifications then
 		if #actions > 0 then
 			table.insert(actions, { label = "|", hl_group = "AtlasTextMuted" })
 		end
@@ -161,7 +115,6 @@ function M.render(opts)
 	local lines, spans, line_map = {}, {}, {}
 	local pulls = state.pulls
 	local loading = string.format("%s Loading...", state.reload_spinner_frame)
-	window.statusline:set_items(statusline_items(pulls))
 
 	table.insert(lines, "")
 	render_header(lines, spans, opts.width)

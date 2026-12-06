@@ -7,6 +7,7 @@
 ---@alias AtlasGitTransport "https"|"ssh"
 ---@alias AtlasPullsViewLayout "compact"|"grouped"|"plain"
 ---@alias AtlasIssuesViewLayout "compact"|"plain"|"board"
+---@alias AtlasMergeMethod "merge"|"squash"
 
 ---@class AtlasPullsViewConfig
 ---@field name string
@@ -29,7 +30,7 @@
 ---@class AtlasPullsRepoSettings
 ---@field readme string|nil
 ---@field pr_template string|nil
----@field merge_method "merge"|"squash"|nil
+---@field merge_method AtlasMergeMethod|nil
 ---@field delete_source_branch boolean|nil
 
 ---@class AtlasPullsDescriptionConfig
@@ -41,12 +42,16 @@
 ---@class AtlasPullsDiffExplorerConfig
 ---@field grouped boolean|nil
 ---@field hidden boolean|nil
----@field show_commits boolean|nil
+---@field commits AtlasPullsDiffCommitsConfig|nil
 ---@field width integer|nil
 ---@field initial_focus "explorer"|"diff"|nil
 ---@field preview boolean|nil
 ---@field focus_on_select boolean|nil
 ---@field ignore string[]|nil
+
+---@class AtlasPullsDiffCommitsConfig
+---@field hidden boolean|nil
+---@field height integer|nil Percent of the explorer column.
 
 ---@class AtlasPullsDiffReviewPanelConfig
 ---@field hidden boolean|nil
@@ -54,14 +59,25 @@
 
 ---@alias AtlasPullsDiffOpenCommand "auto"|"AtlasDiff"|"DiffviewOpen"|"CodeDiff"
 
--- Backs the diff with a detached worktree at the PR head so the new side is a real file buffer and
--- language servers attach to it. `dir` receives an AtlasWorktreeContext and may return nil to keep
--- the default location. `link` names directories symlinked from the main checkout (node_modules,
--- .venv, ...) so servers can resolve dependencies; they are the same directories on disk.
+-- Backs the diff with a `pulls.worktree` so language servers attach to the new side.
 ---@class AtlasPullsDiffLspConfig
 ---@field enabled boolean|nil
+
+---@class AtlasPullsWorktreeConfig
 ---@field dir string|(fun(ctx: AtlasWorktreeContext): string|nil)|nil
 ---@field link string[]|nil
+---@field on_create (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted), write: fun(text: string)))|nil
+
+---@class AtlasPullsDiffSignsConfig
+---@field comment string|nil
+---@field changed string|nil
+---@field outdated string|nil
+---@field added string|nil
+---@field modified string|nil
+---@field deleted string|nil
+---@field renamed string|nil
+---@field copied string|nil
+---@field type_changed string|nil
 
 ---@class AtlasPullsDiffConfig
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
@@ -71,6 +87,8 @@
 ---@field explorer AtlasPullsDiffExplorerConfig|nil
 ---@field review_panel AtlasPullsDiffReviewPanelConfig|nil
 ---@field lsp AtlasPullsDiffLspConfig|nil
+---@field signs AtlasPullsDiffSignsConfig|nil
+---@field winbar boolean|nil
 
 ---@class AtlasPullsCommentTemplate
 ---@field label string
@@ -96,6 +114,7 @@
 -- Configs
 
 ---@class AtlasProvidersConfig
+---@field azure AtlasAzureConfig|nil
 ---@field bitbucket AtlasBitbucketConfig|nil
 ---@field github AtlasGitHubConfig|nil
 ---@field gitlab AtlasGitLabConfig|nil
@@ -107,12 +126,14 @@
 ---@field git_transport AtlasGitTransport|nil Git transport for Atlas-managed repositories (default: "https").
 ---@field repo_config AtlasPullsRepoConfig|nil
 ---@field description AtlasPullsDescriptionConfig|nil
+---@field worktree AtlasPullsWorktreeConfig|nil
 ---@field diff AtlasPullsDiffConfig|nil
 ---@field delete_notes boolean|nil
----@field default_merge_method "merge"|"squash"|nil
+---@field default_merge_method AtlasMergeMethod|nil
 ---@field default_delete_source_branch boolean|nil
 ---@field comment_templates AtlasPullsCommentTemplatesConfig|nil
 ---@field custom_actions AtlasPullsCustomAction[]|nil
+---@field azure AtlasAzurePullsConfig|nil
 ---@field bitbucket AtlasBitbucketPullsConfig|nil
 ---@field github AtlasGitHubPullsConfig|nil
 ---@field gitlab AtlasGitLabPullsConfig|nil
@@ -132,6 +153,7 @@
 ---@field run fun(issue: Issue, ctx: AtlasIssuesCustomActionContext, done: fun(ok: boolean|nil, message: string|nil))
 
 ---@class AtlasIssuesConfig
+---@field azure AtlasAzureIssuesConfig|nil
 ---@field with_relationships boolean|nil
 ---@field custom_actions AtlasIssuesCustomAction[]|nil
 ---@field github AtlasGitHubIssuesConfig|nil
@@ -142,11 +164,10 @@
 
 -- Config
 
----@alias AtlasStatuslineContext "atlas"|"diff"
----@alias AtlasStatuslineEnable fun(buf: integer, win: integer, context: AtlasStatuslineContext): boolean
-
 ---@class AtlasUIStatuslineConfig
----@field enable? boolean|AtlasStatuslineEnable Predicate for where Atlas's statusline is shown (default: true)
+---@field enable? boolean|fun(buf: integer, win: integer): boolean Predicate for where Atlas's statusline is shown (default: true)
+---@field layout? fun(buf: integer, win: integer, ctx: AtlasStatuslineContext): AtlasStatuslineLayout|nil
+---@field show_hints? boolean
 
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
@@ -165,7 +186,11 @@ local M = {}
 ---@type AtlasConfig
 local defaults = {
 	ui = {
-		statusline = { enable = true },
+		statusline = {
+			enable = true,
+			layout = nil,
+			show_hints = false,
+		},
 		picker = "auto",
 		listed_buffer = false,
 	},
@@ -194,25 +219,42 @@ local defaults = {
 				{ label = "Note", text = "note: " },
 			},
 		},
+		worktree = {
+			dir = nil,
+			link = {},
+			on_create = nil,
+		},
 		diff = {
 			open_cmd = "auto",
 			layout = "inline",
 			compact = true,
 			comment_display = "virtual_lines",
+			signs = {
+				comment = "┃",
+				changed = "»",
+				outdated = "~",
+				added = "A",
+				modified = "M",
+				deleted = "D",
+				renamed = "R",
+				copied = "C",
+				type_changed = "T",
+			},
+			winbar = true,
 			review_panel = {
 				hidden = true,
 				height = 10,
 			},
 			lsp = {
 				enabled = false,
-				dir = nil,
-				-- Keep empty: setup() deep extends, which merges lists element-wise.
-				link = {},
 			},
 			explorer = {
 				grouped = true,
 				hidden = false,
-				show_commits = false,
+				commits = {
+					hidden = true,
+					height = 35,
+				},
 				width = 40,
 				initial_focus = "explorer",
 				preview = false,
@@ -259,6 +301,7 @@ local defaults = {
 				reply = "c",
 				edit = "e",
 				react = "gr",
+				upvote = "gu",
 			},
 			toggle_panel = "p",
 			cycle_layout = "t",
@@ -282,7 +325,7 @@ local defaults = {
 			open_in_browser = "gx",
 			open_references = "gl",
 			copy_id = "y",
-			copy_url = "Y",
+			copy_url = "gy",
 			show_details = "K",
 			search = "?",
 			edit_search = "i",
@@ -327,6 +370,7 @@ local defaults = {
 				add_suggestion = "s",
 				submit_suggestion = "S",
 				add_note = "<leader>n",
+				note_type = "!",
 				toggle_resolved = "x",
 				approve = "<leader>ga",
 				request_changes = "<leader>gr",
@@ -367,6 +411,10 @@ local defaults = {
 				merged = "gpm",
 				declined = "gpd",
 			},
+			merge = {
+				method = "gm",
+				delete_branch = "gd",
+			},
 		},
 		issues = {
 			transition_issue = "gs",
@@ -379,13 +427,15 @@ local defaults = {
 			assignees = "ga",
 			labels = "gl",
 			milestone = "gm",
-			reporter = "gr",
+			reporter = "gR",
 			reviewers = "gr",
 			base = "gb",
 			draft = "gD",
 			issue_type = "gt",
 			fields = "gf",
 			templates = "gT",
+			delete_template = "<C-d>",
+			complete = "<C-x><C-u>",
 		},
 	},
 }
@@ -393,16 +443,15 @@ local defaults = {
 ---@type AtlasConfig
 M.options = vim.deepcopy(defaults)
 
----@param context AtlasStatuslineContext
 ---@param buf integer
 ---@param win integer
 ---@return boolean
-function M.statusline_enabled(context, buf, win)
+function M.statusline_enabled(buf, win)
 	local enable = M.options.ui.statusline.enable
 	if type(enable) ~= "function" then
 		return enable ~= false
 	end
-	return enable(buf, win, context) == true
+	return enable(buf, win) == true
 end
 
 ---@return string
@@ -443,8 +492,35 @@ end
 function M.setup(opts)
 	local resolved = vim.deepcopy(opts or {})
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), resolved)
+
+	--TODO: Remove at some point. Worktree options used to live under pulls.diff.lsp.
+	local legacy = vim.tbl_get(resolved, "pulls", "diff", "lsp") or {}
+	local moved = {}
+	for _, key in ipairs({ "dir", "link" }) do
+		if legacy[key] ~= nil and vim.tbl_get(resolved, "pulls", "worktree", key) == nil then
+			M.options.pulls.worktree[key] = legacy[key]
+			table.insert(moved, "pulls.diff.lsp." .. key)
+		end
+	end
+	if #moved > 0 then
+		require("atlas.core.notify").warn(table.concat(moved, ", ") .. " moved to pulls.worktree")
+	end
+
 	if M.options.ui.statusline.enable ~= false then
 		vim.opt.laststatus = 3
+	end
+
+	-- " example.atlassian.net/ " -> https://example.atlassian.net
+	for _, id in ipairs({ "azure", "gitlab", "jira" }) do
+		local options = M.provider_options(id) or {}
+		if type(options.base_url) == "string" then
+			local base_url = vim.trim(options.base_url):gsub("/+$", "")
+			if base_url ~= "" and not base_url:match("^%a+://") then
+				base_url = "https://" .. base_url
+			end
+
+			options.base_url = base_url
+		end
 	end
 end
 

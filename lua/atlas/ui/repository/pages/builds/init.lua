@@ -69,13 +69,7 @@ local function render(state)
 		vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 		vim.bo[state.buf].modifiable = false
 	end
-
-	for _, span in ipairs(spans) do
-		vim.api.nvim_buf_set_extmark(state.buf, namespace, span.line, span.start_col or 0, {
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
+	utils.apply_spans(state.buf, namespace, spans)
 end
 
 ---@param state RepositoryBuilds
@@ -123,7 +117,7 @@ local function change_branch(state)
 		return
 	end
 
-	local repository = state.provider.capabilities.repository
+	local repository = state.provider.shared.repository
 	if not repository then
 		notify.info("Branches are not available for this repository")
 		return
@@ -176,7 +170,18 @@ local function open_in_browser(state)
 	end
 end
 
----@param opts { buf: integer, win: integer, sidebar_buf: integer, repo: AtlasRepositoryDetails, provider: PullsProvider|IssuesProvider, statusline: AtlasStatusline }
+---@param state RepositoryBuilds
+local function copy_url(state)
+	local run = current(state)
+	if run and run.url then
+		vim.fn.setreg("+", run.url)
+		notify.success("Copied URL")
+	elseif run then
+		notify.info("This build has no browser URL")
+	end
+end
+
+---@param opts { buf: integer, win: integer, sidebar_buf: integer, repo: AtlasRepositoryDetails, provider: PullsProvider|IssuesProvider, statusline: AtlasStatusline, ctx: { id?: string } }
 function M.open(opts)
 	local provider = providers.load(opts.provider.id, "pulls")
 	---@cast provider PullsProvider|nil
@@ -189,7 +194,7 @@ function M.open(opts)
 		provider = provider,
 		backend = provider and pipelines.get(provider),
 		statusline = opts.statusline,
-		branch = opts.repo.default_branch,
+		branch = opts.ctx.id or opts.repo.default_branch,
 		runs = "loading",
 		line_map = {},
 		requests = requests.new(),
@@ -205,10 +210,13 @@ function M.open(opts)
 		end
 	end
 
-	keymaps.setup(
-		state,
-		{ change_branch = change_branch, load = load, open_build = open_build, open_in_browser = open_in_browser }
-	)
+	keymaps.setup(state, {
+		change_branch = change_branch,
+		copy_url = copy_url,
+		load = load,
+		open_build = open_build,
+		open_in_browser = open_in_browser,
+	})
 	load(state)
 end
 

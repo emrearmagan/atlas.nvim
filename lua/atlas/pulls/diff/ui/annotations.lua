@@ -1,4 +1,6 @@
 local box = require("atlas.ui.components.box")
+local border = require("atlas.ui.border")
+local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
@@ -41,7 +43,7 @@ function M.draw_signs(ns, buf, lookup)
 
 	for line in pairs(lines) do
 		vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-			sign_text = "┃",
+			sign_text = config.options.pulls.diff.signs.comment,
 			sign_hl_group = "AtlasLogInfo",
 			number_hl_group = "CursorLineNr",
 			priority = 1100,
@@ -52,7 +54,7 @@ end
 -- Dim sign on lines that other commits change. Comments and notes on those lines are hidden here.
 ---@param ns integer
 ---@param buf integer
----@param session AtlasDiffSession
+---@param session AtlasDiffSessionInternal
 ---@param file AtlasDiffFile
 ---@param side "LEFT"|"RIGHT"
 function M.draw_changed_lines(ns, buf, session, file, side)
@@ -61,7 +63,7 @@ function M.draw_changed_lines(ns, buf, session, file, side)
 	for _, line in ipairs(session:changed_lines(path, side)) do
 		if line <= count then
 			vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-				sign_text = "»",
+				sign_text = config.options.pulls.diff.signs.changed,
 				sign_hl_group = "AtlasTextMuted",
 				priority = 1000,
 			})
@@ -72,7 +74,7 @@ function M.draw_changed_lines(ns, buf, session, file, side)
 		for _, line in ipairs(session:outdated_lines(path)) do
 			if line <= count then
 				vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-					sign_text = "~",
+					sign_text = config.options.pulls.diff.signs.outdated,
 					sign_hl_group = "AtlasLogWarn",
 					priority = 1000,
 				})
@@ -96,7 +98,7 @@ end
 -- Updates the item's lines to match the diff on screen.
 -- Returns false when they can't be found there, so the item isn't drawn.
 -- File comments have no lines, so they're always kept.
----@param session AtlasDiffSession
+---@param session AtlasDiffSessionInternal
 ---@param file AtlasDiffFile
 ---@param item AtlasDiffAnnotation
 ---@return boolean
@@ -116,7 +118,7 @@ local function place(session, file, item)
 	return true
 end
 
----@param session AtlasDiffSession
+---@param session AtlasDiffSessionInternal
 ---@param file AtlasDiffFile
 ---@return AtlasDiffAnnotation[]
 function M.for_file(session, file)
@@ -240,6 +242,7 @@ function M.selection(renderer, file, side, lines, position)
 			to = to,
 			start_from = start_from,
 			start_to = start_to,
+			end_column = vim.fn.strutf16len(lines[last], true) + 1,
 			commit_hash = session.full_range.head_revision,
 		},
 	}
@@ -501,22 +504,26 @@ function M.open(owner, pr, path, items, on_action)
 	---@cast provider PullsProvider|nil
 	local tasks = provider and provider.capabilities.tasks
 	local can_add_task = tasks and tasks.add_task ~= nil
+	local reviews = provider and provider.capabilities.reviews
+	local pending_reviews = reviews and reviews.submit_review ~= nil
 	local comments = provider and provider.capabilities.comments
 	local can_react = comments and comments.reactions ~= nil
 
-	local keys = {
-		close = keymaps.resolve("ui.close"),
-		reply = keymaps.resolve("ui.comments.reply"),
-		add_task = can_add_task and keymaps.resolve("pulls.review.add_task") or nil,
-		edit = keymaps.resolve("ui.comments.edit"),
-		delete = keymaps.resolve("ui.delete"),
-		react = can_react and keymaps.resolve("ui.comments.react") or nil,
-		toggle_resolved = keymaps.resolve("pulls.review.toggle_resolved"),
+	local action_ids = {
+		close = "ui.close",
+		reply = "ui.comments.reply",
+		add_task = can_add_task and "pulls.review.add_task" or nil,
+		edit = "ui.comments.edit",
+		delete = "ui.delete",
+		react = can_react and "ui.comments.react" or nil,
+		toggle_resolved = "pulls.review.toggle_resolved",
 	}
-	local labels = {}
-	for name, bindings in pairs(keys) do
-		if #bindings > 0 then
-			labels[name] = table.concat(bindings, " / ")
+	local keys, labels = {}, {}
+	for name, action_id in pairs(action_ids) do
+		local keymap = keymaps.resolve(action_id)
+		if keymap then
+			keys[name] = keymap.key
+			labels[name] = table.concat(keymap.key, " / ")
 		end
 	end
 
@@ -555,13 +562,7 @@ function M.open(owner, pr, path, items, on_action)
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 	vim.bo[buf].modifiable = false
 
-	for _, highlight in ipairs(highlights) do
-		vim.api.nvim_buf_set_extmark(buf, namespace, highlight.line, highlight.start_col or 0, {
-			end_col = highlight.end_col,
-			hl_group = highlight.hl_group,
-			line_hl_group = highlight.line_hl_group,
-		})
-	end
+	utils.apply_spans(buf, namespace, highlights)
 
 	local first = items[1]
 	local same_line = true
@@ -589,7 +590,7 @@ function M.open(owner, pr, path, items, on_action)
 		width = width,
 		height = height,
 		style = "minimal",
-		border = "rounded",
+		border = border.get(),
 		title = " " .. title .. " ",
 		title_pos = "center",
 		zindex = 40,
@@ -626,7 +627,7 @@ function M.open(owner, pr, path, items, on_action)
 					local note_action = name == "edit_comment" and "edit_note" or "delete_note"
 					on_action(note_action, { note = entry.note }, close)
 				elseif name == "add_comment" then
-					on_action("note_to_comment", { note = entry.note, pending = true }, close)
+					on_action("note_to_comment", { note = entry.note, pending = pending_reviews }, close)
 				end
 			elseif entry.comment then
 				local target = entry.comment
@@ -635,7 +636,11 @@ function M.open(owner, pr, path, items, on_action)
 					selected_action = target.is_task and "toggle_task" or "toggle_resolved"
 					target = target.is_task and target or entry.thread_root
 				end
-				on_action(selected_action, { comment = target, pending = name == "add_comment" or nil }, close)
+				on_action(
+					selected_action,
+					{ comment = target, pending = name == "add_comment" and pending_reviews or nil },
+					close
+				)
 			end
 		end
 	end

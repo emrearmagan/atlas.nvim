@@ -52,6 +52,7 @@ _G.vim = {
 	-- Sentinel used by the Neovim C layer for JSON null / GraphQL null values.
 	NIL = {},
 	o = { background = "dark" },
+	g = {},
 	deepcopy = deepcopy,
 	inspect = json_encode,
 
@@ -82,6 +83,9 @@ _G.vim = {
 	-- Run scheduled callbacks immediately in tests.
 	schedule = function(fn)
 		fn()
+	end,
+	schedule_wrap = function(fn)
+		return fn
 	end,
 
 	trim = function(value)

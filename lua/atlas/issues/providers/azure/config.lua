@@ -1,0 +1,73 @@
+-- Example:
+--   require("atlas").setup({
+--     providers = {
+--       ---@type AtlasAzureConfig
+--       azure = {
+--         base_url = "https://dev.azure.com/your-organization",
+--         token = vim.env.AZURE_DEVOPS_TOKEN,
+--         cache_ttl = 300,
+--       },
+--     },
+--     issues = {
+--       ---@type AtlasAzureIssuesConfig
+--       azure = {
+--         views = {
+--           {
+--             name = "Assigned",
+--             key = "1",
+--             project = "YourProject",
+--             -- current_repo = true, -- Use the project of the local repository instead of project.
+--             search = [[
+--               SELECT [System.Id] FROM WorkItems
+--               WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me
+--               ORDER BY [System.ChangedDate] DESC
+--             ]],
+--           },
+--           {
+--             name = "Created",
+--             key = "2",
+--             project = "YourProject",
+--             search = [[
+--               SELECT [System.Id] FROM WorkItems
+--               WHERE [System.TeamProject] = @project AND [System.CreatedBy] = @Me
+--               ORDER BY [System.ChangedDate] DESC
+--             ]],
+--           },
+--         },
+--         bookmarks = {
+--           -- key   = "S",      -- default
+--           -- label = "Search", -- default
+--           items = {
+--             ["Bugs"] = {
+--               project = "YourProject",
+--               search = [[
+--                 SELECT [System.Id] FROM WorkItems
+--                 WHERE [System.TeamProject] = @project AND [System.WorkItemType] = 'Bug'
+--               ]],
+--             },
+--           },
+--         },
+--       },
+--     },
+--   })
+--
+-- `search` is a flat WIQL query:
+-- https://learn.microsoft.com/en-us/azure/devops/boards/queries/wiql-syntax
+
+---@class AtlasAzureIssuesViewConfig : IssuesViewConfig
+---@field project string|nil Azure DevOps project name.
+---@field current_repo boolean|nil Use the project of the current Git repository; alternative to project.
+---@field search string Native flat WIQL query.
+
+---@class AtlasAzureIssuesBookmarkConfig : AtlasIssuesBookmarkConfig
+---@field project string
+---@field search string
+
+---@class AtlasAzureIssuesBookmarksConfig
+---@field key string|nil
+---@field label string|nil
+---@field items table<string, AtlasAzureIssuesBookmarkConfig>|nil
+
+---@class AtlasAzureIssuesConfig
+---@field views AtlasAzureIssuesViewConfig[]|nil
+---@field bookmarks AtlasAzureIssuesBookmarksConfig|nil

@@ -46,15 +46,15 @@ describe("Jira completion", function()
 		local cache = {}
 		package.loaded["atlas.providers.jira.client"] = {
 			base_url = function()
-				return "https://jira.example/jira/"
+				return "https://jira.example/jira"
 			end,
 			is_server = function()
 				return server
 			end,
-			get_memory_cache = function(key)
+			get_cache = function(key)
 				return cache[key]
 			end,
-			set_memory_cache = function(key, value)
+			set_cache = function(key, value)
 				cache[key] = value
 			end,
 			request = function(method, endpoint, data, done)

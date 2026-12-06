@@ -3,12 +3,6 @@ local M = {}
 local json = require("atlas.core.json")
 local github_mapper = require("atlas.providers.github.mapper")
 
----@param value any
----@return string
-local function body_text(value)
-	return json.safe_str(value) or ""
-end
-
 ---@param login string
 ---@return AtlasUser|nil
 local function actor_from_login(login)
@@ -33,12 +27,8 @@ local function comment_author(raw)
 end
 
 ---@param raw table
----@return AtlasUser[]|nil
+---@return AtlasUser[]
 local function pull_assignees(raw)
-	if json.nilify(raw.assignees) == nil then
-		return nil
-	end
-
 	local assignees = {}
 	for _, node in ipairs(github_mapper.connection_nodes(raw.assignees)) do
 		local assignee = pull_author(node)
@@ -50,12 +40,8 @@ local function pull_assignees(raw)
 end
 
 ---@param raw table
----@return PullsLabel[]|nil
+---@return PullsLabel[]
 local function pull_labels(raw)
-	if json.nilify(raw.labels) == nil then
-		return nil
-	end
-
 	local labels = {}
 	for _, node in ipairs(github_mapper.connection_nodes(raw.labels)) do
 		local name = json.safe_str(node.name)
@@ -227,7 +213,6 @@ end
 function M.to_pull_request(raw)
 	local number = tostring(raw.number or "")
 	local author = pull_author(raw.author)
-	local reviewers = M.to_reviewers(raw)
 
 	local state = "open"
 	local raw_state = tostring(raw.state or ""):upper()
@@ -247,8 +232,9 @@ function M.to_pull_request(raw)
 		https_url = https_url .. ".git"
 	end
 	local first_commit = json.safe_table(json.safe_table(json.safe_table(raw.commits).nodes)[1])
-	local commit = json.safe_table(first_commit.commit)
-	local check_status = json.safe_str(json.safe_table(commit.statusCheckRollup).state)
+	local rollup = json.nilify(raw.statusCheckRollup) or json.safe_table(first_commit.commit).statusCheckRollup
+	local check_status = json.safe_str(json.safe_table(rollup).state)
+	local auto_merge = json.nilify(raw.autoMergeRequest)
 
 	return {
 		id = number,
@@ -282,11 +268,12 @@ function M.to_pull_request(raw)
 			html_url = repository_url,
 		},
 		repo_full_name = repo_full_name,
-		reviewers = reviewers,
 		stack = pull_stack(raw.stackEntry),
-		node_id = json.safe_str(raw.id),
+		node_id = raw.id,
+		head_repository = json.safe_str(json.safe_table(raw.headRepository).nameWithOwner),
 		review_decision = json.safe_str(raw.reviewDecision),
 		check_status = check_status,
+		auto_merge_method = auto_merge and json.safe_str(auto_merge.mergeMethod) or nil,
 		lines_added = tonumber(raw.additions) or 0,
 		lines_removed = tonumber(raw.deletions) or 0,
 	}
@@ -299,9 +286,11 @@ function M.to_pull_request_details(raw)
 	local details = {
 		description = json.safe_str(raw.body) or "",
 		reactions = github_mapper.graphql_reactions(raw.reactionGroups),
-		assignees = pull_assignees(raw) or {},
-		labels = pull_labels(raw) or {},
+		assignees = pull_assignees(raw),
+		labels = pull_labels(raw),
 		stack = pull_stack(raw.stackEntry, true),
+		can_enable_auto_merge = raw.viewerCanEnableAutoMerge == true,
+		can_disable_auto_merge = raw.viewerCanDisableAutoMerge == true,
 	}
 	local subscription = tostring(raw.viewerSubscription or "")
 	if subscription ~= "" then
@@ -344,7 +333,7 @@ function M.to_activity(node)
 		entry.label = entry.kind == "approval" and "approved"
 			or entry.kind == "changes_requested" and "requested changes"
 			or "left a review"
-		local body = body_text(node.body)
+		local body = json.safe_str(node.body) or ""
 		entry.body = body ~= "" and body or nil
 	elseif event == "ReviewDismissedEvent" then
 		entry.kind = "review_dismissed"
@@ -414,7 +403,7 @@ function M.to_comment(node, author_login)
 		id = node.id,
 		author = comment_author(node.author),
 		author_roles = github_mapper.author_roles(node, author_login),
-		body = body_text(node.body),
+		body = json.safe_str(node.body) or "",
 		created_at = json.safe_str(node.createdAt) or "",
 		url = json.safe_str(node.url) or "",
 		reactions = github_mapper.graphql_reactions(node.reactionGroups),
@@ -434,7 +423,7 @@ end
 ---@param node table GraphQL `PullRequestReview`
 ---@return PullsReviewHistoryEntry|nil
 function M.to_conversation_review(node)
-	local body = body_text(node.body)
+	local body = json.safe_str(node.body) or ""
 	local state = (json.safe_str(node.state) or ""):lower()
 	if vim.trim(body) == "" or state == "pending" then
 		return nil
@@ -491,7 +480,7 @@ function M.to_review_comment(node, thread, fallback_parent, author_login)
 		id = node.id,
 		author = comment_author(node.author),
 		author_roles = github_mapper.author_roles(node, author_login),
-		body = body_text(node.body),
+		body = json.safe_str(node.body) or "",
 		created_at = json.safe_str(node.createdAt) or "",
 		url = json.safe_str(node.url) or "",
 		parent_id = reply_to and reply_to.id or fallback_parent,

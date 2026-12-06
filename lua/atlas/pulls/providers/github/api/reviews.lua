@@ -170,44 +170,15 @@ end
 ---@param raw table|nil
 ---@return AtlasUser|nil
 local function review_author(raw)
-	raw = json.nilify(raw)
-	if type(raw) ~= "table" then
-		return nil
-	end
-	local user = github_mapper.identity(raw) or { id = "", login = "", name = "" }
-	local slug = json.safe_str(raw.slug) or ""
-	local organization = json.safe_table(raw.organization)
-	local organization_login = json.safe_str(organization.login) or ""
-	local team = json.safe_str(raw.combinedSlug)
-		or (organization_login ~= "" and slug ~= "" and organization_login .. "/" .. slug or slug)
-	local login = user.login ~= "" and user.login or team
-	if not login or login == "" then
+	local user = github_mapper.identity(raw)
+	if not user or user.login == "" then
 		return nil
 	end
 	return {
-		id = user.id ~= "" and user.id or login,
-		name = user.name ~= "" and user.name or (json.safe_str(raw.teamName) or login),
-		username = login,
+		id = user.id ~= "" and user.id or user.login,
+		name = user.name,
+		username = user.login,
 	}
-end
-
----@param pr PullRequest
----@return string
-local function review_details_cache_key(pr)
-	return string.format("github:review-details:%s:%s", pr.repo_full_name, tostring(pr.id))
-end
-
----@param pr PullRequest
----@return string
-local function reviewers_cache_key(pr)
-	return string.format("github:reviewers:%s:%s", pr.repo_full_name, tostring(pr.id))
-end
-
----@param pr PullRequest
-local function clear_review_caches(pr)
-	cli.delete_mem(review_details_cache_key(pr))
-	cli.delete_mem(reviewers_cache_key(pr))
-	cli.delete_mem(string.format("github:merge-checks:%s:%s", pr.repo_full_name, tostring(pr.id)))
 end
 
 ---@param review PullsReview|nil
@@ -328,10 +299,6 @@ query($owner:String!,$name:String!,$number:Int!){
 ---@return { cancel: fun() }|nil
 local function find_pending(pr, on_done)
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		on_done(nil, nil, "Missing repo")
-		return nil
-	end
 	return cli.gh({
 		"api",
 		"graphql",
@@ -373,7 +340,6 @@ local function finish(pr, review, event, body, on_done)
 	local function done(ok, err)
 		if ok then
 			M.update(review, nil)
-			clear_review_caches(pr)
 		end
 		on_done(ok, err)
 	end
@@ -382,12 +348,7 @@ local function finish(pr, review, event, body, on_done)
 		return submit_pending(pr, review.id, event, body, done)
 	end
 	if review and not review.pending then
-		local pull_request_id = pr.node_id or ""
-		if pull_request_id == "" then
-			done(false, "Missing pull request node id")
-			return nil
-		end
-		return create(pr, pull_request_id, event, body, done)
+		return create(pr, pr.node_id, event, body, done)
 	end
 
 	local requests = request_scope.new()
@@ -455,7 +416,6 @@ function M.discard(pr, review, on_done)
 			return
 		end
 		M.update(review, nil)
-		clear_review_caches(pr)
 		on_done(true, nil)
 	end, {
 		action = "Discard review",
@@ -515,7 +475,6 @@ function M.edit_review(pr, review_id, body, on_done)
 			on_done(false, err)
 			return
 		end
-		clear_review_caches(pr)
 		on_done(true, nil)
 	end, {
 		action = "Edit review",
@@ -605,16 +564,9 @@ end
 ---@return { cancel: fun() }|nil
 local function fetch_review_details(pr, opts, on_done)
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
-	local cache_key = review_details_cache_key(pr)
+	local cache_key = string.format("github:review-details:%s:%s", pr.repo_full_name, tostring(pr.id))
 	if not (opts or {}).force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -644,7 +596,7 @@ local function fetch_review_details(pr, opts, on_done)
 			on_done(nil, "Missing pull request review history")
 			return
 		end
-		cli.set_mem(cache_key, details, cli.cache_ttl())
+		cli.set_cache(cache_key, details)
 		on_done(details, nil)
 	end, {
 		action = "Fetch PR review history",
@@ -659,16 +611,9 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch_reviewers(pr, opts, on_done)
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
-	local cache_key = reviewers_cache_key(pr)
+	local cache_key = string.format("github:reviewers:%s:%s", pr.repo_full_name, tostring(pr.id))
 	if not (opts or {}).force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -717,7 +662,7 @@ function M.fetch_reviewers(pr, opts, on_done)
 			reviewRequests = pull_request.reviewRequests,
 			reviewRequestEvents = pull_request.reviewRequestEvents,
 		}) or {}
-		cli.set_mem(cache_key, reviewers, cli.cache_ttl())
+		cli.set_cache(cache_key, reviewers)
 		on_done(reviewers, nil)
 	end, {
 		action = "Fetch PR reviewers",
@@ -733,13 +678,6 @@ end
 local function fetch_comments(pr, include_hunks, on_done)
 	---@cast pr GitHubPullRequest
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
 	return cli.gh({
 		"api",
 		"graphql",
@@ -782,7 +720,6 @@ local function fetch_comments(pr, include_hunks, on_done)
 			return
 		end
 
-		pr.node_id = tostring(pull_request.id or "")
 		local comments = {}
 		for _, thread in ipairs(threads) do
 			local nodes = thread.comments and thread.comments.nodes or {}
@@ -813,14 +750,13 @@ end
 
 ---@param pr PullRequest
 ---@param opts { force_refresh: boolean|nil }|nil
----@param include_hunks boolean
 ---@param on_done fun(data: PullsReviewData|nil, err: string|nil)
 ---@return { cancel: fun() }
-local function fetch_review(pr, opts, include_hunks, on_done)
+function M.fetch(pr, opts, on_done)
 	local requests = request_scope.new()
 	requests.all({
 		comments = function(done)
-			return fetch_comments(pr, include_hunks, done)
+			return fetch_comments(pr, false, done)
 		end,
 		details = function(done)
 			return fetch_review_details(pr, opts, done)
@@ -841,20 +777,25 @@ local function fetch_review(pr, opts, include_hunks, on_done)
 	return requests
 end
 
+-- Reviewers and history are only shown in the diff review panel.
 ---@param pr PullRequest
----@param opts { force_refresh: boolean|nil }|nil
+---@param _opts { force_refresh: boolean|nil }|nil
 ---@param on_done fun(data: PullsReviewData|nil, err: string|nil)
----@return { cancel: fun() }
-function M.fetch(pr, opts, on_done)
-	return fetch_review(pr, opts, false, on_done)
-end
-
----@param pr PullRequest
----@param opts { force_refresh: boolean|nil }|nil
----@param on_done fun(data: PullsReviewData|nil, err: string|nil)
----@return { cancel: fun() }
-function M.fetch_threads(pr, opts, on_done)
-	return fetch_review(pr, opts, true, on_done)
+---@return { cancel: fun() }|nil
+function M.fetch_threads(pr, _opts, on_done)
+	return fetch_comments(pr, true, function(result, err)
+		if result == nil then
+			on_done(nil, err)
+			return
+		end
+		on_done({
+			review = result.review,
+			comments = result.comments,
+			tasks = {},
+			reviewers = {},
+			history = {},
+		}, nil)
+	end)
 end
 
 ---@param pr PullRequest
@@ -865,11 +806,6 @@ end
 function M.set_files_reviewed(pr, paths, reviewed, on_done)
 	---@cast pr GitHubPullRequest
 	local pull_request_id = pr.node_id
-	if not pull_request_id then
-		on_done(false, "Missing pull request node id")
-		return nil
-	end
-
 	local mutation = reviewed and "markFileAsViewed" or "unmarkFileAsViewed"
 	local variables, fields = { "$pullRequestId:ID!" }, {}
 	local args = { "api", "graphql", "-f", "pullRequestId=" .. pull_request_id }
@@ -889,9 +825,6 @@ function M.set_files_reviewed(pr, paths, reviewed, on_done)
 	})
 
 	return cli.gh(args, function(_, err)
-		if err == nil then
-			cli.delete_mem(string.format("github:review-context:%s:%s", pr.repo_full_name, tostring(pr.id)))
-		end
 		on_done(err == nil, err)
 	end, {
 		action = reviewed and "Mark files reviewed" or "Mark files unreviewed",
@@ -961,12 +894,7 @@ function M.create_pending(pr, review, commit_oid, on_done)
 		on_done(nil, "Submit the pending review first")
 		return nil
 	end
-	local pull_request_id = pr.node_id or ""
-	if pull_request_id == "" then
-		on_done(nil, "Missing pull request node id")
-		return nil
-	end
-	return create_pending(pr, pull_request_id, review, commit_oid, on_done)
+	return create_pending(pr, pr.node_id, review, commit_oid, on_done)
 end
 
 ---@param pr PullRequest
@@ -1007,13 +935,8 @@ function M.with_pending(pr, review, commit_oid, use_review, on_done)
 		end)
 	end
 
-	local pull_request_id = pr.node_id or ""
 	if review and not review.pending then
-		if pull_request_id == "" then
-			on_done(nil, "Missing pull request node id")
-			return nil
-		end
-		create_review(pull_request_id)
+		create_review(pr.node_id)
 	else
 		requests.run(function(done)
 			return find_pending(pr, done)
@@ -1055,17 +978,10 @@ function M.fetch_context(pr, opts, on_done)
 	---@cast pr GitHubPullRequest
 	local repo_slug = pr.repo_full_name
 	local owner, repo = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or repo == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
-
 	local cache_key = string.format("github:review-context:%s:%s", repo_slug, tostring(pr.id))
 	opts = opts or {}
 	if not opts.force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -1114,7 +1030,6 @@ function M.fetch_context(pr, opts, on_done)
 			on_done(nil, "Failed to fetch reviewed files")
 			return
 		end
-		pr.node_id = tostring(pull_request.id or "")
 		-- Outdated files are compared from the commit of your last submitted review, if there is one.
 		local latest = json.safe_table(pull_request.viewerLatestReview)
 		local review_commit = json.safe_str(json.safe_table(latest.commit).oid)
@@ -1124,7 +1039,7 @@ function M.fetch_context(pr, opts, on_done)
 			end
 		end
 		local context = { reviewed_files = reviewed_files, outdated_files = outdated_files }
-		cli.set_mem(cache_key, context, cli.cache_ttl())
+		cli.set_cache(cache_key, context)
 		on_done(context, nil)
 	end, { action = "Fetch PR reviewed files", repo = repo_slug, number = pr.id })
 end

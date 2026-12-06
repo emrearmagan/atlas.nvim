@@ -3,6 +3,8 @@ local diff = require("atlas.pulls.diff")
 local notify = require("atlas.core.notify")
 local requests = require("atlas.core.requests")
 local providers = require("atlas.providers")
+local azure_query = require("atlas.providers.azure.query")
+local azure_search = require("atlas.providers.azure.completion.search")
 local bitbucket_search = require("atlas.providers.bitbucket.completion.search")
 local github_search = require("atlas.providers.github.completion.search")
 local gitlab_query = require("atlas.providers.gitlab.query")
@@ -74,13 +76,7 @@ local function render(state)
 		vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 		vim.bo[state.buf].modifiable = false
 	end
-
-	for _, span in ipairs(spans) do
-		vim.api.nvim_buf_set_extmark(state.buf, namespace, span.line, span.start_col or 0, {
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
+	utils.apply_spans(state.buf, namespace, spans)
 end
 
 ---@param state RepositoryPulls
@@ -183,6 +179,17 @@ local function edit_query(state)
 
 			reload(state)
 		end)
+	elseif provider.id == "azure" then
+		---@cast view AtlasAzurePullsViewConfig
+		azure_search.edit("pulls", state.query, function(input)
+			local ok, err = azure_query.apply(view, input)
+			if not ok then
+				notify.warn(err)
+				return
+			end
+
+			reload(state)
+		end)
 	end
 end
 
@@ -263,6 +270,15 @@ local function open_in_browser(state)
 	end
 end
 
+---@param state RepositoryPulls
+local function copy_url(state)
+	local pr = current(state)
+	if pr and pr.link.html ~= "" then
+		vim.fn.setreg("+", pr.link.html)
+		notify.success("Copied URL")
+	end
+end
+
 ---@param opts { buf: integer, win: integer, sidebar_buf: integer, repo: AtlasRepositoryDetails, provider: PullsProvider|IssuesProvider, statusline: AtlasStatusline }
 function M.open(opts)
 	local provider = providers.load(opts.provider.id, "pulls")
@@ -295,6 +311,7 @@ function M.open(opts)
 	vim.wo[state.win].cursorline = true
 	vim.wo[state.win].wrap = false
 	keymaps.setup(state, {
+		copy_url = copy_url,
 		edit_query = edit_query,
 		next_page = next_page,
 		open_diff = open_diff,

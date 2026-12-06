@@ -5,6 +5,7 @@ local renderer = require("atlas.issues.ui.detail.renderer")
 local notify = require("atlas.core.notify")
 local request_scope = require("atlas.core.requests")
 local links = require("atlas.ui.links")
+local spinner = require("atlas.ui.components.spinner")
 local state = require("atlas.issues.ui.detail.state")
 
 local SPINNER_INTERVAL_MS = 100
@@ -25,14 +26,6 @@ local function cancel_requests()
 	state.requests = request_scope.new()
 end
 
-local function stop_spinner()
-	if state.spinner_timer ~= nil then
-		state.spinner_timer:stop()
-		state.spinner_timer:close()
-		state.spinner_timer = nil
-	end
-end
-
 local function is_loading()
 	if state.issue_loading or state.details_loading or (state.links and state.links.loading) then
 		return true
@@ -44,42 +37,27 @@ local function is_loading()
 	return tab ~= nil and tab.is_loading ~= nil and tab.is_loading()
 end
 
-local function render()
-	renderer.render()
-end
+local loading_spinner = spinner.create({ interval_ms = SPINNER_INTERVAL_MS })
 
-local function start_spinner()
-	if state.spinner_timer ~= nil then
+loading_spinner.on_tick = function()
+	if not detail_window.is_open() or not is_loading() then
+		loading_spinner:stop()
 		return
 	end
-	state.spinner_timer = vim.uv.new_timer()
-	if state.spinner_timer == nil then
-		return
-	end
-	state.spinner_timer:start(
-		SPINNER_INTERVAL_MS,
-		SPINNER_INTERVAL_MS,
-		vim.schedule_wrap(function()
-			if not detail_window.is_open() or not is_loading() then
-				stop_spinner()
-				return
-			end
-			render()
-		end)
-	)
+	renderer.render()
 end
 
 local function update_spinner()
 	if is_loading() then
-		start_spinner()
+		loading_spinner:start()
 	else
-		stop_spinner()
+		loading_spinner:stop()
 	end
 end
 
 local function render_if_open()
 	if detail_window.is_open() then
-		render()
+		renderer.render()
 	end
 end
 
@@ -142,7 +120,7 @@ local function load_links(issue, force_refresh)
 	end
 	local refresh = refresh_callback(issue)
 	state.requests.run(function(done)
-		return links.fetch(provider, issue, { force_refresh = force_refresh }, done)
+		return links.fetch(provider, issue, "issue", { force_refresh = force_refresh }, done)
 	end, function(items, err)
 		if state.links ~= current then
 			return
@@ -190,7 +168,7 @@ local function load_details(ref, force_refresh)
 end
 
 local function clear_issue()
-	stop_spinner()
+	loading_spinner:stop()
 	cancel_requests()
 	reset_tabs()
 	pending_ref = nil
@@ -212,7 +190,7 @@ local function show_issue(issue, force_refresh)
 	load_links(issue, force_refresh)
 	load_active_tab(issue, { force_refresh = force_refresh })
 	update_spinner()
-	render()
+	renderer.render()
 end
 
 ---@param provider IssuesProvider
@@ -240,7 +218,7 @@ local function cleanup()
 	if buf and vim.api.nvim_buf_is_valid(buf) then
 		require("atlas.issues.ui.detail.keymaps").remove(buf)
 	end
-	stop_spinner()
+	loading_spinner:stop()
 	reset_tabs()
 	pending_ref = nil
 	state.reset()
@@ -265,7 +243,7 @@ function M.select(issue, opts)
 		and (state.details_loading or state.current_details)
 	then
 		state.current_issue = issue
-		render()
+		renderer.render()
 		return
 	end
 
@@ -275,48 +253,35 @@ function M.select(issue, opts)
 	load_details(issue, opts.force_refresh == true)
 end
 
+---@param input Issue|IssueRef
 ---@param opts { provider: IssuesProvider|nil, force_refresh: boolean|nil, on_update: fun(issue: Issue|nil, result: IssuesActionResult|nil)|nil, back: fun()|nil }|nil
----@return IssuesProvider|nil, boolean force_refresh
-local function prepare_open(opts)
+function M.open(input, opts)
 	opts = opts or {}
 	local provider = opts.provider or state.provider
 	---@cast provider IssuesProvider|nil
 	if provider == nil then
 		notify.error("Issue provider unavailable")
-		return nil, false
+		return
 	end
 
-	state.win, state.buf = detail_window.open(cleanup, render)
+	state.win, state.buf = detail_window.open(cleanup, renderer.render)
 	set_provider(provider)
 	state.on_update = opts.on_update
 	state.back = opts.back
 
-	return provider, opts.force_refresh == true
-end
-
----@param issue Issue
----@param opts { provider: IssuesProvider|nil, force_refresh: boolean|nil, on_update: fun(issue: Issue|nil, result: IssuesActionResult|nil)|nil, back: fun()|nil }|nil
-function M.open(issue, opts)
-	local provider, force_refresh = prepare_open(opts)
-	if provider == nil then
+	local force_refresh = opts.force_refresh == true
+	if input.status ~= nil then
+		M.select(input --[[@as Issue]], { force_refresh = force_refresh })
 		return
 	end
-	M.select(issue, { force_refresh = force_refresh })
-end
 
----@param ref IssueRef
----@param opts { provider: IssuesProvider|nil, force_refresh: boolean|nil, on_update: fun(issue: Issue|nil, result: IssuesActionResult|nil)|nil, back: fun()|nil }|nil
-function M.open_ref(ref, opts)
-	local provider, force_refresh = prepare_open(opts)
-	if provider == nil then
-		return
-	end
+	local ref = input --[[@as IssueRef]]
 	if
 		not force_refresh
 		and same_ref(state.current_issue or pending_ref, ref)
 		and (state.issue_loading or state.details_loading or state.current_details)
 	then
-		render()
+		renderer.render()
 		return
 	end
 
@@ -325,13 +290,15 @@ function M.open_ref(ref, opts)
 	state.issue_loading = true
 	load_details(ref, force_refresh)
 	update_spinner()
-	render()
+	renderer.render()
+
 	state.requests.run(function(done)
 		return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = force_refresh }, done)
 	end, function(issues, err)
 		if state.provider ~= provider or not same_ref(pending_ref, ref) then
 			return
 		end
+
 		local loaded_issue = issues and issues[1] or nil
 		if loaded_issue == nil then
 			state.issue_loading = false
@@ -339,10 +306,11 @@ function M.open_ref(ref, opts)
 			state.current_details = nil
 			state.issue_error = tostring(err or "Failed to load issue")
 			update_spinner()
-			render()
+			renderer.render()
 			notify.error(state.issue_error)
 			return
 		end
+
 		show_issue(loaded_issue, force_refresh)
 	end)
 end
@@ -358,7 +326,7 @@ function M.refresh(ref)
 		and pending_ref
 		and (ref == nil or same_ref(pending_ref, ref))
 	then
-		M.open_ref(pending_ref, { force_refresh = true })
+		M.open(pending_ref, { force_refresh = true })
 		return
 	end
 	if not M.is_open() or issue == nil or provider == nil or (ref ~= nil and not same_ref(issue, ref)) then
@@ -405,7 +373,7 @@ local function change_tab(step)
 		load_active_tab(issue)
 		update_spinner()
 	end
-	render()
+	renderer.render()
 	if state.win and vim.api.nvim_win_is_valid(state.win) then
 		vim.api.nvim_win_set_cursor(state.win, { 1, 0 })
 	end
@@ -445,6 +413,7 @@ end
 ---@param result IssuesActionResult|nil
 function M.apply_action_result(issue, on_update, result)
 	if not result or not result.issue_key then
+		render_if_open()
 		return
 	end
 	if on_update then

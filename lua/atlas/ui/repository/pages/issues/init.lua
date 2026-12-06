@@ -2,6 +2,7 @@ local notify = require("atlas.core.notify")
 local requests = require("atlas.core.requests")
 local detail = require("atlas.issues.ui.detail")
 local providers = require("atlas.providers")
+local azure_search = require("atlas.providers.azure.completion.search")
 local github_search = require("atlas.providers.github.completion.search")
 local gitlab_query = require("atlas.providers.gitlab.query")
 local gitlab_search = require("atlas.providers.gitlab.completion.search")
@@ -71,13 +72,7 @@ local function render(state)
 		vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 		vim.bo[state.buf].modifiable = false
 	end
-
-	for _, span in ipairs(spans) do
-		vim.api.nvim_buf_set_extmark(state.buf, namespace, span.line, span.start_col or 0, {
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
+	utils.apply_spans(state.buf, namespace, spans)
 end
 
 ---@param state RepositoryIssues
@@ -106,6 +101,14 @@ local function repository_view(state)
 			repo = state.repo.full_name,
 			scope = "all",
 			state = "open",
+		}
+	elseif state.provider.id == "azure" then
+		return {
+			name = "Issues",
+			layout = "compact",
+			project = state.repo.full_name:match("^([^/]+)/"),
+			search = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project"
+				.. " ORDER BY [System.CreatedDate] DESC",
 		}
 	end
 end
@@ -204,6 +207,12 @@ local function edit_query(state)
 
 			apply()
 		end)
+	elseif state.provider.id == "azure" then
+		---@cast view AtlasAzureIssuesViewConfig
+		azure_search.edit("wiql", state.query, function(input)
+			view.search = input
+			apply()
+		end)
 	end
 end
 
@@ -232,6 +241,9 @@ local function toggle_state(state)
 	elseif state.provider.id == "gitea" or state.provider.id == "forgejo" then
 		---@cast view AtlasGiteaIssuesViewConfig|AtlasForgejoIssuesViewConfig
 		view.state = view.state == "closed" and "open" or "closed"
+	else
+		notify.info("Filter work item states in the WIQL query")
+		return
 	end
 
 	state.page, state.cursors = 1, {}
@@ -283,6 +295,15 @@ local function open_in_browser(state)
 	end
 end
 
+---@param state RepositoryIssues
+local function copy_url(state)
+	local issue = current(state)
+	if issue and issue.url and issue.url ~= "" then
+		vim.fn.setreg("+", issue.url)
+		notify.success("Copied URL")
+	end
+end
+
 ---@param opts { buf: integer, win: integer, sidebar_buf: integer, repo: AtlasRepositoryDetails, provider: PullsProvider|IssuesProvider, statusline: AtlasStatusline }
 function M.open(opts)
 	local issue_provider = providers.load(opts.provider.id, "issues")
@@ -316,6 +337,7 @@ function M.open(opts)
 	vim.wo[state.win].cursorline = true
 	vim.wo[state.win].wrap = false
 	keymaps.setup(state, {
+		copy_url = copy_url,
 		edit_query = edit_query,
 		next_page = next_page,
 		open_in_browser = open_in_browser,

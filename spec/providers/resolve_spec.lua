@@ -8,6 +8,7 @@ describe("providers.resolve", function()
 		original_options = config.options
 		config.options = {
 			providers = {
+				azure = { base_url = "https://dev.azure.com/acme", token = "token" },
 				github = { hostname = "github.com" },
 				gitlab = { base_url = "https://gitlab.example.com", token = "token" },
 				bitbucket = { user = "user", token = "token" },
@@ -16,6 +17,7 @@ describe("providers.resolve", function()
 				jira = { base_url = "https://jira.example.com", token = "token" },
 			},
 			pulls = {
+				azure = {},
 				github = {},
 				gitlab = {},
 				bitbucket = {},
@@ -63,26 +65,33 @@ describe("providers.resolve", function()
 			local target = assert(providers.resolve(base .. "/pull/42"))
 			assert.are.equal("pr", target.entity)
 			assert.are.equal("pulls", target.domain)
-			assert.are.equal(42, target.number)
 			assert.are.equal(42, target.id)
 			assert.are.equal(base .. "/pull/42", target.url)
 			assert.are.equal(base .. ".git", target.repository_url)
-			assert.are.equal(42, assert(providers.resolve(base .. "/pull/42/files")).number)
+			assert.are.equal(42, assert(providers.resolve(base .. "/pull/42/files")).id)
+			assert.are.equal(42, assert(providers.resolve(base .. "/pull/42?diff=split")).id)
+			assert.is_nil(target.page)
+		end)
+
+		it("resolves pull request checks as its builds", function()
+			local target = assert(providers.resolve(base .. "/pull/42/checks"))
+			assert.are.equal("pr", target.entity)
+			assert.are.equal(42, target.id)
+			assert.are.equal("builds", target.page)
 		end)
 
 		it("resolves an issue", function()
 			local target = assert(providers.resolve(base .. "/issues/8"))
 			assert.are.equal("issue", target.entity)
 			assert.are.equal("issues", target.domain)
-			assert.are.equal(8, target.number)
-			assert.is_nil(target.id)
+			assert.are.equal(8, target.id)
 		end)
 
 		it("resolves a workflow run", function()
 			local target = assert(providers.resolve(base .. "/actions/runs/99"))
 			assert.are.equal("pipeline", target.entity)
-			assert.are.equal(99, target.number)
-			assert.are.equal(99, assert(providers.resolve(base .. "/actions/runs/99/job/5")).number)
+			assert.are.equal(99, target.id)
+			assert.are.equal(99, assert(providers.resolve(base .. "/actions/runs/99/job/5")).id)
 		end)
 
 		it("resolves repository pages", function()
@@ -97,6 +106,25 @@ describe("providers.resolve", function()
 			assert.are.equal("tags", assert(providers.resolve(base .. "/tags")).page)
 			assert.are.equal("branches", assert(providers.resolve(base .. "/branches")).page)
 			assert.are.equal("repo", assert(providers.resolve(base .. "/discussions/40")).entity)
+		end)
+
+		it("keeps the discussion or release a page points to", function()
+			assert.are.equal("40", assert(providers.resolve(base .. "/discussions/40")).id)
+			assert.are.equal(base .. "/discussions/40", assert(providers.resolve(base .. "/discussions/40")).url)
+			assert.are.equal("v1.0.0", assert(providers.resolve(base .. "/releases/tag/v1.0.0")).id)
+			assert.is_nil(assert(providers.resolve(base .. "/discussions")).id)
+			assert.is_nil(assert(providers.resolve(base .. "/releases")).id)
+		end)
+
+		it("keeps the branch of a workflow runs search", function()
+			local target = assert(providers.resolve(base .. "/actions?query=branch:feat/x"))
+			assert.are.equal("builds", target.page)
+			assert.are.equal("feat/x", target.id)
+			assert.are.equal(
+				"feat/x",
+				assert(providers.resolve(base .. "/actions?query=is%3Afailure+branch%3Afeat%2Fx")).id
+			)
+			assert.is_nil(assert(providers.resolve(base .. "/actions")).id)
 		end)
 
 		it("resolves Enterprise Server URLs on the active host only", function()
@@ -129,7 +157,6 @@ describe("providers.resolve", function()
 			local target = assert(providers.resolve(base))
 			assert.are.equal("gitlab", target.provider)
 			assert.are.equal("repo", target.entity)
-			assert.are.equal("team/repo", target.project_path)
 			assert.are.equal("team/repo", target.repo_full_name)
 			assert.are.equal(base, target.url)
 			assert.are.equal(base .. ".git", target.repository_url)
@@ -157,7 +184,15 @@ describe("providers.resolve", function()
 			assert.are.equal("pulls", target.domain)
 			assert.are.equal(12, target.id)
 			assert.are.equal(base .. ".git", target.repository_url)
-			assert.are.equal(12, assert(providers.resolve(base .. "/-/merge_requests/12/diffs")).number)
+			assert.are.equal(12, assert(providers.resolve(base .. "/-/merge_requests/12/diffs")).id)
+			assert.is_nil(target.page)
+		end)
+
+		it("resolves merge request pipelines as its builds", function()
+			local target = assert(providers.resolve(base .. "/-/merge_requests/12/pipelines"))
+			assert.are.equal("pr", target.entity)
+			assert.are.equal(12, target.id)
+			assert.are.equal("builds", target.page)
 		end)
 
 		it("resolves issues and work items", function()
@@ -165,8 +200,7 @@ describe("providers.resolve", function()
 			local work_item = assert(providers.resolve("https://gitlab.example.com/group/subgroup/repo/-/work_items/8"))
 			assert.are.equal("issue", issue.entity)
 			assert.are.equal("issues", issue.domain)
-			assert.are.equal(8, issue.number)
-			assert.is_nil(issue.id)
+			assert.are.equal(8, issue.id)
 			assert.are.equal("issue", work_item.entity)
 			assert.are.equal("group/subgroup/repo", work_item.repo_full_name)
 		end)
@@ -185,6 +219,7 @@ describe("providers.resolve", function()
 			assert.are.equal("releases", assert(providers.resolve(base .. "/-/releases/v1.0.0")).page)
 			assert.are.equal("tags", assert(providers.resolve(base .. "/-/tags")).page)
 			assert.are.equal("branches", assert(providers.resolve(base .. "/-/branches")).page)
+			assert.are.equal("v1.0.0", assert(providers.resolve(base .. "/-/releases/v1.0.0")).id)
 		end)
 
 		it("preserves a configured base path", function()
@@ -219,7 +254,6 @@ describe("providers.resolve", function()
 			local target = assert(providers.resolve(base))
 			assert.are.equal("bitbucket", target.provider)
 			assert.are.equal("repo", target.entity)
-			assert.are.equal("team", target.workspace)
 			assert.are.equal("team/repo", target.repo_full_name)
 			assert.are.equal(base, target.url)
 			assert.are.equal(base .. ".git", target.repository_url)
@@ -248,7 +282,7 @@ describe("providers.resolve", function()
 			local target = assert(providers.resolve(base .. "/pull-requests/7"))
 			assert.are.equal("pr", target.entity)
 			assert.are.equal(7, target.id)
-			assert.are.equal(7, assert(providers.resolve(base .. "/pull-requests/7/diff")).number)
+			assert.are.equal(7, assert(providers.resolve(base .. "/pull-requests/7/diff")).id)
 		end)
 
 		it("resolves a pipeline", function()
@@ -348,17 +382,14 @@ describe("providers.resolve", function()
 
 	describe("Jira", function()
 		it("resolves an issue URL", function()
-			assert.are.equal(
-				"ATLAS-123",
-				assert(providers.resolve("https://jira.example.com/browse/ATLAS-123")).issue_key
-			)
+			assert.are.equal("ATLAS-123", assert(providers.resolve("https://jira.example.com/browse/ATLAS-123")).id)
 		end)
 
 		it("resolves an issue key", function()
 			local target = assert(providers.resolve("atlas-123"))
 			assert.are.equal("jira", target.provider)
 			assert.are.equal("issues", target.domain)
-			assert.are.equal("ATLAS-123", target.issue_key)
+			assert.are.equal("ATLAS-123", target.id)
 			assert.are.equal("https://jira.example.com/browse/ATLAS-123", target.url)
 		end)
 
@@ -374,6 +405,64 @@ describe("providers.resolve", function()
 			local target, err = providers.resolve("https://jira.other.example.com/browse/ATLAS-123")
 			assert.is_nil(target)
 			assert.are.equal("Unsupported Atlas URL", err)
+		end)
+	end)
+
+	describe("Azure DevOps", function()
+		it("resolves a pull request", function()
+			local target = assert(providers.resolve("https://dev.azure.com/acme/platform/_git/api/pullrequest/17"))
+			assert.are.equal("pr", target.entity)
+			assert.are.equal("platform/api", target.repo_full_name)
+			assert.are.equal(17, target.id)
+			assert.are.equal("https://dev.azure.com/acme/platform/_git/api", target.repository_url)
+		end)
+
+		it("keeps encoded repository names", function()
+			local target = assert(providers.resolve("https://dev.azure.com/acme/platform/_git/sdk%252Fcore"))
+			assert.are.equal("platform/sdk%2Fcore", target.repo_full_name)
+			assert.are.equal("https://dev.azure.com/acme/platform/_git/sdk%252Fcore", target.url)
+		end)
+
+		it("resolves Git remotes as the repository", function()
+			local cases = {
+				{
+					"https://acme@dev.azure.com/acme/Team%20Project/_git/api%20service",
+					"Team Project/api service",
+					"https://dev.azure.com/acme/Team%20Project/_git/api%20service",
+				},
+				{
+					"git@ssh.dev.azure.com:v3/acme/Platform/api",
+					"Platform/api",
+					"https://dev.azure.com/acme/Platform/_git/api",
+				},
+				{
+					"ssh://git@ssh.dev.azure.com/v3/acme/Platform/api",
+					"Platform/api",
+					"https://dev.azure.com/acme/Platform/_git/api",
+				},
+			}
+			for _, case in ipairs(cases) do
+				local target = assert(providers.resolve(case[1]))
+				assert.are.equal("azure", target.provider)
+				assert.are.equal("repo", target.entity)
+				assert.are.equal(case[2], target.repo_full_name)
+				assert.are.equal(case[3], target.url)
+				assert.are.equal(case[3], target.repository_url)
+			end
+		end)
+
+		it("resolves repository pages", function()
+			local base = "https://dev.azure.com/acme/platform/_git/api"
+			assert.are.equal("pulls", assert(providers.resolve(base .. "/pullrequests")).page)
+			assert.are.equal("branches", assert(providers.resolve(base .. "/branches")).page)
+			assert.are.equal("tags", assert(providers.resolve(base .. "/tags")).page)
+			assert.is_nil(providers.resolve(base .. "/commits"))
+		end)
+
+		it("rejects other organizations", function()
+			local target, err = providers.resolve("https://dev.azure.com/other/platform/_git/api/pullrequest/17")
+			assert.is_nil(target)
+			assert.are.equal("Azure DevOps URL organization does not match providers.azure.base_url", err)
 		end)
 	end)
 end)

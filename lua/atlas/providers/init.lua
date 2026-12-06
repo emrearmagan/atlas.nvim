@@ -2,6 +2,7 @@ local config = require("atlas.config")
 local gitea = require("atlas.providers.forge.gitea")
 local forgejo = require("atlas.providers.forge.forgejo")
 local url = require("atlas.providers.url")
+local azure = require("atlas.providers.azure")
 local jira = require("atlas.providers.jira")
 local github = require("atlas.providers.github")
 local bitbucket = require("atlas.providers.bitbucket")
@@ -9,8 +10,8 @@ local gitlab = require("atlas.providers.gitlab")
 
 local M = {}
 
----@alias AtlasPullsProviderId "bitbucket"|"github"|"gitlab"|"gitea"|"forgejo"
----@alias AtlasIssuesProviderId "jira"|"github"|"gitlab"|"gitea"|"forgejo"
+---@alias AtlasPullsProviderId "azure"|"bitbucket"|"github"|"gitlab"|"gitea"|"forgejo"
+---@alias AtlasIssuesProviderId "azure"|"jira"|"github"|"gitlab"|"gitea"|"forgejo"
 ---@alias AtlasProviderId AtlasPullsProviderId|AtlasIssuesProviderId
 ---@alias AtlasDomain "pulls"|"issues"
 ---@alias AtlasEntity "pr"|"issue"|"repo"|"pipeline"
@@ -21,16 +22,10 @@ local M = {}
 ---@field entity AtlasEntity
 ---@field url string
 ---@field host string
----@field owner string|nil
----@field repo string|nil
----@field project_path string|nil
----@field workspace string|nil
----@field number integer|nil
----@field id string|number|nil
----@field repo_full_name string|nil
----@field repository_url string|nil
----@field page string|nil Repository browser page the URL points to
----@field issue_key string|nil
+---@field repo_full_name string|nil owner/repo, group/subgroup/repo (GitLab), workspace/repo (Bitbucket) or project/repo (Azure DevOps)
+---@field id string|number|nil Number of the pull request, issue or pipeline, the Jira issue key, or the item on a page: discussion number or release tag
+---@field repository_url string|nil Clone URL
+---@field page string|nil Repository browser page the URL points to, or "builds" for a pull request's pipelines
 
 ---@class AtlasProviderDomain
 ---@field module string
@@ -85,9 +80,7 @@ function M.load(id, domain)
 		return nil
 	end
 	local implementation = require(provider_domain.module)
-	for name, capability in pairs(provider.capabilities or {}) do
-		implementation.capabilities[name] = capability
-	end
+	implementation.shared = provider.capabilities or {}
 	implementation.id = id
 	implementation.name = provider.name
 	if provider_domain.icon ~= nil then
@@ -95,6 +88,13 @@ function M.load(id, domain)
 		implementation.hl_group = provider_domain.icon.hl_group
 	end
 	return implementation
+end
+
+---True for "#12", "!12" or "12": a number that can only be resolved against a repository.
+---@param value string
+---@return boolean
+function M.is_reference(value)
+	return vim.trim(value):match("^[#!]?%d+$") ~= nil
 end
 
 ---@param value string
@@ -124,7 +124,6 @@ function M.resolve(value, opts)
 			domain = domain,
 			entity = domain == "pulls" and "pr" or "issue",
 			id = id,
-			number = id,
 		})
 	end
 
@@ -157,6 +156,7 @@ add(jira)
 add(github)
 add(bitbucket)
 add(gitlab)
+add(azure)
 
 add(gitea)
 add(forgejo)

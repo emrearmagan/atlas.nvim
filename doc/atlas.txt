@@ -10,32 +10,36 @@ CONTENTS                                                       *atlas-contents*
   2. Installation ........................... |atlas-installation|
      Requirements ........................... |atlas-requirements|
   3. Configuration .......................... |atlas-configuration|
+     Statusline ............................. |atlas-statusline|
      Custom actions ......................... |atlas-custom-actions|
-  4. Commands ............................... |atlas-commands|
-  5. Pulls .................................. |atlas-pulls|
+  4. Pulls .................................. |atlas-pulls|
      Notes .................................. |atlas-notes|
      LSP for reviews ........................ |atlas-pulls-lsp|
      Pipelines .............................. |atlas-pulls-pipelines|
      GitHub ................................. |atlas-pulls-github|
      Bitbucket .............................. |atlas-pulls-bitbucket|
      GitLab ................................. |atlas-pulls-gitlab|
+     Azure DevOps ........................... |atlas-pulls-azure|
      Gitea .................................. |atlas-pulls-gitea|
      Forgejo ................................ |atlas-pulls-forgejo|
-  6. Issues ................................. |atlas-issues|
+  5. Issues ................................. |atlas-issues|
      Jira ................................... |atlas-issues-jira|
      Jira project fields .................... |atlas-issues-jira-fields|
      GitHub ................................. |atlas-issues-github|
      GitLab ................................. |atlas-issues-gitlab|
+     Azure DevOps ........................... |atlas-issues-azure|
      Gitea .................................. |atlas-issues-gitea|
      Forgejo ................................ |atlas-issues-forgejo|
-  7. Events ................................. |atlas-events|
-  8. Keymaps ................................ |atlas-keymaps|
+  6. Highlights ............................. |atlas-highlights|
+  7. Commands ............................... |atlas-commands|
+  8. Events ................................. |atlas-events|
+  9. Keymaps ................................ |atlas-keymaps|
 
 ==============================================================================
 1. INTRODUCTION                              *atlas* *atlas.nvim* *atlas-introduction*
 
-Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Gitea,
-Forgejo, and Jira without leaving your editor.
+Review pull requests and manage issues across GitHub, GitLab, Bitbucket,
+Azure DevOps, Gitea, Forgejo and Jira without leaving your editor.
 
 ==============================================================================
 2. INSTALLATION                                            *atlas-installation*
@@ -45,7 +49,7 @@ With lazy.nvim:
   {
     "emrearmagan/atlas.nvim",
     dependencies = {
-      "nvim-tree/nvim-web-devicons",              -- optional, recommended
+      "nvim-tree/nvim-web-devicons",              -- optional, recommended; or "nvim-mini/mini.icons"
       "esmuellert/codediff.nvim",                  -- optional, PR diffs
       "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
     },
@@ -67,10 +71,11 @@ With vim.pack (Neovim 0.12+):
 REQUIREMENTS                                               *atlas-requirements*
 
   - Neovim 0.10+
-  - `git` and `curl` on `$PATH`
+  - `git` and `curl` 7.83+ on `$PATH`
   - For GitHub: the `gh` CLI, authenticated via `gh auth login`
   - For Bitbucket: Bitbucket Cloud API token (`api.bitbucket.org`)
   - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope
+  - For Azure DevOps: Personal Access Token (`dev.azure.com`)
   - For Gitea / Forgejo: REST API v1 and an API token
   - For Jira: Cloud REST API v3 or Server REST API v2
 
@@ -87,16 +92,8 @@ up and what's missing.
 >lua
   require("atlas").setup({
     ui = {
-      statusline = {
-        -- false keeps your existing statusline. A function(buf, win, context)
-        -- decides per window; `context` is "atlas" for dashboards/details and
-        -- "diff" for diff views.
-        enable = true,
-        -- For example, keep your statusline in Atlas detail views:
-        -- enable = function(buf, win, context)
-        --   return vim.bo[buf].filetype ~= "atlas-ui.detail"
-        -- end,
-      },
+      -- See |atlas-statusline|.
+      statusline = { ... },
       -- "auto", "default", "snacks", or "fzf-lua".
       picker = "auto",
       -- Make the main Atlas dashboard a listed buffer.
@@ -121,6 +118,14 @@ up and what's missing.
         -- Personal Access Token with `api` scope:
         -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
         token = vim.env.GITLAB_TOKEN,
+        cache_ttl = 300, -- Set to 0 to disable caching.
+      },
+      ---@type AtlasAzureConfig
+      azure = {
+        base_url = "https://dev.azure.com/your-organization",
+        -- https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+        -- Leave unset to use the Azure CLI instead.
+        token = vim.env.AZURE_DEVOPS_TOKEN,
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
       ---@type AtlasGiteaConfig
@@ -155,13 +160,44 @@ up and what's missing.
 <
 
 ------------------------------------------------------------------------------
-HIGHLIGHTS                                                  *atlas-highlights*
+STATUSLINE                                                  *atlas-statusline*
 
-Atlas uses your colorscheme's standard highlight groups, so it adapts to
-light and dark backgrounds. Every `Atlas*` group is defined as a default, so
-you can override any of them after calling `setup()`: >lua
+>lua
+  local components = require("atlas.ui.statusline.components")
 
-  vim.api.nvim_set_hl(0, "AtlasTextMuted", { link = "Comment" })
+  ui = {
+    statusline = {
+      -- false keeps your own statusline, a function decides per window.
+      enable = function(buf, win)
+        return vim.bo[buf].filetype ~= "atlas-ui.detail"
+      end,
+
+      -- Key hints for the current buffer, handy if you're new to Atlas.
+      show_hints = false,
+
+      -- Returning nil, or leaving layout unset, keeps the default.
+      layout = function(buf, win)
+        return {
+          components.user,
+          -- ctx has win, buf, user, pr, issue, list, diff and pipeline.
+          ---@param ctx AtlasStatuslineContext
+          function(ctx)
+            if ctx.pr then
+              -- A list of parts. Plain text or one { text, hl_group }
+              -- work too. nil hides it.
+              return {
+                { text = "#" .. ctx.pr.id, hl_group = "AtlasFooterInfo" },
+                { text = ctx.pr.title },
+              }
+            end
+          end,
+          "%=", -- "%=" moves everything after it to the right.
+          components.version,
+          components.help,
+        }
+      end,
+    },
+  },
 <
 
 ------------------------------------------------------------------------------
@@ -240,79 +276,11 @@ Use `ctx.write(text)` to show output and `done(ok, message)` to finish the actio
 <
 
 ==============================================================================
-4. COMMANDS                                                    *atlas-commands*
-
-                                                                      *:Atlas*
-:Atlas
-        Pick an Atlas command.
-
-:Atlas pulls [provider|.]
-:Atlas issues [provider|.]
-        Open a provider dashboard. Without an argument, it opens the only
-        configured provider or asks you to choose. `.` uses the current
-        repository's provider.
-
-:Atlas review [pull-request-url|number|.]
-        Pick an open or draft pull request in the current repository and open
-        its diff. With a URL or a number (`12`, `#12`, or GitLab `!12`), open
-        that pull request directly. `.` opens the current branch's pull
-        request.
-
-:Atlas diff <base...head>
-        Open a Git range with the configured diff viewer
-        (`pulls.diff.open_cmd`).
-
-:Atlas pipelines [target|.]
-        Open pipelines by branch name, PR URL or number (`123`, `#123`, or
-        GitLab `!123`), or a GitHub Actions, GitLab pipeline, Bitbucket
-        Pipelines, or Gitea/Forgejo Actions build URL. Branch names use the
-        local repository; `.` uses the current branch.
-
-:Atlas notes [target|.]
-        Open the notes manager, optionally filtered to a pull request. `.`
-        shows the notes of the current repository's pull requests.
-
-:Atlas create pr
-        Create a pull request from the current branch.
-
-:Atlas create issue [provider|.]
-        Create an issue. Without a provider, it uses the only one that can
-        create issues or asks you to choose. `.` uses the current repository's
-        provider.
-
-:Atlas search [provider|.]
-        Search configured pull-request and issue providers. `.` uses the
-        current repository's provider.
-
-:Atlas open [target|.]
-        Open a pull request or issue by provider URL, Jira key, or PR/issue
-        number (`123`, `#123`, or GitLab `!123`) in the current Git
-        repository. `.` opens the current branch's pull request. Without a
-        target, it prompts for one.
-
-:Atlas browse [repository URL|.|page] [page]
-        Open the repository browser. Use `.` for the current repository.
-        With only a page name, pick a repository first. A URL to a
-        repository page or item, such as `/issues` or `/pull/3`, opens
-        that page.
-        Examples: `:Atlas browse . branches`, `:Atlas browse issues`
-
-:Atlas clear [cache|notes|reviewed|stars]
-        Clear all Atlas data, or only cached data and cloned repositories,
-        notes, locally saved reviewed file marks, or locally starred items.
-
-:Atlas logs
-        Toggle the Atlas log buffer.
-
-:Atlas console
-        Open the latest command output.
-
-==============================================================================
-5. PULLS                                                          *atlas-pulls*
+4. PULLS                                                          *atlas-pulls*
 
 Use `:Atlas pulls [provider|.]` to browse and manage pull requests from
-GitHub, Bitbucket, GitLab, Gitea, and Forgejo. Shared authentication and
-endpoints are configured in |atlas-configuration|.
+GitHub, Bitbucket, GitLab, Azure DevOps, Gitea, and Forgejo. Shared
+authentication and endpoints are configured in |atlas-configuration|.
 
 PULLS CONFIGURATION                              *atlas-pulls-configuration*
 
@@ -338,10 +306,29 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           { label = "Nitpick", text = "nitpick: " },
         },
       },
+      -- Worktrees used by `diff.lsp`; see |atlas-pulls-lsp|.
+      worktree = {
+        dir = nil,       -- absolute path or fun(ctx): string|nil
+        link = {},       -- e.g. { "node_modules", ".venv" }
+        on_create = nil, -- fun(ctx, done, write) run once per new worktree
+      },
       diff = {
         -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
         open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
         comment_display = "virtual_lines", -- or compact "virtual_text" hints
+        signs = {
+          comment = "┃", -- lines with comments or notes
+          changed = "»", -- lines changed by other commits
+          outdated = "~", -- lines with outdated comments
+          -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
+          added = "A",
+          modified = "M",
+          deleted = "D",
+          renamed = "R",
+          copied = "C",
+          type_changed = "T",
+        },
+        winbar = true, -- file path breadcrumbs above the diff
         review_panel = {
           hidden = true, -- set false to show the review panel initially
           height = 10,
@@ -352,13 +339,14 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         compact = true, -- initially show hunks plus surrounding context
         lsp = {
           enabled = false, -- real files for LSP (AtlasDiff and CodeDiff)
-          dir = nil,       -- absolute path or fun(ctx): string|nil; see below
-          link = {},       -- e.g. { "node_modules", ".venv" }
         },
         explorer = {
           grouped = true, -- group changed files by directory
           hidden = false,
-          show_commits = false, -- set true to show commits below changed files initially
+          commits = {
+            hidden = true, -- set false to show commits below changed files initially
+            height = 35, -- height in percent of the explorer column
+          },
           width = 40,
           initial_focus = "explorer", -- "explorer" or "diff"
           preview = false, -- show a file when the explorer cursor moves onto it
@@ -419,15 +407,24 @@ by default.
 The diff uses a detached worktree at the head revision, removed when the diff
 closes. The default directory is
 `stdpath("cache")/atlas/worktrees/<repo>/pr-<id>`, or
-`stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request.
+`stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request. The
+diff tab uses the worktree as its working directory, so tools such as task
+runners and terminals act on the reviewed code.
 
-Set `pulls.diff.lsp.dir` to an absolute path, or a function receiving
-`{ repo_root, repo_full_name, pr_id, head_sha, default }` that returns a path
-or nil.
-
-Set `pulls.diff.lsp.link` to dependency folders such as `node_modules` or `.venv`.
-They are symlinked from your checkout into the worktree so language servers
-can resolve dependencies. These are the same directories on disk, not copies.
+Configure it under `pulls.worktree`, for example to reuse your dependencies and
+generate code for each review:
+>lua
+  worktree = {
+    link = { "node_modules" },
+    on_create = function(ctx, done, write)
+      local function output(_, data)
+        if data then write(data) end
+      end
+      vim.system({ "npm", "run", "codegen" }, { cwd = ctx.dir, stdout = output, stderr = output }, done)
+    end,
+  }
+<
+`ctx` is `{ dir, repo_root, head_sha, pr }`, `pr` is nil without a pull request.
 
 ------------------------------------------------------------------------------
 PIPELINES                                             *atlas-pulls-pipelines*
@@ -584,6 +581,38 @@ self-hosted URL.
   }
 <
 
+
+------------------------------------------------------------------------------
+AZURE DEVOPS PULLS                                          *atlas-pulls-azure*
+
+>lua
+  pulls = {
+    ---@type AtlasAzurePullsConfig
+    azure = {
+      views = {
+        {
+          name = "Reviewing",
+          key = "1",
+          layout = "grouped", -- "compact", "grouped", or "plain"
+          project = "YourProject",
+          repository = "YourRepository", -- Optional; defaults to all in project.
+          -- current_repo = true, -- Limit this view to the local repository.
+          scope = "assigned_to_me",
+        },
+        {
+          name = "Created",
+          key = "2",
+          project = "YourProject",
+          scope = "created_by_me", -- Or "all".
+          extra_params = {
+            ["searchCriteria.targetRefName"] = "refs/heads/main",
+          },
+        },
+      },
+    },
+  }
+<
+
 ------------------------------------------------------------------------------
 GITEA PULLS                                              *atlas-pulls-gitea*
 
@@ -647,11 +676,11 @@ FORGEJO PULLS                                          *atlas-pulls-forgejo*
 <
 
 ==============================================================================
-6. ISSUES                                                        *atlas-issues*
+5. ISSUES                                                        *atlas-issues*
 
 Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab,
-Gitea, and Forgejo issues. Shared authentication and endpoints are
-configured in |atlas-configuration|.
+Azure DevOps, Gitea, and Forgejo issues. Shared authentication and endpoints
+are configured in |atlas-configuration|.
 
 ISSUES CONFIGURATION                            *atlas-issues-configuration*
 
@@ -799,8 +828,9 @@ issue search expression.
         -- key   = "S",      -- default
         -- label = "Search", -- default
         items = {
-          ["Bugs"]            = "is:issue is:open label:bug",
-          ["Recently closed"] = "is:issue is:closed author:@me sort:updated-desc",
+          ["Bugs"]              = "is:issue is:open type:Bug",
+          ["Good first issues"] = 'is:issue is:open label:"good first issue"',
+          ["Recently closed"]   = "is:issue is:closed author:@me sort:updated-desc",
         },
       },
     },
@@ -831,6 +861,40 @@ Uses the shared `providers.gitlab` authentication from |atlas-configuration|.
         -- label = "Search", -- default
         items = {
           ["Closed"] = { scope = "created_by_me", state = "closed" },
+        },
+      },
+    },
+  }
+<
+
+------------------------------------------------------------------------------
+AZURE DEVOPS WORK ITEMS                                   *atlas-issues-azure*
+
+Uses the shared `providers.azure` authentication from |atlas-configuration|.
+Views use flat WIQL queries.
+Syntax: https://learn.microsoft.com/en-us/azure/devops/boards/queries/wiql-syntax?view=azure-devops
+
+Azure supports both HTML and Markdown for work-item descriptions and comments.
+Pandoc (https://pandoc.org) is needed to view and edit HTML as Markdown.
+Saving converted content switches it to Markdown permanently.
+Descriptions: https://devblogs.microsoft.com/devops/markdown-support-arrives-for-work-items/
+Comments: https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/get-comments?view=azure-devops-rest-7.1#commentformat
+
+>lua
+  issues = {
+    ---@type AtlasAzureIssuesConfig
+    azure = {
+      views = {
+        {
+          name = "Assigned",
+          key = "1",
+          project = "YourProject",
+          -- current_repo = true, -- Use the project of the local repository instead of project.
+          search = [[
+            SELECT [System.Id] FROM WorkItems
+            WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me
+            ORDER BY [System.ChangedDate] DESC
+          ]],
         },
       },
     },
@@ -886,7 +950,86 @@ FORGEJO ISSUES                                        *atlas-issues-forgejo*
 `extra_params` passes additional query parameters to Forgejo's issue endpoint.
 
 ==============================================================================
-7. EVENTS                                                        *atlas-events*
+6. HIGHLIGHTS                                               *atlas-highlights*
+
+Atlas builds its `Atlas*` groups from your colorscheme, so it fits light and
+dark themes. Override any of them after `setup()`: >lua
+
+  vim.api.nvim_set_hl(0, "AtlasTextMuted", { link = "Comment" })
+  vim.api.nvim_set_hl(0, "AtlasFooterInfo", { fg = "#7aa2f7", bold = true })
+<
+
+All groups:
+https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
+
+==============================================================================
+7. COMMANDS                                                    *atlas-commands*
+
+                                                                      *:Atlas*
+:Atlas
+        Pick an Atlas command.
+
+:Atlas pulls [provider|.]
+:Atlas issues [provider|.]
+        Open a provider dashboard. Without an argument, it opens the only
+        configured provider or asks you to choose. `.` uses the current
+        repository's provider.
+
+:Atlas review [pull-request-url|number|.]
+        Pick an open or draft pull request in the current repository and open
+        its diff. With a URL or a number (`12`, `#12`, or GitLab `!12`), open
+        that pull request directly. `.` opens the current branch's pull
+        request.
+
+:Atlas diff <base...head>
+        Open a Git range with the configured diff viewer
+        (`pulls.diff.open_cmd`).
+
+:Atlas pipelines [target|.]
+        Open pipelines by branch name, PR URL or number (`123`, `#123`, or
+        GitLab `!123`), or a GitHub Actions, GitLab pipeline, Bitbucket
+        Pipelines, or Gitea/Forgejo Actions build URL. Branch names use the
+        local repository; `.` uses the current branch.
+
+:Atlas notes [target|.]
+        Open the notes manager, optionally filtered to a pull request. `.`
+        shows the notes of the current repository's pull requests.
+
+:Atlas create pr
+        Create a pull request from the current branch.
+
+:Atlas create issue [provider|.]
+        Create an issue. Without a provider, it uses the only one that can
+        create issues or asks you to choose. `.` uses the current repository's
+        provider.
+
+:Atlas search [provider|.]
+        Search configured pull-request and issue providers. `.` uses the
+        current repository's provider.
+
+:Atlas open [target|.]
+        Open a provider URL, Jira key, or PR/issue number. `.` opens the
+        current branch's pull request.
+
+:Atlas browse [repository URL|.|page] [page]
+        Open the repository browser. Use `.` for the current repository.
+        With only a page name, pick a repository first. A URL to a
+        repository page or item, such as `/issues` or `/pull/3`, opens
+        that page.
+        Examples: `:Atlas browse . branches`, `:Atlas browse issues`
+
+:Atlas clear [cache|notes|reviewed|stars]
+        Clear all Atlas data, or only cached data and cloned repositories,
+        notes, locally saved reviewed file marks, or locally starred items.
+
+:Atlas logs
+        Toggle the Atlas log buffer.
+
+:Atlas console
+        Open the latest command output.
+
+==============================================================================
+8. EVENTS                                                        *atlas-events*
 
 These `User` events fire after setup or cleanup completes:
 
@@ -900,7 +1043,7 @@ These `User` events fire after setup or cleanup completes:
       The current diff file changed in any of these viewers.
 
 ==============================================================================
-8. KEYMAPS                                                      *atlas-keymaps*
+9. KEYMAPS                                                      *atlas-keymaps*
 
 >lua
   require("atlas").setup({
@@ -922,6 +1065,7 @@ These `User` events fire after setup or cleanup completes:
           reply  = "c",
           edit   = "e",
           react  = "gr",
+          upvote = "gu", -- GitHub discussions only.
         },
         toggle_panel            = "p",
         cycle_layout            = "t",
@@ -945,7 +1089,7 @@ These `User` events fire after setup or cleanup completes:
         open_in_browser         = "gx",
         open_references         = "gl",
         copy_id                 = "y",
-        copy_url                = "Y",
+        copy_url                = "gy",
         show_details            = "K",
         search                  = "?",
         edit_search             = "i",
@@ -968,13 +1112,15 @@ These `User` events fire after setup or cleanup completes:
         assignees  = "ga",
         labels     = "gl", -- GitHub and GitLab only.
         milestone  = "gm", -- GitHub and GitLab only.
-        reporter   = "gr", -- Jira only.
+        reporter   = "gR", -- Jira only.
         reviewers  = "gr", -- Pull requests only.
         base       = "gb", -- Pull requests only.
         draft      = "gD", -- Pull requests only.
-        issue_type = "gt", -- Jira only.
+        issue_type = "gt", -- Jira, Azure DevOps and GitHub only.
         fields     = "gf", -- Jira only.
         templates  = "gT",
+        delete_template = "<C-d>",
+        complete   = "<C-x><C-u>",
       },
       pulls = {
         open_diff              = "gd",
@@ -1015,6 +1161,7 @@ These `User` events fire after setup or cleanup completes:
           add_suggestion = "s",
           submit_suggestion = "S",
           add_note = "<leader>n",
+          note_type = "!",
           view = {
             external_help = "gA", -- External diff viewer help.
             toggle_review_panel = "gR",
@@ -1048,6 +1195,10 @@ These `User` events fire after setup or cleanup completes:
           open                   = "gpo",
           merged                 = "gpm",
           declined               = "gpd",
+        },
+        merge = {
+          method                 = "gm",
+          delete_branch          = "gd",
         },
       },
     },

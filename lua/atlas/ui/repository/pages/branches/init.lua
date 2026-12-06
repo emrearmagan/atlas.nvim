@@ -6,6 +6,7 @@ local diff = require("atlas.pulls.diff")
 local pipelines = require("atlas.pulls.pipelines")
 local spinner = require("atlas.ui.components.spinner")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local help = require("atlas.ui.popups.help")
 local info = require("atlas.ui.popups.info")
 local keymaps = require("atlas.ui.repository.pages.branches.keymaps")
@@ -25,6 +26,7 @@ local utils = require("atlas.ui.shared.utils")
 ---@field cursors table<integer, string>
 ---@field next_cursor string|nil
 ---@field root string|nil
+---@field remote string|nil
 ---@field root_loading boolean
 ---@field root_error string|nil
 ---@field root_request AtlasRequestScope
@@ -90,12 +92,7 @@ local function render(state)
 	state.line_map = line_map
 	vim.bo[state.buf].modifiable = true
 	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
-	for _, span in ipairs(spans) do
-		vim.api.nvim_buf_set_extmark(state.buf, namespace, span.line, span.start_col, {
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
+	utils.apply_spans(state.buf, namespace, spans)
 
 	vim.bo[state.buf].modifiable = false
 end
@@ -142,7 +139,7 @@ local function load_history(state, branch)
 	state.commits = "loading"
 	state.statusline:notify("loading", "Loading commits...")
 	render(state)
-	state.commit_request = checkout.branch_history(root, branch, function(result, err)
+	state.commit_request = checkout.branch_history(root, state.remote, branch, function(result, err)
 		if not state.busy then
 			state.statusline:clear_notice()
 		end
@@ -221,8 +218,8 @@ local function search(state)
 		format_item = function(branch)
 			return branch.name
 		end,
-		preview_item = function(branch, done)
-			done(renderer.preview(branch))
+		preview_item = function(branch, done, width)
+			done(picker_format.markdown(renderer.preview(branch), width))
 		end,
 		fetch = function(query, done)
 			return state.requests.run(function(finish)
@@ -335,7 +332,7 @@ local function open_diff(state)
 
 			state.statusline:notify("loading", "Preparing branch diff...")
 			state.requests.run(function(done)
-				return checkout.fetch_commits(root, { base, branch }, done)
+				return checkout.fetch_commits(root, state.remote, { base, branch }, done)
 			end, function(ok, err)
 				state.statusline:clear_notice()
 				if not ok then
@@ -390,7 +387,7 @@ local function checkout_branch(state, branch)
 	state.busy = true
 	state.statusline:notify("loading", "Checking out " .. branch.name .. "...")
 	state.requests.run(function(done)
-		return checkout.checkout_branch(root, branch.name, done)
+		return checkout.checkout_branch(root, state.remote, branch.name, done)
 	end, function(ok, err)
 		state.busy = false
 		state.statusline:clear_notice()
@@ -529,7 +526,7 @@ function M.open(opts)
 		sidebar_buf = opts.sidebar_buf,
 		repo = opts.repo,
 		provider = opts.provider,
-		repository = assert(opts.provider.capabilities.repository),
+		repository = assert(opts.provider.shared.repository),
 		branches = "loading",
 		page = 1,
 		cursors = {},
@@ -567,12 +564,13 @@ function M.open(opts)
 	load(state)
 	state.root_request.run(function(done)
 		return checkout.resolve_repo_root(opts.repo.full_name, opts.repo.html_url, done)
-	end, function(root, err)
+	end, function(root, err, remote)
 		if state.closed or not utils.window.has_buffer(state.win, state.buf) then
 			return
 		end
 
 		state.root = root
+		state.remote = remote
 		state.root_error = err
 		state.root_loading = false
 		render(state)

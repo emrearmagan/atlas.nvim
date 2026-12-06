@@ -20,7 +20,6 @@ local function search_fields(story_points_field)
 		"priority",
 		"issuetype",
 		"duedate",
-		"watches",
 		"created",
 		"updated",
 		"resolutiondate",
@@ -42,7 +41,8 @@ end
 ---@param extra_fields string[]
 ---@return string[]
 local function detail_fields(extra_fields)
-	local fields = { "summary", "description", "issuetype", "labels", "status", "priority", "assignee", "reporter" }
+	local fields =
+		{ "summary", "description", "issuetype", "labels", "status", "priority", "assignee", "reporter", "watches" }
 	vim.list_extend(fields, extra_fields)
 	return fields
 end
@@ -52,12 +52,10 @@ end
 ---@param opts { force_refresh?: boolean, pagelen: integer, cursor?: string }
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.search_issues(jql, on_done, opts)
-	local cache_key = string.format("jira:search:v7:%s:%d:%s", jql, opts.pagelen, opts.cursor or "first")
+	local cache_key = string.format("jira:search:v8:%s:%d:%s", jql, opts.pagelen, opts.cursor or "first")
 
-	if opts.force_refresh then
-		service.clear_memory_cache()
-	else
-		local cached = service.get_cache(cache_key)
+	if not opts.force_refresh then
+		local cached = service.get_persistent_cache(cache_key)
 		if cached then
 			on_done(cached, nil)
 			return nil
@@ -86,7 +84,7 @@ function M.search_issues(jql, on_done, opts)
 			return
 		end
 
-		local items = normalizer.to_issues_list(result.issues or {}, story_points_field)
+		local items = normalizer.to_issues_list(result.issues or {}, story_points_field, service.base_url())
 		local next_cursor
 		local total_pages
 		if service.is_server() then
@@ -101,7 +99,7 @@ function M.search_issues(jql, on_done, opts)
 		end
 
 		local page = { items = items, next_cursor = next_cursor, total_pages = total_pages }
-		service.set_cache(cache_key, page)
+		service.set_persistent_cache(cache_key, page)
 		on_done(page, nil)
 	end, {
 		action = "Search issues",
@@ -123,7 +121,7 @@ function M.issue_picker(project, query, on_done)
 	local project_key = project and project.key
 
 	local cache_key = string.format("jira:issue_picker:%s:%s", project_key or "all", q)
-	local cached_items, ok = service.get_memory_cache(cache_key)
+	local cached_items, ok = service.get_cache(cache_key)
 	if ok then
 		on_done(cached_items, nil)
 		return nil
@@ -158,7 +156,7 @@ function M.issue_picker(project, query, on_done)
 			end
 		end
 
-		service.set_memory_cache(cache_key, items)
+		service.set_cache(cache_key, items)
 		on_done(items, nil)
 	end, {
 		action = "Issue picker search",
@@ -179,7 +177,7 @@ function M.fetch_issue(ref, opts, callback)
 	opts = opts or {}
 	local cache_key = "jira:issue-details:" .. issue_key
 	if not opts.force_refresh then
-		local cached, ok = service.get_memory_cache(cache_key)
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			callback(cached, nil)
 			return nil
@@ -198,7 +196,7 @@ function M.fetch_issue(ref, opts, callback)
 		end
 
 		local details = normalizer.to_issue_details(result, configured)
-		service.set_memory_cache(cache_key, details)
+		service.set_cache(cache_key, details)
 		callback(details, nil)
 	end, {
 		action = "Fetch issue",
@@ -220,10 +218,8 @@ function M.fetch_by_refs(refs, opts, on_done)
 		return ref.key
 	end, refs)
 	local cache_key = "jira:issues:" .. table.concat(keys, ",")
-	if opts.force_refresh then
-		service.clear_memory_cache()
-	else
-		local cached, ok = service.get_memory_cache(cache_key)
+	if not opts.force_refresh then
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -249,8 +245,8 @@ function M.fetch_by_refs(refs, opts, on_done)
 			return
 		end
 
-		local items = normalizer.to_issues_list(result.issues or {}, story_points_field)
-		service.set_memory_cache(cache_key, items)
+		local items = normalizer.to_issues_list(result.issues or {}, story_points_field, service.base_url())
+		service.set_cache(cache_key, items)
 		on_done(items, nil)
 	end, {
 		action = "Fetch issues",
@@ -263,17 +259,13 @@ end
 ---@param on_done fun(entries: IssueActivityEntry[]|nil, err: string|nil)
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.fetch_activity(issue, opts, on_done)
-	local issue_key = tostring(issue.key or "")
-	if issue_key == "" then
-		on_done(nil, "Missing issue key")
-		return nil
-	end
+	local issue_key = issue.key
 
 	opts = opts or {}
 	local cache_key = "jira:panel:history:" .. issue_key
 
 	if not opts.force_refresh then
-		local cached, ok = service.get_memory_cache(cache_key)
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -301,7 +293,7 @@ function M.fetch_activity(issue, opts, on_done)
 		end
 
 		local entries = normalizer.to_history(raw)
-		service.set_memory_cache(cache_key, entries)
+		service.set_cache(cache_key, entries)
 		on_done(entries, nil)
 	end, {
 		action = "Fetch issue history",
@@ -338,8 +330,7 @@ function M.create_issue(fields, callback)
 			return
 		end
 
-		service.clear_memory_cache()
-		callback({ key = result.key, id = result.id, self = result.self }, nil)
+		callback({ key = result.key }, nil)
 	end, {
 		action = "Create issue",
 		summary = fields.summary,
@@ -351,18 +342,10 @@ end
 ---@param callback fun(ok: boolean, err: string|nil)
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.update_issue(issue_key, fields, callback)
-	if issue_key == "" then
-		callback(false, "Missing issue key")
-		return nil
-	end
-
 	local endpoint = string.format("/issue/%s", issue_key)
 	local payload = { fields = fields }
 
 	return service.request("PUT", endpoint, payload, function(_, err)
-		if err == nil then
-			service.clear_memory_cache()
-		end
 		callback(err == nil, err)
 	end, {
 		action = "Update issue",
@@ -374,11 +357,6 @@ end
 ---@param callback fun(ok: boolean, err: string|nil)
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.delete_issue(issue_key, callback)
-	if issue_key == "" then
-		callback(false, "Missing issue key")
-		return nil
-	end
-
 	local endpoint = string.format("/issue/%s", issue_key)
 
 	return service.request("DELETE", endpoint, nil, function(_, err)
@@ -609,98 +587,11 @@ function M.get_assignable_users(opts, query, callback)
 	})
 end
 
----@param opts { permissions?: string[]|nil, project_ids?: integer[]|nil, issue_ids?: integer[]|nil, account_id?: string|nil }
----@param callback fun(permissions: table<string, table<number, boolean>>|nil, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.get_permissions_bulk(opts, callback)
-	opts = opts or {}
-
-	local permissions_list = {}
-	for _, key in ipairs(opts.permissions or {}) do
-		local value = vim.trim(key)
-		if value ~= "" then
-			table.insert(permissions_list, value)
-		end
-	end
-
-	if #permissions_list == 0 then
-		callback(nil, "Missing permissions")
-		return nil
-	end
-
-	local project_ids = opts.project_ids or {}
-	local issue_ids = opts.issue_ids or {}
-
-	local payload = {
-		projectPermissions = {
-			{
-				permissions = permissions_list,
-				projects = project_ids,
-				issues = issue_ids,
-			},
-		},
-	}
-
-	if opts.account_id and opts.account_id ~= "" then
-		payload.accountId = opts.account_id
-	end
-
-	return service.request("POST", "/permissions/check", payload, function(result, err)
-		if err ~= nil then
-			-- Handle 404 as a fallback since Jira server API don't have bulk permissions endpoint
-			if err and err:find("HTTP 404", 1, true) == 1 then
-				local fallback = {}
-				for _, key in ipairs(permissions_list) do
-					fallback[key] = {}
-					for _, pid in ipairs(project_ids) do
-						fallback[key][pid] = true
-					end
-					for _, iid in ipairs(issue_ids) do
-						fallback[key][iid] = true
-					end
-				end
-				callback(fallback, nil)
-				return
-			end
-			callback(nil, err or "Empty response")
-			return
-		end
-
-		---@type table<string, table<number, boolean>>
-		local permissions = {}
-		for _, entry in ipairs(result.projectPermissions or {}) do
-			local permission_key = type(entry.permission) == "string" and entry.permission or ""
-			if permission_key ~= "" then
-				permissions[permission_key] = permissions[permission_key] or {}
-				for _, project_id in ipairs(entry.projects or {}) do
-					local id_num = tonumber(project_id)
-					if id_num ~= nil then
-						permissions[permission_key][id_num] = true
-					end
-				end
-			end
-		end
-
-		callback(permissions, nil)
-	end, {
-		action = "Fetch bulk permissions",
-		permissions = permissions_list,
-		project_count = #project_ids,
-		issue_count = #issue_ids,
-		account_id = opts.account_id,
-	})
-end
-
 ---@param issue_key string
 ---@param account_id string|nil
 ---@param callback fun(ok: boolean, err: string|nil)
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.assign_issue(issue_key, account_id, callback)
-	if issue_key == "" then
-		callback(false, "Missing issue key")
-		return nil
-	end
-
 	local normalized_account_id = nil
 	if account_id and account_id ~= "" then
 		normalized_account_id = account_id
@@ -728,11 +619,6 @@ end
 ---@param callback fun(ok: boolean, err: string|nil)
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.change_reporter(issue_key, account_id, callback)
-	if issue_key == "" then
-		callback(false, "Missing issue key")
-		return nil
-	end
-
 	if account_id == "" then
 		callback(false, "Missing account id")
 		return nil

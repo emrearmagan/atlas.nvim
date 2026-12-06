@@ -38,12 +38,6 @@ function M.activate(issue)
 	M.current_issue = issue
 end
 
-function M.deactivate()
-	M.current_issue = nil
-	M.requests.cancel()
-	M.requests = request_scope.new()
-end
-
 ---@param issue Issue
 ---@return boolean
 function M.is_current(issue)
@@ -125,7 +119,7 @@ local function is_comment_long(comment)
 	if comment.deleted then
 		return false
 	end
-	local lines = utils.sanitize_lines(utils.strip_markup(comment.body or ""))
+	local lines = utils.sanitize_lines(utils.strip_markup(comment.body_display or comment.body or ""))
 	while #lines > 0 and vim.trim(lines[#lines]) == "" do
 		table.remove(lines)
 	end

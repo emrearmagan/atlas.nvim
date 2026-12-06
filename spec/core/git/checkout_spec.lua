@@ -3,37 +3,26 @@ local git = require("atlas.core.git")
 local checkout = require("atlas.core.git.checkout")
 
 local function resolve(paths, repo)
-	return checkout.resolve_repo_path(paths, repo, {
-		require_existing = false,
-	})
+	local original = config.options
+	config.options = { pulls = { repo_config = { paths = paths } } }
+	local path, err = checkout.resolve_repo_path(repo, { require_existing = false })
+	config.options = original
+	return path, err
 end
 
 describe("core.git.checkout", function()
-	it("uses the pull request snapshot commits for diffs", function()
-		local pr = {
-			destination = { commit_hash = "base123" },
-			source = { commit_hash = "head456" },
-		}
-		local base, head = checkout.pr_diff_revisions(pr)
-
-		assert.equal("base123", base)
-
-		assert.equal("head456", head)
-	end)
-
 	describe("validate", function()
 		it("fails when wildcard parity is wrong", function()
-			local ok = checkout.validate_repo_paths({
-				["ws/*"] = "~/code/no-star",
-			})
-
-			assert.is_false(ok)
+			local path, err = resolve({ ["ws/*"] = "~/code/no-star" }, "ws/repo")
+			assert.is_nil(path)
+			assert.matches("wildcard parity mismatch", assert(err), 1, true)
 		end)
 
 		it("rejects missing or empty namespace and repository segments", function()
 			for _, key in ipairs({ "bad", "/group/repo", "group//repo", "group/subgroup/", "group/subgroup//repo" }) do
-				local ok = checkout.validate_repo_paths({ [key] = "~/x" })
-				assert.is_false(ok)
+				local mapped_path, mapped_err = resolve({ [key] = "~/x" }, "ws/repo")
+				assert.is_nil(mapped_path)
+				assert.matches("invalid key", assert(mapped_err), 1, true)
 				local path, err = resolve({}, key)
 				assert.is_nil(path)
 				assert.matches("invalid repository identifier", assert(err), 1, true)
@@ -87,13 +76,20 @@ describe("core.git.checkout", function()
 			{ provider = "github", host = "github.com", repo = "owner/repo", path = "pull/1" },
 			{ provider = "gitlab", host = "gitlab.com", repo = "group/subgroup/repo", path = "-/merge_requests/1" },
 			{ provider = "bitbucket", host = "bitbucket.org", repo = "owner/repo", path = "pull-requests/1" },
+			{
+				provider = "azure",
+				host = "dev.azure.com",
+				repo = "Platform/api",
+				url = "https://dev.azure.com/acme/Platform/_git/api/pullrequest/1",
+				remote = "git@ssh.dev.azure.com:v3/acme/Platform/api",
+			},
 		}
 		local function use_repository(case)
 			config.options.pulls.repo_config.paths = { [case.repo] = "/mapped" }
 			pr = {
 				provider = case.provider,
 				repo_full_name = case.repo,
-				link = { html = "https://" .. case.host .. "/" .. case.repo .. "/" .. case.path },
+				link = { html = case.url or ("https://" .. case.host .. "/" .. case.repo .. "/" .. case.path) },
 				source = { branch = "feature", commit_hash = "head" },
 				destination = { commit_hash = "base" },
 			}
@@ -108,6 +104,7 @@ describe("core.git.checkout", function()
 					github = { hostname = "github.com" },
 					gitlab = { base_url = "https://gitlab.com", token = "token" },
 					bitbucket = { user = "user", token = "token" },
+					azure = { base_url = "https://dev.azure.com/acme", token = "token" },
 				},
 				pulls = { repo_config = {} },
 			}
@@ -121,7 +118,11 @@ describe("core.git.checkout", function()
 				run = function(args, _, done)
 					local root = args[2]
 					assert.is_true(root == "/mapped" or (current_root ~= nil and root == current_root))
-					assert.same({ "-C", root, "remote", "get-url", "origin" }, args)
+					if args[3] == "config" then
+						done({ code = 1, stdout = "" })
+						return { cancel = function() end }
+					end
+					assert.same({ "-C", root, "remote", "-v" }, args)
 					pending, pending_root = done, root
 					return {
 						cancel = function()
@@ -149,6 +150,8 @@ describe("core.git.checkout", function()
 					checked_out = { repo_path = root, local_branch = branch }
 					done(true, nil)
 				end,
+				fetch_refs = git.fetch_refs,
+				checkout_new_branch = git.checkout_new_branch,
 			}
 			original_git = {}
 			for name, stub in pairs(stubs) do
@@ -166,8 +169,13 @@ describe("core.git.checkout", function()
 			end
 		end)
 
-		local function complete_remote(remote)
-			pending({ code = 0, stdout = remote .. "\n" })
+		local function complete_remote(...)
+			local lines = {}
+			for index, url in ipairs({ ... }) do
+				local name = index == 1 and "origin" or ("remote" .. index)
+				table.insert(lines, string.format("%s\t%s (fetch)", name, url))
+			end
+			pending({ code = 0, stdout = table.concat(lines, "\n") .. "\n" })
 		end
 
 		it("opens mapped PR diffs from outside the repository for each supported provider", function()
@@ -178,7 +186,8 @@ describe("core.git.checkout", function()
 					assert.is_nil(err)
 					result = source
 				end)
-				local remote = case.provider == "gitlab" and ("https://" .. case.host .. "/" .. case.repo .. ".git")
+				local remote = case.remote
+					or case.provider == "gitlab" and ("https://" .. case.host .. "/" .. case.repo .. ".git")
 					or ("git@" .. case.host .. ":" .. case.repo .. ".git")
 				complete_remote(remote)
 				assert.same({ root = "/mapped", base_revision = "base", head_revision = "head" }, result)
@@ -207,6 +216,43 @@ describe("core.git.checkout", function()
 			assert.is_nil(failure)
 			assert.same({ repo_path = "/worktree", local_branch = "feature" }, result)
 			assert.same({ repo_path = "/worktree", local_branch = "feature" }, checked_out)
+		end)
+
+		it("checks out an upstream PR from a fork checkout", function()
+			current_root = "/worktree"
+			local result, failure
+			checkout.checkout_pr(pr, function(value, err)
+				result, failure = value, err
+			end)
+			complete_remote("https://github.com/me/repo.git", "https://github.com/owner/repo.git")
+			assert.is_nil(failure)
+			assert.same({ repo_path = "/worktree", local_branch = "feature" }, result)
+		end)
+
+		it("fetches missing PR refs from the remote that matches the PR repository", function()
+			local fetched
+			git.rev_exists = function(_, _, done)
+				done(false)
+			end
+			git.check_commits = function(_, _, done)
+				done({ false, false }, nil)
+			end
+			git.fetch_refs = function(_, remote, refs, done)
+				fetched = fetched or {}
+				table.insert(fetched, { remote = remote, ref = refs[1] })
+				done(true, nil)
+			end
+			git.checkout_new_branch = function(_, _, _, done)
+				done(true, nil)
+			end
+			pr.destination.branch = "main"
+			checkout.checkout_pr(pr, function() end)
+			complete_remote("https://github.com/owner/repo.git")
+			complete_remote("https://github.com/me/repo.git", "https://github.com/owner/repo.git")
+			assert.same({
+				{ remote = "remote2", ref = "refs/heads/main" },
+				{ remote = "remote2", ref = "refs/heads/feature" },
+			}, fetched)
 		end)
 
 		it("falls back to the configured mapping when the current checkout has another remote", function()

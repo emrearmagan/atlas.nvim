@@ -4,6 +4,7 @@ local M = {}
 -- Neovim groups so light and dark backgrounds stay readable, without taking
 -- over attributes like italic. Provider brand hues are the only fixed colors.
 local BRAND = {
+	azure = "#00AEEF",
 	gitlab = "#fc6d26",
 	bitbucket = "#2684ff",
 	gitea = "#609926",
@@ -193,11 +194,6 @@ local function label_style(color)
 	}
 end
 
----@return string|nil
-local function footer_background()
-	return background("StatusLine") or line_background()
-end
-
 ---Groups that map one to one onto a standard Neovim highlight. Only UI
 ---surfaces link; text colors copy the foreground alone so theme attributes
 ---like italic do not leak into Atlas.
@@ -210,6 +206,14 @@ local function links()
 		-- Logs
 		AtlasLogDebug = "AtlasTextMuted",
 
+		-- Diff file status
+		AtlasDiffAdded = "DiagnosticOk",
+		AtlasDiffModified = "DiagnosticWarn",
+		AtlasDiffDeleted = "DiagnosticError",
+		AtlasDiffRenamed = "DiagnosticInfo",
+		AtlasDiffCopied = "DiagnosticInfo",
+		AtlasDiffTypeChanged = "DiagnosticWarn",
+
 		-- Jira
 		AtlasJiraEpic = "AtlasLogWarn",
 		AtlasJiraChipParent = "AtlasJiraTheme",
@@ -221,7 +225,7 @@ end
 ---@return table<string, table>
 local function styles()
 	local line = line_background()
-	local footer = footer_background()
+	local footer = background("StatusLine") or line
 	-- Use Comment's color without its attributes so muted text stays upright.
 	local muted = foreground("Comment") or foreground("NonText")
 	local text = foreground("Normal") or muted
@@ -231,6 +235,7 @@ local function styles()
 	local warn = foreground("DiagnosticWarn") or foreground("Type")
 	local warn_icon = foreground("Special") or info
 	local err = foreground("DiagnosticError") or foreground("ErrorMsg")
+	local purple = normalize_color(vim.g.terminal_color_5) or accent
 	local page = background("Normal")
 
 	local error_line = { fg = foreground("DiagnosticVirtualTextError") or err }
@@ -250,6 +255,7 @@ local function styles()
 		AtlasTextWarning = { fg = warn, bold = true },
 
 		-- Provider badges
+		AtlasAzureTheme = chip_style(BRAND.azure),
 		AtlasGitHubTheme = { bg = line, fg = text, bold = true },
 		AtlasGitLabTheme = chip_style(BRAND.gitlab),
 		AtlasBitbucketTheme = chip_style(BRAND.bitbucket),
@@ -266,6 +272,14 @@ local function styles()
 		AtlasIssueClosed = { fg = warn_icon, bold = true },
 		AtlasIssueOpenChip = chip_style(ok),
 		AtlasIssueClosedChip = chip_style(warn_icon),
+		AtlasIssueTypeGray = { fg = muted },
+		AtlasIssueTypeBlue = { fg = info },
+		AtlasIssueTypeGreen = { fg = ok },
+		AtlasIssueTypeYellow = { fg = warn },
+		AtlasIssueTypeOrange = { fg = err and warn and blend(err, warn, 0.5) or warn },
+		AtlasIssueTypeRed = { fg = err },
+		AtlasIssueTypePink = { fg = err and purple and blend(purple, err, 0.5) or purple },
+		AtlasIssueTypePurple = { fg = purple },
 		AtlasJiraKey = { fg = accent, bold = true },
 		AtlasJiraChipStoryPoints = chip_style(err),
 		AtlasJiraChipDueDate = { bg = line, fg = muted, bold = true },

@@ -6,26 +6,19 @@ local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
 local detail = require("atlas.pulls.ui.detail.state")
 
----@param action_id AtlasKeymapActionId|string
+local registrations = {}
+
+---@param action_id AtlasKeymapActionId
 ---@param map_item table
 ---@return table|nil
 local function item(action_id, map_item)
-	local keys = resolver.resolve(action_id)
-	if keys == nil then
+	local keymap = resolver.resolve(action_id)
+	if keymap == nil then
 		return nil
 	end
-	map_item.key = #keys == 1 and keys[1] or keys
+	map_item.key = keymap.key
+	map_item.desc = keymap.desc
 	return map_item
-end
-
----@param action_id AtlasKeymapActionId|string
----@return table|nil
-local function remove_item(action_id)
-	local keys = resolver.resolve(action_id)
-	if keys == nil then
-		return nil
-	end
-	return { key = (#keys == 1 and keys[1] or keys) }
 end
 
 ---@param commit PullsCommit
@@ -52,7 +45,6 @@ function M.setup(buf, _refresh)
 	utils.insert_if(
 		items,
 		item("ui.show_details", {
-			desc = "Show full commit message (stays open while navigating)",
 			index = 1,
 			opts = { nowait = true, silent = true },
 			callback = function()
@@ -76,14 +68,17 @@ function M.setup(buf, _refresh)
 		})
 	)
 	help.register("Detail", items, { index = 2, buffer = buf })
+	registrations[buf] = items
 end
 
 ---@param buf integer
 function M.teardown(buf)
 	M.close_pin()
-	local items = {}
-	utils.insert_if(items, remove_item("ui.show_details"))
-	help.remove("Detail", items, { buffer = buf })
+	local registered = registrations[buf]
+	if registered then
+		help.remove("Detail", registered, { buffer = buf })
+		registrations[buf] = nil
+	end
 end
 
 function M.close_pin()

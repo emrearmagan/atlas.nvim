@@ -7,6 +7,7 @@ local notify = require("atlas.core.notify")
 local resolver = require("atlas.core.keymaps")
 local stack = require("atlas.pulls.providers.github.stack")
 local state = require("atlas.pulls.ui.detail.state")
+local icons = require("atlas.ui.shared.icons")
 
 -- Detail
 
@@ -39,6 +40,14 @@ function M.chips(pr, details, _loading)
 	local indicator = stack.indicator(pr.stack)
 	if indicator then
 		table.insert(chips, { label = indicator, hl = "AtlasRelatedChip" })
+	end
+
+	if pr.auto_merge_method then
+		local icon, hl = icons.get("auto_merge", "actions")
+		table.insert(chips, {
+			label = icon .. " Auto-merge (" .. pr.auto_merge_method:lower() .. ")",
+			hl = hl,
+		})
 	end
 
 	for _, lbl in ipairs(details and details.labels or {}) do
@@ -101,22 +110,22 @@ end
 function M.keymaps()
 	local keymaps = {}
 
-	local prev_keys = resolver.resolve("pulls.stack.prev")
-	if prev_keys then
+	local prev_keymap = resolver.resolve("pulls.stack.prev")
+	if prev_keymap then
 		table.insert(keymaps, {
-			key = prev_keys,
-			desc = "Previous PR in stack",
+			key = prev_keymap.key,
+			desc = prev_keymap.desc,
 			callback = function()
 				navigate_stack(-1)
 			end,
 		})
 	end
 
-	local next_keys = resolver.resolve("pulls.stack.next")
-	if next_keys then
+	local next_keymap = resolver.resolve("pulls.stack.next")
+	if next_keymap then
 		table.insert(keymaps, {
-			key = next_keys,
-			desc = "Next PR in stack",
+			key = next_keymap.key,
+			desc = next_keymap.desc,
 			callback = function()
 				navigate_stack(1)
 			end,

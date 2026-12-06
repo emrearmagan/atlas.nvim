@@ -1,26 +1,22 @@
 local M = {}
 
 local notify = require("atlas.core.notify")
+local border = require("atlas.ui.border")
 local statusline = require("atlas.ui.statusline")
 local icons = require("atlas.ui.shared.icons")
+local utils = require("atlas.ui.shared.utils")
 local resolver = require("atlas.core.keymaps")
 local renderer = require("atlas.ui.notifications.renderer")
 local state = require("atlas.ui.notifications.state")
 
----@param action_id AtlasKeymapActionId|string
----@return string[]
-local function resolve_keys(action_id)
-	return resolver.resolve(action_id) or {}
-end
-
 local function popup_keys()
 	return {
-		mark_read = resolve_keys("ui.notifications.mark_read"),
-		mark_done = resolve_keys("ui.notifications.mark_done"),
-		refresh = resolve_keys("ui.refresh_view"),
-		open = resolve_keys("ui.select"),
-		open_in_browser = resolve_keys("ui.open_in_browser"),
-		close = resolve_keys("ui.close"),
+		mark_read = resolver.resolve("ui.notifications.mark_read"),
+		mark_done = resolver.resolve("ui.notifications.mark_done"),
+		refresh = resolver.resolve("ui.refresh_view"),
+		open = resolver.resolve({ "ui.select", "ui.open_in_browser" }),
+		copy_url = resolver.resolve("ui.copy_url"),
+		close = resolver.resolve("ui.close"),
 	}
 end
 
@@ -40,7 +36,7 @@ end
 ---@param provider PullsProvider|IssuesProvider
 ---@return AtlasNotificationsCapability
 local function capability(provider)
-	return assert(provider.capabilities.notifications)
+	return assert(provider.shared.notifications)
 end
 
 local function cancel_active()
@@ -73,16 +69,7 @@ local function flush(target_buf, lines, spans)
 	vim.api.nvim_set_option_value("modifiable", true, { buf = target_buf })
 	vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, lines)
 	vim.api.nvim_set_option_value("modifiable", false, { buf = target_buf })
-
-	vim.api.nvim_buf_clear_namespace(target_buf, ns, 0, -1)
-
-	for _, span in ipairs(spans) do
-		pcall(vim.api.nvim_buf_set_extmark, target_buf, ns, span.line, span.start_col, {
-			end_row = span.line,
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
+	utils.apply_spans(target_buf, ns, spans)
 end
 
 ---@param provider PullsProvider|IssuesProvider
@@ -95,23 +82,23 @@ end
 local function build_footer_text(provider)
 	local keys = popup_keys()
 	local items = {}
-	if keys.open[1] then
-		table.insert(items, keys.open[1] .. " open")
+	if keys.open then
+		table.insert(items, table.concat(keys.open.key, "/") .. " " .. keys.open.label)
 	end
-	if keys.open_in_browser[1] then
-		table.insert(items, keys.open_in_browser[1] .. " browser")
+	if keys.copy_url then
+		table.insert(items, keys.copy_url.key[1] .. " " .. keys.copy_url.label)
 	end
-	if keys.mark_read[1] and capability(provider).mark_read then
-		table.insert(items, keys.mark_read[1] .. " mark read")
+	if keys.mark_read and capability(provider).mark_read then
+		table.insert(items, keys.mark_read.key[1] .. " " .. keys.mark_read.label)
 	end
-	if keys.mark_done[1] then
-		table.insert(items, keys.mark_done[1] .. " mark done")
+	if keys.mark_done then
+		table.insert(items, keys.mark_done.key[1] .. " " .. keys.mark_done.label)
 	end
-	if keys.refresh[1] then
-		table.insert(items, keys.refresh[1] .. " refresh")
+	if keys.refresh then
+		table.insert(items, keys.refresh.key[1] .. " " .. keys.refresh.label)
 	end
-	if keys.close[1] then
-		table.insert(items, keys.close[1] .. " close")
+	if keys.close then
+		table.insert(items, keys.close.key[1] .. " " .. keys.close.label)
 	end
 	return " " .. table.concat(items, " | ") .. " "
 end
@@ -172,17 +159,14 @@ local function load(provider, force_refresh)
 end
 
 ---@param notification AtlasNotification|nil
-local function open_in_browser(notification)
+local function copy_url(notification)
 	if notification == nil or not notification.url or notification.url == "" then
 		notify.warn("Notification has no URL")
 		return
 	end
-	local ok, err = pcall(vim.ui.open, notification.url)
-	if not ok then
-		notify.error(string.format("Failed to open URL: %s", tostring(err)))
-		return
-	end
-	notify.info("Opened in browser")
+
+	vim.fn.setreg("+", notification.url)
+	notify.success("Copied URL")
 end
 
 ---@param provider PullsProvider|IssuesProvider
@@ -227,8 +211,10 @@ local function open(provider, notification, on_update)
 	end
 
 	M.close()
-	if not capability(provider).open(notification) then
-		open_in_browser(notification)
+	if notification.url and notification.url ~= "" then
+		require("atlas.ui.links").open(notification.url)
+	else
+		notify.warn("Notification has no URL")
 	end
 
 	mark_read(provider, notification, on_update, { quiet = true })
@@ -261,52 +247,46 @@ end
 ---@param provider PullsProvider|IssuesProvider
 ---@param on_update fun()|nil
 local function register_keymaps(target_buf, provider, on_update)
-	local function map(lhs, fn, desc)
-		vim.keymap.set("n", lhs, fn, { buffer = target_buf, nowait = true, silent = true, desc = desc })
+	---@param keymap AtlasKeymap|nil
+	local function map(keymap, fn)
+		if not keymap then
+			return
+		end
+		for _, lhs in ipairs(keymap.key) do
+			vim.keymap.set("n", lhs, fn, { buffer = target_buf, nowait = true, silent = true, desc = keymap.desc })
+		end
 	end
 
 	local keys = popup_keys()
 
-	for _, k in ipairs(keys.close) do
-		map(k, function()
-			M.close()
-		end, "Close notifications")
-	end
-	map("<Esc>", function()
+	map(keys.close, function()
 		M.close()
-	end, "Close notifications")
+	end)
+	vim.keymap.set("n", "<Esc>", function()
+		M.close()
+	end, { buffer = target_buf, nowait = true, silent = true, desc = "Close" })
 
-	for _, k in ipairs(keys.refresh) do
-		map(k, function()
-			load(provider, true)
-		end, "Refresh notifications")
-	end
+	map(keys.refresh, function()
+		load(provider, true)
+	end)
 
-	for _, k in ipairs(keys.open) do
-		map(k, function()
-			open(provider, notification_under_cursor(), on_update)
-		end, "Open notification")
-	end
+	map(keys.open, function()
+		open(provider, notification_under_cursor(), on_update)
+	end)
 
-	for _, k in ipairs(keys.open_in_browser) do
-		map(k, function()
-			open_in_browser(notification_under_cursor())
-		end, "Open notification in browser")
-	end
+	map(keys.copy_url, function()
+		copy_url(notification_under_cursor())
+	end)
 
 	if capability(provider).mark_read then
-		for _, k in ipairs(keys.mark_read) do
-			map(k, function()
-				mark_read(provider, notification_under_cursor(), on_update)
-			end, "Mark notification as read")
-		end
+		map(keys.mark_read, function()
+			mark_read(provider, notification_under_cursor(), on_update)
+		end)
 	end
 
-	for _, k in ipairs(keys.mark_done) do
-		map(k, function()
-			mark_done(provider, notification_under_cursor(), on_update)
-		end, "Mark notification as done")
-	end
+	map(keys.mark_done, function()
+		mark_done(provider, notification_under_cursor(), on_update)
+	end)
 end
 
 ---@param provider PullsProvider|IssuesProvider
@@ -336,7 +316,7 @@ function M.open(provider, on_update)
 		notify.warn("No active provider")
 		return
 	end
-	if provider.capabilities.notifications == nil then
+	if provider.shared.notifications == nil then
 		notify.warn(string.format("%s does not support notifications", provider.name))
 		return
 	end
@@ -353,7 +333,7 @@ function M.open(provider, on_update)
 		width = width,
 		height = height,
 		style = "minimal",
-		border = "rounded",
+		border = border.get(),
 		title = window_title(provider),
 		title_pos = "center",
 		footer = build_footer_text(provider),

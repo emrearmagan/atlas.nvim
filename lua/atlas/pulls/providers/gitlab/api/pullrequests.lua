@@ -168,7 +168,7 @@ function M.fetch_pullrequests(view, opts, on_done)
 		local query, variables = list_query(root, connection, path, filters)
 		local cache_key = "gitlab_pulls:merge_requests:gql:" .. query .. vim.inspect(variables)
 		if not opts.force_refresh then
-			local cached, ok = service.get_cache(cache_key)
+			local cached, ok = service.get_persistent_cache(cache_key)
 			if ok then
 				done(cached, nil)
 				return nil
@@ -190,7 +190,7 @@ function M.fetch_pullrequests(view, opts, on_done)
 				items = mapper.to_pull_requests(items.nodes),
 				next_cursor = items.pageInfo.hasNextPage and { [state] = items.pageInfo.endCursor } or nil,
 			}
-			service.set_cache(cache_key, page)
+			service.set_persistent_cache(cache_key, page)
 			done(page, nil)
 		end, { action = "List MRs", project = view.project, group = view.group, scope = scope_name, state = state })
 	end
@@ -311,7 +311,7 @@ function M.fetch_by_refs(refs, opts, on_done)
 			table.sort(iids)
 			local cache_key = string.format("gitlab_pulls:refs:%s!%s", path, table.concat(iids, ","))
 			if not opts.force_refresh then
-				local cached, ok = service.get_memory_cache(cache_key)
+				local cached, ok = service.get_cache(cache_key)
 				if ok then
 					done(cached, nil)
 					return nil
@@ -329,7 +329,7 @@ function M.fetch_by_refs(refs, opts, on_done)
 					return
 				end
 				local pulls = mapper.to_pull_requests(nodes)
-				service.set_memory_cache(cache_key, pulls)
+				service.set_cache(cache_key, pulls)
 				done(pulls, nil)
 			end, {
 				action = "Fetch MR summaries",
@@ -367,7 +367,7 @@ function M.fetch_pullrequest(pr, opts, on_done)
 
 	local cache_key = string.format("gitlab_pulls:details:%s!%d", path, iid)
 	if not opts.force_refresh then
-		local cached, ok = service.get_memory_cache(cache_key)
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -386,7 +386,7 @@ function M.fetch_pullrequest(pr, opts, on_done)
 			on_done(nil, "Merge request not found")
 			return
 		end
-		service.set_memory_cache(cache_key, details)
+		service.set_cache(cache_key, details)
 		on_done(details, nil)
 	end, {
 		action = "Fetch MR details",
@@ -396,45 +396,9 @@ function M.fetch_pullrequest(pr, opts, on_done)
 end
 
 ---@param pr PullRequest
----@return string project_path, integer|nil iid
+---@return string project_path, integer iid
 local function project_iid(pr)
-	return pr.repo_full_name, tonumber(pr.id)
-end
-
----@param pr PullRequest
----@param _ { force_refresh?: boolean }|nil
----@param on_done fun(description: string|nil, err: string|nil)
----@return { cancel: fun() }|nil
-function M.fetch_description(pr, _, on_done)
-	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(nil, "Invalid MR identifier")
-		return nil
-	end
-	local endpoint = string.format("/projects/%s/merge_requests/%d", service.url_encode(path), iid)
-	return service.request("GET", endpoint, nil, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
-		on_done(json.safe_str(json.safe_table(result).description) or "", nil)
-	end, {
-		action = "Fetch MR description",
-		project_path = path,
-		iid = iid,
-	})
-end
-
----@param pr PullRequest
-local function invalidate_detail_caches(pr)
-	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		return
-	end
-	service.delete_memory_cache(string.format("gitlab_pulls:details:%s!%d", path, iid))
-	service.delete_memory_cache(string.format("gitlab_pulls:reviewers:%s!%d", path, iid))
-	service.delete_memory_cache(string.format("gitlab_pulls:review_metadata:%s!%d", path, iid))
-	service.clear_cache("gitlab_pulls:merge_requests:gql:")
+	return pr.repo_full_name, tonumber(pr.id) --[[@as integer]]
 end
 
 ---@param pr PullRequest
@@ -443,17 +407,12 @@ end
 ---@return { cancel: fun() }|nil
 local function update(pr, payload, on_done)
 	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(false, "Invalid MR identifier")
-		return nil
-	end
 	local endpoint = string.format("/projects/%s/merge_requests/%d", service.url_encode(path), iid)
 	return service.request("PUT", endpoint, payload, function(_, err)
 		if err then
 			on_done(false, err)
 			return
 		end
-		invalidate_detail_caches(pr)
 		on_done(true, nil)
 	end, {
 		action = "Update MR",
@@ -553,33 +512,15 @@ function M.update_pr(pr, opts, on_done)
 	end)
 end
 
----@param pr PullRequest
----@param draft boolean
----@param on_done fun(ok: boolean, err: string|nil)
----@return { cancel: fun() }|nil
-function M.set_draft(pr, draft, on_done)
-	return M.update_pr(pr, { draft = draft }, on_done)
-end
-
 ---@param opts { repo_slug: string, pr: PullRequest|nil }
 ---@param on_done fun(reviewers: PullsReviewerCandidate[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_reviewer_candidates(opts, on_done)
-	local slug = tostring(opts.repo_slug or "")
-	if slug == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing project slug")
-		end)
-		return nil
-	end
+	local slug = opts.repo_slug
 
-	local endpoint = string.format("/projects/%s/members/all?per_page=100", service.url_encode(slug))
 	local starts = {
 		members = function(done)
-			return service.request("GET", endpoint, nil, done, {
-				action = "Fetch reviewer candidates",
-				project_path = slug,
-			})
+			return users_api.list_members(slug, "", done)
 		end,
 	}
 	if opts.pr then
@@ -607,23 +548,20 @@ function M.fetch_reviewer_candidates(opts, on_done)
 
 		local reviewers = {}
 		local candidates = {}
-		for _, raw in ipairs(values.members or {}) do
-			local username = tostring(raw.username or "")
-			local id = tonumber(raw.id)
-			if username ~= "" and id then
-				local key = username:lower()
+		for _, member in ipairs(values.members) do
+			if tonumber(member.id) then
+				local key = member.username:lower()
 				candidates[key] = true
 				table.insert(reviewers, {
-					label = "@" .. username,
-					provider_id = tostring(id),
+					label = "@" .. member.username,
+					provider_id = member.id,
 					selected = selected[key] ~= nil,
 				})
 			end
 		end
 		for _, reviewer in ipairs(current_reviewers) do
 			local key = tostring(reviewer.username or ""):lower()
-			local raw_id = tostring(reviewer.provider_id or reviewer.id or "")
-			local id = raw_id:match("([^/]+)$") or raw_id
+			local id = tostring(reviewer.id or "")
 			if selected[key] and not candidates[key] and tonumber(id) then
 				table.insert(reviewers, {
 					label = "@" .. tostring(reviewer.username),
@@ -638,42 +576,11 @@ function M.fetch_reviewer_candidates(opts, on_done)
 end
 
 ---@param pr PullRequest
----@param reviewers PullsReviewerCandidate[]
----@param _ PullsReviewerCandidate[]
----@param on_done fun(ok: boolean, err: string|nil)
----@return { cancel: fun() }|nil
-function M.update_reviewers(pr, reviewers, _, on_done)
-	local ids = {}
-	for _, reviewer in ipairs(reviewers) do
-		local id = tonumber(reviewer.provider_id)
-		if id then
-			table.insert(ids, id)
-		end
-	end
-	-- GitLab requires non-empty array; pass {0} to clear.
-	local body = { reviewer_ids = (#ids == 0) and { 0 } or ids }
-	return update(pr, body, on_done)
-end
-
----@param pr PullRequest
----@param ids integer[]
----@param on_done fun(ok: boolean, err: string|nil)
----@return { cancel: fun() }|nil
-function M.update_assignees(pr, ids, on_done)
-	local body = { assignee_ids = (#ids == 0) and { 0 } or ids }
-	return update(pr, body, on_done)
-end
-
----@param pr PullRequest
 ---@param opts PullsMergeOpts
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.merge(pr, opts, on_done)
 	local path, iid = project_iid(pr)
-	if path == "" or iid == nil then
-		on_done(false, "Invalid MR identifier")
-		return nil
-	end
 	---@type table<string, boolean|string>
 	local body = {
 		squash = opts.method == "squash",
@@ -693,7 +600,6 @@ function M.merge(pr, opts, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_detail_caches(pr)
 		on_done(true, nil)
 	end, {
 		action = "Merge MR",
@@ -706,11 +612,7 @@ end
 ---@param on_done fun(result: PullsCreatePRResult|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.create_pr(opts, on_done)
-	local path = tostring(opts.repo_slug or "")
-	if path == "" then
-		on_done(nil, "Missing repository slug")
-		return nil
-	end
+	local path = opts.repo_slug
 	local source = tostring(opts.head or "")
 	if source == "" then
 		on_done(nil, "Missing source branch")
@@ -763,7 +665,6 @@ function M.create_pr(opts, on_done)
 				return
 			end
 			local iid = tonumber(mr.id)
-			service.clear_cache("gitlab_pulls:merge_requests:gql:")
 			on_done({
 				id = iid,
 				url = mr.link.html,

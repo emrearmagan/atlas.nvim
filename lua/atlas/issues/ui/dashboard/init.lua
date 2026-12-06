@@ -26,6 +26,7 @@ function M.render()
 		width = width,
 	})
 	window.line_map = line_map
+	window.statusline:redraw()
 
 	vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -112,8 +113,6 @@ function M.init(provider, opts)
 	state.bookmarks = bookmarks.new(provider.id, "issues")
 	state.view = (opts and opts.initial_view) or bookmarks.views(state.views, state.bookmarks, state.starred_items)[1]
 
-	window.statusline:clear_items()
-
 	local buf = window.buf()
 	if buf ~= nil then
 		keymaps.register(buf, state.views)
@@ -121,7 +120,7 @@ function M.init(provider, opts)
 
 	controller.switch_view(state.view)
 
-	if provider.capabilities.notifications then
+	if provider.shared.notifications then
 		notifications.refresh(provider, M.render)
 	end
 end
