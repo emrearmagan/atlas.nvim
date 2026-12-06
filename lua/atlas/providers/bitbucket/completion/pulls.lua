@@ -38,11 +38,13 @@ return {
 				elseif item.state == "DECLINED" or item.state == "SUPERSEDED" then
 					icon = "declined_pr"
 				end
+				local glyph, icon_hl = icons.get(icon)
 				items[#items + 1] = {
-					label = icons.get(icon) .. " " .. reference,
+					label = reference .. " " .. item.title,
+					icon = glyph,
+					icon_hl = icon_hl,
 					insert_text = "pull request " .. reference,
 					filter_text = item.id .. " " .. item.title,
-					detail = item.title,
 				}
 			end
 			service.set_cache(cache_key, items)

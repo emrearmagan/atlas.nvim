@@ -92,6 +92,10 @@ _G.vim = {
 		return value:match("^%s*(.-)%s*$")
 	end,
 
+	pesc = function(value)
+		return (value:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"))
+	end,
+
 	fs = {
 		basename = function(path)
 			return path:match("[^/]*$")
@@ -102,6 +106,20 @@ _G.vim = {
 		joinpath = function(...)
 			return (table.concat({ ... }, "/"):gsub("//+", "/"))
 		end,
+	},
+
+	lsp = {
+		protocol = {
+			CompletionItemKind = { Text = 1, Reference = 18 },
+			ErrorCodes = { MethodNotFound = -32601, InternalError = -32603, RequestCancelled = -32800 },
+			Methods = {
+				initialize = "initialize",
+				shutdown = "shutdown",
+				exit = "exit",
+				dollar_cancelRequest = "$/cancelRequest",
+				textDocument_completion = "textDocument/completion",
+			},
+		},
 	},
 
 	filetype = {
@@ -174,6 +192,41 @@ _G.vim = {
 			end
 		end
 		return out
+	end,
+
+	tbl_deep_extend = function(behavior, ...)
+		assert(
+			behavior == "force" or behavior == "keep",
+			"vim.tbl_deep_extend: unsupported behavior " .. tostring(behavior)
+		)
+		local function mergeable(t)
+			return type(t) == "table" and (next(t) == nil or t[1] == nil)
+		end
+		local function merge(dst, src)
+			for k, v in pairs(src or {}) do
+				if mergeable(v) and mergeable(dst[k]) then
+					merge(dst[k], v)
+				elseif dst[k] == nil or behavior == "force" then
+					dst[k] = deepcopy(v)
+				end
+			end
+			return dst
+		end
+		local out = {}
+		for index = 1, select("#", ...) do
+			merge(out, select(index, ...))
+		end
+		return out
+	end,
+
+	tbl_get = function(t, ...)
+		for index = 1, select("#", ...) do
+			if type(t) ~= "table" then
+				return nil
+			end
+			t = t[select(index, ...)]
+		end
+		return t
 	end,
 
 	list_extend = function(dst, src)
