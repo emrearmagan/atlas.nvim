@@ -1,22 +1,11 @@
 local config = require("atlas.config")
 local mapper = require("atlas.pulls.providers.forge.api.mapper").new("gitea")
 local pull_requests = require("atlas.pulls.providers.forge.api.pullrequests")
-local TRANSPORT = "atlas.providers.forge.gitea.api"
-local PREFIX = "atlas.pulls.providers.forge.gitea"
-
-local function cleanup()
-	package.loaded[TRANSPORT], package.preload[TRANSPORT] = nil, nil
-	for module in pairs(package.loaded) do
-		if module:sub(1, #PREFIX) == PREFIX then
-			package.loaded[module] = nil
-		end
-	end
-end
+local reviews_api = require("atlas.pulls.providers.forge.api.reviews")
 
 describe("Gitea", function()
 	local old_config
 	before_each(function()
-		cleanup()
 		old_config = config.domain_options
 		config.domain_options = function()
 			return { draft_prefix = "Draft:" }
@@ -24,7 +13,6 @@ describe("Gitea", function()
 	end)
 	after_each(function()
 		config.domain_options = old_config
-		cleanup()
 	end)
 
 	it("expands closed searches into merged and declined while preserving literal text", function()
@@ -163,11 +151,8 @@ describe("Gitea", function()
 				end
 			end,
 		}
-		package.preload[TRANSPORT] = function()
-			return service
-		end
 		local result
-		require(PREFIX .. ".api.reviews").fetch(review_pr, nil, function(value, err)
+		reviews_api.new(service, mapper).fetch(review_pr, nil, function(value, err)
 			assert.is_nil(err)
 			result = value.comments
 		end)
@@ -185,27 +170,29 @@ describe("Gitea", function()
 		assert.equal(4, result[4].inline.from)
 	end)
 
-	it("rejects multiline comments without posting a partial comment", function()
-		package.preload[TRANSPORT] = function()
-			return {
-				id = "gitea",
-				name = "Gitea",
-				url_encode = tostring,
-				request = function()
-					error("A rejected range must not be submitted")
-				end,
-			}
-		end
-		require(PREFIX .. ".api.reviews").add(
-			review_pr,
-			"Range",
-			{ path = "main.lua", start_to = 2, to = 4 },
-			nil,
-			function(comment, err)
-				assert.is_nil(comment)
-				assert.equal("Gitea does not support multi-line review comments", err)
-			end
-		)
+	it("posts a multiline comment on the last selected line", function()
+		local posted
+		local service = {
+			id = "gitea",
+			name = "Gitea",
+			url_encode = tostring,
+			request = function(method, _, data, done)
+				if method == "POST" then
+					posted = data.comments[1]
+					done({ id = 5, commit_id = "head" }, nil)
+				else
+					done({ { id = 6, path = "main.lua", position = 4 } }, nil)
+				end
+			end,
+		}
+		local created
+		reviews_api
+			.new(service, mapper)
+			.add(review_pr, "Range", { path = "main.lua", start_to = 2, to = 4 }, nil, function(comment)
+				created = comment
+			end)
+		assert.same({ body = "Range", path = "main.lua", new_position = 4 }, posted)
+		assert.equal(6, created.id)
 	end)
 
 	local function editing_api(accept_draft)

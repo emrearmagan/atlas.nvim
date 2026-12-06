@@ -1,6 +1,5 @@
 local TRANSPORT = "atlas.providers.forge.forgejo.api"
 local PIPELINES = "atlas.pulls.providers.forge.forgejo.api.pipelines"
-local REVIEWS = "atlas.pulls.providers.forge.forgejo.api.reviews"
 local PREFIX = "atlas.pulls.providers.forge.forgejo"
 
 local function cleanup()
@@ -32,7 +31,9 @@ describe("Forgejo pulls", function()
 
 	it("preserves multiline pending comments on either side of the diff", function()
 		local requests = {}
-		local reviews = load_api(REVIEWS, {
+		local reviews = require("atlas.pulls.providers.forge.api.reviews").new({
+			id = "forgejo",
+			name = "Forgejo",
 			url_encode = tostring,
 			request = function(method, endpoint, data, done)
 				table.insert(requests, { method = method, endpoint = endpoint, data = data })
@@ -45,7 +46,7 @@ describe("Forgejo pulls", function()
 				}, nil)
 				return { cancel = function() end }
 			end,
-		})
+		}, require("atlas.pulls.providers.forge.api.mapper").new("forgejo"))
 		local pr = {
 			id = 3,
 			repo_full_name = "owner/repo",

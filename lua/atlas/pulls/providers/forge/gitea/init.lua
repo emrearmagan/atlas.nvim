@@ -9,16 +9,16 @@
 ---@field labels PullsLabel[]
 
 local api = require("atlas.pulls.providers.forge.gitea.api")
-local comments_api = require("atlas.pulls.providers.forge.gitea.api.comments")
 local forge = require("atlas.pulls.providers.forge")
 local mapping = require("atlas.providers.forge.mapping")
 local query = require("atlas.pulls.providers.forge.query")
-local reviews_api = require("atlas.pulls.providers.forge.gitea.api.reviews")
 local service = require("atlas.providers.forge.gitea.api")
 
 require("atlas.pulls.providers.forge.gitea.config")
 
+local comments_api = api.comments
 local pullrequests_api = api.pullrequests
+local reviews_api = api.reviews
 
 return {
 	views = function()

@@ -9,16 +9,16 @@
 ---@field labels PullsLabel[]
 
 local api = require("atlas.pulls.providers.forge.forgejo.api")
-local comments_api = require("atlas.pulls.providers.forge.forgejo.api.comments")
 local forge = require("atlas.pulls.providers.forge")
 local mapping = require("atlas.providers.forge.mapping")
 local query = require("atlas.pulls.providers.forge.query")
-local reviews_api = require("atlas.pulls.providers.forge.forgejo.api.reviews")
 local service = require("atlas.providers.forge.forgejo.api")
 
 require("atlas.pulls.providers.forge.forgejo.config")
 
+local comments_api = api.comments
 local pullrequests_api = api.pullrequests
+local reviews_api = api.reviews
 
 ---@param opts { repo_slug: string, repo_root: string|nil, head: string, base: string, pr: PullRequest|nil }
 ---@param on_done fun(reviewers: PullsReviewerCandidate[]|nil, err: string|nil)
