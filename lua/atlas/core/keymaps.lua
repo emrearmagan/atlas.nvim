@@ -308,7 +308,6 @@ local config = require("atlas.config")
 ---| "editor.fields"
 ---| "editor.templates"
 ---| "editor.delete_template"
----| "editor.complete"
 
 ---@class AtlasKeymap
 ---@field key? string[]
