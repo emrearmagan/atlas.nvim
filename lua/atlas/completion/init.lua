@@ -1,5 +1,4 @@
 local M = {}
-local keymaps = require("atlas.core.keymaps")
 local logger = require("atlas.core.logger")
 local requests = require("atlas.core.requests")
 local shared = require("atlas.completion.sources")
@@ -211,50 +210,6 @@ local function prefetch(state)
 	return scope
 end
 
----@return boolean
-local function has_engine()
-	return package.loaded["blink.cmp"] ~= nil
-		or package.loaded["cmp"] ~= nil
-		or package.loaded["mini.completion"] ~= nil
-end
-
----@param buf integer
-local function native_fallback(buf)
-	vim.api.nvim_create_autocmd("InsertEnter", {
-		group = vim.api.nvim_create_augroup("AtlasCompletion" .. buf, { clear = true }),
-		buffer = buf,
-		once = true,
-		callback = function()
-			-- Completion plugins are often lazy-loaded on InsertEnter.
-			vim.schedule(function()
-				local native = require("atlas.config").options.ui.completion.native
-				if not vim.api.nvim_buf_is_valid(buf) or native == false or native ~= true and has_engine() then
-					return
-				end
-				local client = vim.lsp.get_clients({ bufnr = buf, name = require("atlas.lsp").name })[1]
-				if not client then
-					return
-				end
-				vim.bo[buf].completeopt = "menu,menuone,noselect,fuzzy"
-				vim.lsp.completion.enable(true, client.id, buf, {
-					autotrigger = true,
-					convert = function(item)
-						return {
-							word = item.textEdit and item.textEdit.newText,
-							kind = item.kind_icon,
-							kind_hlgroup = item.kind_hl,
-						}
-					end,
-				})
-				local keymap = keymaps.resolve("editor.complete")
-				for _, key in ipairs(keymap and keymap.key or {}) do
-					vim.keymap.set("i", key, vim.lsp.completion.get, { buffer = buf, desc = keymap.desc })
-				end
-			end)
-		end,
-	})
-end
-
 ---@param provider IssuesProvider|PullsProvider
 ---@param user AtlasUser|nil
 ---@return string|nil
@@ -286,7 +241,6 @@ function M.attach(buf, opts)
 	local state = { context = opts.context, sources = sources, enabled = opts.enabled }
 	local pending = prefetch(state)
 	require("atlas.lsp").attach(buf, { completion = state, on_detach = pending.cancel })
-	native_fallback(buf)
 end
 
 return M

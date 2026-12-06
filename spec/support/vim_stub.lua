@@ -194,6 +194,41 @@ _G.vim = {
 		return out
 	end,
 
+	tbl_deep_extend = function(behavior, ...)
+		assert(
+			behavior == "force" or behavior == "keep",
+			"vim.tbl_deep_extend: unsupported behavior " .. tostring(behavior)
+		)
+		local function mergeable(t)
+			return type(t) == "table" and (next(t) == nil or t[1] == nil)
+		end
+		local function merge(dst, src)
+			for k, v in pairs(src or {}) do
+				if mergeable(v) and mergeable(dst[k]) then
+					merge(dst[k], v)
+				elseif dst[k] == nil or behavior == "force" then
+					dst[k] = deepcopy(v)
+				end
+			end
+			return dst
+		end
+		local out = {}
+		for index = 1, select("#", ...) do
+			merge(out, select(index, ...))
+		end
+		return out
+	end,
+
+	tbl_get = function(t, ...)
+		for index = 1, select("#", ...) do
+			if type(t) ~= "table" then
+				return nil
+			end
+			t = t[select(index, ...)]
+		end
+		return t
+	end,
+
 	list_extend = function(dst, src)
 		for _, v in ipairs(src or {}) do
 			table.insert(dst, v)
