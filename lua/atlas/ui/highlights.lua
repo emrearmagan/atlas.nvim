@@ -204,6 +204,15 @@ local function links()
 		-- Logs
 		AtlasLogDebug = "AtlasTextMuted",
 
+		-- Diff file status
+		AtlasDiffAdded = "DiagnosticOk",
+		AtlasDiffModified = "DiagnosticWarn",
+		AtlasDiffDeleted = "DiagnosticError",
+		AtlasDiffRenamed = "DiagnosticInfo",
+		AtlasDiffCopied = "DiagnosticInfo",
+		AtlasDiffTypeChanged = "DiagnosticWarn",
+		AtlasDiffConflicted = "DiagnosticError",
+
 		-- Jira
 		AtlasJiraEpic = "AtlasLogWarn",
 		AtlasJiraChipParent = "AtlasJiraTheme",

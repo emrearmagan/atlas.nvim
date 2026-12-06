@@ -112,7 +112,7 @@ describe("worktree", function()
 			})
 
 			assert.equal("/var/tmp/abcdef0", dir)
-			assert.equal("owner/repo", seen.repo_full_name)
+			assert.equal("owner/repo", seen.pr.repo_full_name)
 			assert.equal("/home/dev/code/atlas.nvim", seen.repo_root)
 			assert.equal(DEFAULT, seen.dir)
 		end)
@@ -446,9 +446,8 @@ describe("worktree", function()
 
 			worktree.ensure({
 				repo_root = "/home/dev/code/atlas.nvim",
-				repo_full_name = "owner/repo",
-				pr_id = 7,
 				head_sha = "abcdef0123456789abcdef0123456789abcdef01",
+				pr = { repo_full_name = "owner/repo", id = 7 },
 				dir = dir,
 			}, {
 				on_create = function(ctx, done)
@@ -466,9 +465,8 @@ describe("worktree", function()
 			assert.same({
 				dir = dir,
 				repo_root = "/home/dev/code/atlas.nvim",
-				repo_full_name = "owner/repo",
-				pr_id = 7,
 				head_sha = "abcdef0123456789abcdef0123456789abcdef01",
+				pr = { repo_full_name = "owner/repo", id = 7 },
 			}, hook_ctx)
 		end)
 

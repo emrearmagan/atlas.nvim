@@ -1,7 +1,7 @@
+local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local info = require("atlas.ui.popups.info")
 local utils = require("atlas.ui.shared.utils")
-local has_devicons, devicons = pcall(require, "nvim-web-devicons")
 
 ---@class AtlasDiffExplorer
 ---@field buf integer
@@ -25,15 +25,25 @@ Explorer.__index = Explorer
 local namespace = vim.api.nvim_create_namespace("atlas.diff.explorer")
 local selection_namespace = vim.api.nvim_create_namespace("atlas.diff.explorer.selection")
 
-local statuses = {
-	added = { "A", "DiagnosticOk" },
-	modified = { "M", "DiagnosticWarn" },
-	deleted = { "D", "DiagnosticError" },
-	renamed = { "R", "DiagnosticInfo" },
-	copied = { "C", "DiagnosticInfo" },
-	type_changed = { "T", "DiagnosticWarn" },
-	conflicted = { "!", "DiagnosticError" },
+local status_highlights = {
+	added = "AtlasDiffAdded",
+	modified = "AtlasDiffModified",
+	deleted = "AtlasDiffDeleted",
+	renamed = "AtlasDiffRenamed",
+	copied = "AtlasDiffCopied",
+	type_changed = "AtlasDiffTypeChanged",
+	conflicted = "AtlasDiffConflicted",
 }
+
+---@param status string|nil
+---@return string[]
+local function status_marker(status)
+	local sign = status_highlights[status] and config.options.pulls.diff.signs[status]
+	if not sign then
+		return { "?", "AtlasTextMuted" }
+	end
+	return { sign, status_highlights[status] }
+end
 
 ---@param files AtlasDiffFile[]
 ---@param ignore_patterns string[]|nil
@@ -191,13 +201,9 @@ end
 ---@param file AtlasDiffFile
 local function file_chunks(state, file, prefix, available)
 	local name = file.path:match("[^/]+$") or file.path
-	local icon, icon_hl = icons.get("file")
-	if has_devicons then
-		local glyph, highlight = devicons.get_icon(name, nil, { default = true })
-		icon, icon_hl = glyph or icon, highlight or icon_hl
-	end
+	local icon, icon_hl = icons.file(name)
 
-	local marker = statuses[file.status] or { "?", "AtlasTextMuted" }
+	local marker = status_marker(file.status)
 	local suffix = {}
 	if file.binary then
 		suffix[#suffix + 1] = { "bin ", "AtlasTextMuted" }
@@ -241,7 +247,7 @@ local function file_chunks(state, file, prefix, available)
 
 	local label = vim.fn.strtrans(name)
 	if vim.fn.strdisplaywidth(label) + suffix_width + 1 > remaining then
-		suffix, suffix_width = { marker }, 1
+		suffix, suffix_width = { marker }, vim.fn.strdisplaywidth(marker[1])
 	end
 
 	label = utils.truncate(label, math.max(1, remaining - suffix_width - 1))
@@ -272,7 +278,7 @@ local function row_chunks(state, row, available)
 
 	if row.path then
 		local collapsed = state.collapsed[row.section][row.path]
-		local icon, highlight = icons.get(collapsed and "folder_closed" or "folder_open")
+		local icon, highlight = icons.directory(row.label, collapsed)
 		local label = utils.truncate(
 			vim.fn.strtrans(row.label),
 			math.max(1, available - vim.fn.strdisplaywidth(row.prefix .. icon) - 2)

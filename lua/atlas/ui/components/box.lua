@@ -1,13 +1,6 @@
 local M = {}
 
-local BORDER_TOP_LEFT = "╭"
-local BORDER_TOP_RIGHT = "╮"
-local BORDER_BOTTOM_LEFT = "╰"
-local BORDER_BOTTOM_RIGHT = "╯"
-local BORDER_HORIZONTAL = "─"
-local BORDER_VERTICAL = "│"
-
-local BORDER_V_BYTES = #BORDER_VERTICAL
+local border = require("atlas.ui.border")
 
 ---@class BoxContentGroup
 ---@field lines string[]
@@ -18,9 +11,11 @@ local BORDER_V_BYTES = #BORDER_VERTICAL
 ---@param opts { width: integer, padding_x?: integer, line_map?: table<integer, table>, line_offset?: integer }
 ---@return { lines: string[], highlights: table[], line_map: table<integer, table> }
 function M.render(groups, opts)
+	local chars = border.chars()
+	local vertical_bytes = #chars.vertical
 	local padding_x = opts.padding_x or 1
 	local outer_pad = string.rep(" ", padding_x)
-	local line_prefix = outer_pad .. BORDER_VERTICAL
+	local line_prefix = outer_pad .. chars.vertical
 	local line_prefix_width = vim.fn.strdisplaywidth(line_prefix)
 
 	local inner_width = math.max(4, opts.width - (padding_x * 2) - 2)
@@ -39,7 +34,7 @@ function M.render(groups, opts)
 	end
 
 	-- Top border
-	local top = outer_pad .. BORDER_TOP_LEFT .. string.rep(BORDER_HORIZONTAL, inner_width) .. BORDER_TOP_RIGHT
+	local top = outer_pad .. chars.top_left .. string.rep(chars.horizontal, inner_width) .. chars.top_right
 	table.insert(lines, top)
 	add_border_hl(#lines - 1, top)
 
@@ -47,16 +42,16 @@ function M.render(groups, opts)
 		if gi > 1 then
 			-- Separator between groups
 			local sep = outer_pad
-				.. BORDER_VERTICAL
+				.. chars.vertical
 				.. " "
-				.. string.rep(BORDER_HORIZONTAL, inner_width - 2)
+				.. string.rep(chars.horizontal, inner_width - 2)
 				.. " "
-				.. BORDER_VERTICAL
+				.. chars.vertical
 			table.insert(lines, sep)
 			add_border_hl(#lines - 1, sep)
 		end
 
-		local col_shift = padding_x + BORDER_V_BYTES + 1
+		local col_shift = padding_x + vertical_bytes + 1
 
 		for _, content_line in ipairs(group.lines or {}) do
 			local padded = " " .. content_line
@@ -64,20 +59,20 @@ function M.render(groups, opts)
 			if display_width < inner_width then
 				padded = padded .. string.rep(" ", inner_width - display_width)
 			end
-			local line = line_prefix .. padded .. BORDER_VERTICAL
+			local line = line_prefix .. padded .. chars.vertical
 			table.insert(lines, line)
 			local lnum = #lines - 1
 			-- Left border
 			table.insert(highlights, {
 				line = lnum,
 				start_col = padding_x,
-				end_col = padding_x + BORDER_V_BYTES,
+				end_col = padding_x + vertical_bytes,
 				hl_group = "AtlasBorder",
 			})
 			-- Right border
 			table.insert(highlights, {
 				line = lnum,
-				start_col = #line - BORDER_V_BYTES,
+				start_col = #line - vertical_bytes,
 				end_col = #line,
 				hl_group = "AtlasBorder",
 			})
@@ -103,7 +98,7 @@ function M.render(groups, opts)
 	end
 
 	-- Bottom border
-	local bottom = outer_pad .. BORDER_BOTTOM_LEFT .. string.rep(BORDER_HORIZONTAL, inner_width) .. BORDER_BOTTOM_RIGHT
+	local bottom = outer_pad .. chars.bottom_left .. string.rep(chars.horizontal, inner_width) .. chars.bottom_right
 	table.insert(lines, bottom)
 	add_border_hl(#lines - 1, bottom)
 
