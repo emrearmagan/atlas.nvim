@@ -20,6 +20,7 @@ describe("Jira completion", function()
 		source.complete(context, query, function(result, error)
 			items, err = result, error
 		end)
+		timers.fire()
 		return items, err
 	end
 
@@ -117,6 +118,14 @@ describe("Jira completion", function()
 		assert.equal("@Alice Smith", complete(context, "ali")[1].label)
 		assert.equal(5, #calls)
 		assert.truthy(calls[4].endpoint:find("projectKey=KAN", 1, true))
+	end)
+
+	it("searches again for longer queries because Jira can drop matches from a short page", function()
+		local context = { provider = "jira", project = "KAN" }
+		complete(context, "")
+		complete(context, "al")
+		assert.equal(2, #calls)
+		assert.truthy(calls[2].endpoint:find("query=al&", 1, true))
 	end)
 
 	it("caches empty results and retries failures", function()

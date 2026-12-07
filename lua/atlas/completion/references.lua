@@ -1,8 +1,7 @@
 local requests = require("atlas.core.requests")
+local search = require("atlas.completion.search")
 
 local M = {}
-
-M.SEARCH_DELAY_MS = 200
 
 ---@alias AtlasCompletionFetch fun(done: fun(items: AtlasCompletionItem[]|nil, err: string|nil)): { cancel: fun() }|nil
 
@@ -61,16 +60,7 @@ function M.complete(opts, query, done, request)
 	end
 
 	local function find(callback)
-		return cached(opts.cache, opts.key .. ":" .. query:lower(), function(fetched)
-			return requests.delay(M.SEARCH_DELAY_MS, function(delayed)
-				-- Engines like blink.cmp queue keystrokes behind a running request instead of cancelling it.
-				if request and request.stale() then
-					delayed(nil, nil)
-					return nil
-				end
-				return fetch(delayed)
-			end, fetched)
-		end, callback)
+		return cached(opts.cache, opts.key .. ":" .. query:lower(), search.delayed(fetch, request), callback)
 	end
 
 	local scope = requests.new()

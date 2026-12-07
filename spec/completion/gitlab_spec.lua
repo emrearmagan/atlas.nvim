@@ -59,6 +59,7 @@ describe("GitLab completion", function()
 			end,
 		}
 		package.loaded["atlas.providers.gitlab.users"] = {
+			MEMBERS_LIMIT = 100,
 			list_members = function(project, query, done)
 				calls.members = calls.members + 1
 				calls.member_args = { project, query }
@@ -118,6 +119,7 @@ describe("GitLab completion", function()
 			"Alice Smith",
 			function() end
 		)
+		timers.fire()
 		source.complete(
 			{ provider = "gitlab", issue = { key = "group/subgroup/project#42" } },
 			"Alice Smith",
@@ -127,20 +129,22 @@ describe("GitLab completion", function()
 				assert.equal("@alice", items[2].insert_text)
 			end
 		)
+		timers.fire()
 		assert.same({ path = "group/subgroup/project", iid = "42", isMergeRequest = false }, calls.participants[2])
 		assert.same({ "group/subgroup/project", "Alice Smith" }, calls.member_args)
 		assert.equal(2, calls.members)
 	end)
 
-	it("caches each query and retries failed requests", function()
+	it("reuses complete member lists for longer queries and retries failed requests", function()
 		local context = { provider = "gitlab", repository = "group/project" }
 		for _, query in ipairs({ "ali", "alice", "ali", "alice" }) do
 			source.complete(context, query, function(items, err)
 				assert.is_nil(err)
 				assert.equal("@alice", items[1].insert_text)
 			end)
+			timers.fire()
 		end
-		assert.equal(2, calls.members)
+		assert.equal(1, calls.members)
 
 		failure = "Request failed"
 		for _ = 1, 2 do
@@ -148,8 +152,9 @@ describe("GitLab completion", function()
 				assert.is_nil(items)
 				assert.equal(failure, err)
 			end)
+			timers.fire()
 		end
-		assert.equal(4, calls.members)
+		assert.equal(3, calls.members)
 	end)
 
 	it("fetches recent issue references using repository, MR, and issue contexts", function()

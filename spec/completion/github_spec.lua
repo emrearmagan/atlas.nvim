@@ -96,6 +96,7 @@ describe("GitHub completion", function()
 				assert.is_nil(err)
 				items = result
 			end)
+			timers.fire()
 		end
 		assert.same(
 			{ { label = "@alice", insert_text = "@alice", filter_text = "alice Alice", detail = "Alice" } },
@@ -151,7 +152,6 @@ describe("GitHub completion", function()
 		local cases = {
 			{ creation, "" },
 			{ pr, "" },
-			{ pr, "ali" },
 			{ { provider = "github", pr = { id = 43, repo_full_name = "acme/repo" } }, "" },
 			{ { provider = "github", pr = { id = 42, repo_full_name = "acme/other" } }, "" },
 		}
@@ -178,6 +178,73 @@ describe("GitHub completion", function()
 			assert.same(results[index], cached)
 		end
 		assert.equal(#cases, #calls)
+	end)
+
+	describe("user search", function()
+		local context = { provider = "github", repository = "acme/repo" }
+
+		local function complete(query, request)
+			local items, err
+			source.complete(context, query, function(result, error)
+				items, err = result, error
+			end, request)
+			return function()
+				assert.is_nil(err)
+				return items
+			end
+		end
+
+		local function full_page()
+			local users = {}
+			for index = 1, 50 do
+				users[index] = { id = "U" .. index, login = "dev" .. index, name = "Dev " .. index }
+			end
+			return users
+		end
+
+		it("reuses a list below the limit for longer queries without a request", function()
+			complete("")
+			local items = complete("ali")()
+			assert.equal(1, #calls)
+			assert.equal(0, #timers.pending())
+			assert.equal("@alice", items[1].insert_text)
+		end)
+
+		it("searches again after a delay while the list fills the limit", function()
+			repository_users = full_page()
+			complete("")
+			local result = complete("d")
+			assert.equal(1, #calls)
+			assert.equal(200, timers.pending()[1].ms)
+			timers.fire()
+			assert.equal(2, #calls)
+			assert.truthy(table.concat(calls[2], " "):find("search=d", 1, true))
+			assert.equal(50, #result())
+
+			repository_users = { { id = "U51", login = "disrupted", name = "Disrupted" } }
+			complete("dis")
+			timers.fire()
+			assert.equal(3, #calls)
+			assert.equal("@disrupted", complete("disr")()[1].insert_text)
+			assert.equal(3, #calls)
+		end)
+
+		it("shows the closest shorter list when the buffer changed during the delay", function()
+			repository_users = full_page()
+			complete("")
+			local result = complete("d", {
+				stale = function()
+					return true
+				end,
+			})
+			timers.fire()
+			assert.equal(1, #calls)
+			assert.equal(50, #result())
+
+			complete("d")
+			timers.fire()
+			assert.equal(2, #calls)
+		end)
 	end)
 
 	local fire = timers.fire
