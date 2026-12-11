@@ -27,7 +27,7 @@ describe("Bitbucket completion", function()
 		request_handle = { cancel = function() end }
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
-				return name
+				return name, "hl_" .. name
 			end,
 		}
 		pull_request = {
@@ -133,10 +133,11 @@ describe("Bitbucket completion", function()
 				assert.is_nil(err)
 				assert.same({
 					{
-						label = "pr #42",
+						label = "#42 Fix login",
+						icon = "pr",
+						icon_hl = "hl_pr",
 						insert_text = "pull request #42",
 						filter_text = "42 Fix login",
-						detail = "Fix login",
 					},
 				}, items)
 			end)
@@ -178,7 +179,7 @@ describe("Bitbucket completion", function()
 						"declined_pr #46",
 					},
 					vim.tbl_map(function(item)
-						return item.label
+						return item.icon .. " " .. item.label:match("^%S+")
 					end, items)
 				)
 			end)

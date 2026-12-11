@@ -29,7 +29,7 @@ describe("GitLab completion", function()
 		request_handle = { cancel = function() end }
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
-				return name
+				return name, "hl_" .. name
 			end,
 		}
 		package.loaded["atlas.providers.gitlab.client"] = {
@@ -160,10 +160,11 @@ describe("GitLab completion", function()
 				assert.is_nil(err)
 				assert.same({
 					{
-						label = "issue #42",
+						label = "#42 Fix login",
+						icon = "issue",
+						icon_hl = "hl_issue",
 						insert_text = "#42",
 						filter_text = "42 Fix login",
-						detail = "Fix login",
 					},
 				}, items)
 			end)
@@ -213,7 +214,7 @@ describe("GitLab completion", function()
 					assert.same(
 						case[3],
 						vim.tbl_map(function(item)
-							return item.label
+							return item.icon .. " " .. item.label:match("^%S+")
 						end, items)
 					)
 				end)

@@ -298,6 +298,8 @@ done(true, "Checks passed")
 
 Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
 
+While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Atlas provides these completions through an in-process language server named `atlas`. Issue and pull request items also carry their status icon and its highlight group in the keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`, `cmp.kind_hl_group`) read.
+
 ### Bookmarks
 
 <img alt="bookmarks" src="https://github.com/user-attachments/assets/c51d1fbd-29b3-41de-a398-122caf867447" />
@@ -1108,7 +1110,6 @@ keymaps = {
     fields = "gf", -- Jira only.
     templates = "gT",
     delete_template = "<C-d>",
-    complete = "<C-x><C-u>",
   },
   pulls = {
     open_diff = "gd",

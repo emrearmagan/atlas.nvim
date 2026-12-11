@@ -873,6 +873,15 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
 :Atlas create pr
         Create a pull request from the current branch.
 
+                                                        *atlas-completion*
+        In descriptions and comments, `#` completes issues and pull requests,
+        `@` mentions people and `:` inserts emoji. GitLab and Azure DevOps use
+        `!` for merge requests and pull requests. Atlas provides these through
+        an in-process language server named "atlas". Issue and pull request
+        items also carry their status icon and its highlight group in the
+        keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`,
+        `cmp.kind_hl_group`) read.
+
 :Atlas create issue [provider|.]
         Create an issue. Without a provider, it uses the only one that can
         create issues or asks you to choose. `.` uses the current repository's
@@ -995,7 +1004,6 @@ These `User` events fire after setup or cleanup completes:
         fields     = "gf", -- Jira only.
         templates  = "gT",
         delete_template = "<C-d>",
-        complete   = "<C-x><C-u>",
       },
       pulls = {
         open_diff              = "gd",
