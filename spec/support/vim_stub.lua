@@ -92,6 +92,10 @@ _G.vim = {
 		return value:match("^%s*(.-)%s*$")
 	end,
 
+	pesc = function(value)
+		return (value:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"))
+	end,
+
 	fs = {
 		basename = function(path)
 			return path:match("[^/]*$")
@@ -102,6 +106,20 @@ _G.vim = {
 		joinpath = function(...)
 			return (table.concat({ ... }, "/"):gsub("//+", "/"))
 		end,
+	},
+
+	lsp = {
+		protocol = {
+			CompletionItemKind = { Text = 1, Reference = 18 },
+			ErrorCodes = { MethodNotFound = -32601, InternalError = -32603, RequestCancelled = -32800 },
+			Methods = {
+				initialize = "initialize",
+				shutdown = "shutdown",
+				exit = "exit",
+				dollar_cancelRequest = "$/cancelRequest",
+				textDocument_completion = "textDocument/completion",
+			},
+		},
 	},
 
 	filetype = {

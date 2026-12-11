@@ -429,7 +429,6 @@ local defaults = {
 			fields = "gf",
 			templates = "gT",
 			delete_template = "<C-d>",
-			complete = "<C-x><C-u>",
 		},
 	},
 }
@@ -498,6 +497,14 @@ function M.setup(opts)
 	end
 	if #moved > 0 then
 		require("atlas.core.notify").warn(table.concat(moved, ", ") .. " moved to pulls.worktree")
+	end
+
+	--TODO: Remove at some point. keymaps.editor.complete triggered the old completion engine.
+	if vim.tbl_get(resolved, "keymaps", "editor", "complete") ~= nil then
+		M.options.keymaps.editor.complete = nil
+		require("atlas.core.notify").warn(
+			"keymaps.editor.complete was removed. Trigger completion with your completion plugin or <C-x><C-o>"
+		)
 	end
 
 	if M.options.ui.statusline.enable ~= false then
