@@ -9,12 +9,15 @@ local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
-local providers = require("atlas.providers")
 local reactions = require("atlas.ui.shared.reactions")
 local request_scope = require("atlas.core.requests")
 local suggestions = require("atlas.pulls.diff.suggestions")
 
 local M = {}
+
+-- What each comment key does when a note is under the cursor.
+---@type table<AtlasReviewActionId, AtlasDiffAction>
+local note_actions = {}
 
 ---@alias AtlasReviewActionId
 ---| "add_comment"
@@ -31,10 +34,6 @@ local M = {}
 ---| "approve"
 ---| "request_changes"
 ---| "add_note"
----| "edit_note"
----| "delete_note"
----| "toggle_note_resolved"
----| "note_to_comment"
 ---| "toggle_detail_panel"
 ---| "toggle_review_panel"
 ---| "toggle_commits"
@@ -145,15 +144,8 @@ local function review_context(context)
 		return nil
 	end
 
-	local provider = providers.load(pr.provider, "pulls")
-	if not provider then
-		notify.warn("Pull request provider is unavailable")
-		return nil
-	end
-	---@cast provider PullsProvider
-
 	return {
-		provider = provider,
+		provider = session.provider,
 		pr = pr,
 		current_user = session.current_user,
 		data = data,
@@ -229,8 +221,8 @@ M.add_note = {
 }
 
 ---@type AtlasDiffAction
-M.note_to_comment = {
-	id = "note_to_comment",
+note_actions.add_comment = {
+	id = "add_comment",
 	label = "Comment from note",
 	icon = icons.get("comment"),
 	is_available = function(context)
@@ -340,8 +332,8 @@ M.note_to_comment = {
 }
 
 ---@type AtlasDiffAction
-M.edit_note = {
-	id = "edit_note",
+note_actions.edit_comment = {
+	id = "edit_comment",
 	label = "Edit note",
 	icon = icons.get("edit", "actions"),
 	is_available = has_note,
@@ -366,8 +358,8 @@ M.edit_note = {
 }
 
 ---@type AtlasDiffAction
-M.delete_note = {
-	id = "delete_note",
+note_actions.delete_comment = {
+	id = "delete_comment",
 	label = "Delete note",
 	icon = icons.get("delete", "actions"),
 	confirm = "Delete note?",
@@ -392,8 +384,8 @@ M.delete_note = {
 }
 
 ---@type AtlasDiffAction
-M.toggle_note_resolved = {
-	id = "toggle_note_resolved",
+note_actions.toggle_resolved = {
+	id = "toggle_resolved",
 	label = "Toggle note resolved",
 	icon = icons.get("success", "actions"),
 	is_available = has_note,
@@ -421,9 +413,7 @@ M.toggle_note_resolved = {
 ---@param context AtlasDiffActionContext
 ---@return AtlasReactionsCapability|nil
 local function reactions_capability(context)
-	local pr = context.session.source.pr
-	local provider = pr and providers.load(pr.provider, "pulls")
-	---@cast provider PullsProvider|nil
+	local provider = context.session.provider
 	local comments = provider and provider.capabilities.comments
 	return comments and comments.reactions
 end
@@ -720,6 +710,14 @@ end
 function M.dispatch(id, context, on_done)
 	local function complete(result, err)
 		finish(context.session, on_done, result, err)
+	end
+
+	if context.note then
+		local note_action = note_actions[id]
+		if not note_action then
+			return false
+		end
+		return action_runner.run(note_action, context, complete)
 	end
 
 	local action = M[id]

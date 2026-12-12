@@ -4,7 +4,6 @@ local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
-local providers = require("atlas.providers")
 local review_actions = require("atlas.pulls.actions.review")
 local statusline = require("atlas.ui.statusline")
 local suggestions = require("atlas.pulls.diff.suggestions")
@@ -494,16 +493,15 @@ function M.close(owner)
 end
 
 ---@param owner integer
----@param pr PullRequest|nil
+---@param session AtlasDiffSessionInternal
 ---@param path string
 ---@param items AtlasDiffAnnotation[]
 ---@param on_action fun(action: AtlasReviewActionId, target: {comment?: PullsComment, note?: AtlasNote, pending?: boolean}, on_submit: fun())
-function M.open(owner, pr, path, items, on_action)
+function M.open(owner, session, path, items, on_action)
 	M.close()
 	local source_win = vim.api.nvim_get_current_win()
 
-	local provider = pr and providers.load(pr.provider, "pulls")
-	---@cast provider PullsProvider|nil
+	local provider = session.provider
 	local tasks = provider and provider.capabilities.tasks
 	local can_add_task = tasks and tasks.add_task ~= nil
 	local reviews = provider and provider.capabilities.reviews
@@ -623,31 +621,12 @@ function M.open(owner, pr, path, items, on_action)
 	local function action(name)
 		return function()
 			local entry = line_map[vim.api.nvim_win_get_cursor(win)[1]]
-			if not entry then
-				return
-			end
-
-			if entry.note then
-				if name == "toggle_resolved" then
-					on_action("toggle_note_resolved", { note = entry.note }, close)
-				elseif name == "edit_comment" or name == "delete_comment" then
-					local note_action = name == "edit_comment" and "edit_note" or "delete_note"
-					on_action(note_action, { note = entry.note }, close)
-				elseif name == "add_comment" then
-					on_action("note_to_comment", { note = entry.note, pending = pending_reviews }, close)
-				end
-			elseif entry.comment then
-				local target = entry.comment
-				local selected_action = name
-				if name == "toggle_resolved" then
-					selected_action = target.is_task and "toggle_task" or "toggle_resolved"
-					target = target.is_task and target or entry.thread_root
-				end
-				on_action(
-					selected_action,
-					{ comment = target, pending = name == "add_comment" and pending_reviews or nil },
-					close
-				)
+			if entry and (entry.note or entry.comment) then
+				on_action(name, {
+					note = entry.note,
+					comment = entry.comment,
+					pending = name == "add_comment" and pending_reviews or nil,
+				}, close)
 			end
 		end
 	end
