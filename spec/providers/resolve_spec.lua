@@ -119,8 +119,8 @@ describe("providers.resolve", function()
 			assert.are.equal("Unsupported Atlas URL", err)
 		end)
 
-		it("resolves URLs on every configured instance", function()
-			config.options.providers.github.instances = { work = { hostname = "github.company.test" } }
+		it("resolves URLs on every configured profile", function()
+			config.options.providers.github.profiles = { work = { hostname = "github.company.test" } }
 			for _, case in ipairs({
 				{ base .. "/pull/42", "github.com" },
 				{ "https://github.company.test/team/repo/pull/42", "github.company.test" },
@@ -212,8 +212,8 @@ describe("providers.resolve", function()
 			assert.are.equal("v1.0.0", assert(providers.resolve(base .. "/-/releases/v1.0.0")).id)
 		end)
 
-		it("resolves URLs and remotes on every configured instance with its base path", function()
-			config.options.providers.gitlab.instances = {
+		it("resolves URLs and remotes on every configured profile with its base path", function()
+			config.options.providers.gitlab.profiles = {
 				work = { base_url = "https://gitlab.example.com/gitlab", token = "token" },
 			}
 			config.options.providers.gitlab.base_url = "https://gitlab.com"
@@ -334,13 +334,13 @@ describe("providers.resolve", function()
 			)
 		end)
 
-		it("rejects other hosts unless they are configured as an instance", function()
+		it("rejects other hosts unless they are configured as a profile", function()
 			local value = "https://jira.other.example.com/browse/ATLAS-123"
 			local target, err = providers.resolve(value)
 			assert.is_nil(target)
 			assert.are.equal("Unsupported Atlas URL", err)
 
-			config.options.providers.jira.instances = {
+			config.options.providers.jira.profiles = {
 				work = { base_url = "https://jira.other.example.com", token = "token" },
 			}
 			target = providers.resolve(value)
@@ -400,13 +400,13 @@ describe("providers.resolve", function()
 			assert.is_nil(providers.resolve(base .. "/commits"))
 		end)
 
-		it("rejects other organizations unless they are configured as an instance", function()
+		it("rejects other organizations unless they are configured as a profile", function()
 			local value = "https://dev.azure.com/other/platform/_git/api/pullrequest/17"
 			local target, err = providers.resolve(value)
 			assert.is_nil(target)
 			assert.are.equal("Azure DevOps URL organization does not match providers.azure.base_url", err)
 
-			config.options.providers.azure.instances = {
+			config.options.providers.azure.profiles = {
 				other = { base_url = "https://dev.azure.com/other", token = "token" },
 			}
 			target = providers.resolve(value)

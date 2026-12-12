@@ -1,7 +1,7 @@
 local M = {}
 
 local config = require("atlas.config")
-local instances = require("atlas.providers.instances")
+local profiles = require("atlas.providers.profiles")
 local http = require("atlas.core.http")
 local memory_cache = require("atlas.core.memory_cache")
 local cache = require("atlas.core.cache")
@@ -86,7 +86,7 @@ end
 ---@param key string
 ---@return string
 local function cache_key(key)
-	return "gitlab:" .. (instances.active("gitlab") or "default") .. ":" .. key
+	return "gitlab:" .. profiles.used("gitlab") .. ":" .. key
 end
 
 ---@param key string

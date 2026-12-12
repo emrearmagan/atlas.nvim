@@ -10,7 +10,7 @@ CONTENTS                                                       *atlas-contents*
   2. Installation ........................... |atlas-installation|
      Requirements ........................... |atlas-requirements|
   3. Configuration .......................... |atlas-configuration|
-     Multiple instances ..................... |atlas-instances|
+     Profiles ............................... |atlas-profiles|
      Statusline ............................. |atlas-statusline|
      Custom actions ......................... |atlas-custom-actions|
   4. Pulls .................................. |atlas-pulls|
@@ -99,7 +99,7 @@ up and what's missing.
       listed_buffer = false,
     },
 
-    -- See |atlas-instances| to add more accounts or servers per provider.
+    -- See |atlas-profiles| to add more accounts or servers per provider.
     providers = {
       ---@type AtlasBitbucketConfig
       bitbucket = {
@@ -148,19 +148,21 @@ up and what's missing.
 <
 
 ------------------------------------------------------------------------------
-MULTIPLE INSTANCES                                           *atlas-instances*
+PROFILES                                                      *atlas-profiles*
 
-Each provider can list more `instances`, for example a company GitLab next to
-gitlab.com. An instance takes the same fields as its provider. Switch between
-them with `:Atlas switch`, or `:Atlas open` a link of another instance to switch
-to it. A view with `instance = "work"` only shows while that instance is active.
+Each provider can list `profiles`, for example a company GitLab next to
+gitlab.com. A profile takes the same fields as its provider.
+`:Atlas switch work` makes every provider with a `work` profile use it, the
+others keep their own config. `:Atlas open` a link of another profile to
+switch to it. A view with `profile = "work"` only shows while that profile is
+active.
 
 >lua
   providers = {
     gitlab = {
       base_url = "https://gitlab.com",
       token = vim.env.GITLAB_TOKEN,
-      instances = {
+      profiles = {
         work = {
           base_url = "https://gitlab.company.com",
           token = vim.env.GITLAB_WORK_TOKEN,
@@ -504,7 +506,7 @@ Uses the `gh` CLI. No tokens to configure in the plugin - run
           search = "author:@me sort:updated-desc" },
         { name = "Team",   key = "2", layout = "compact",
           search = "org:your-org sort:updated-desc",
-          instance = "work" }, -- Only shown while the work instance is active.
+          profile = "work" }, -- Only shown while the work profile is active.
         { name = "Repo",   key = "3", layout = "grouped",
           search = "repo:your-org/your-repo" },
       },
@@ -544,7 +546,7 @@ Bitbucket Cloud only. Auth uses an API token.
           key    = "1",
           layout = "grouped",
           search = 'project:your-workspace/TEAM destination.branch.name = "main"',
-          instance = "work", -- Only shown while the work instance is active.
+          profile = "work", -- Only shown while the work profile is active.
         },
       },
       bookmarks = {
@@ -581,7 +583,7 @@ self-hosted URL.
           target_branch = "main" },
         -- Projects directly in a group:
         { name = "GitLab Org", key = "O", group = "gitlab-org",
-          instance = "work" }, -- Only shown while the work instance is active.
+          profile = "work" }, -- Only shown while the work profile is active.
       },
       bookmarks = {
         -- key   = "S",      -- default
@@ -621,7 +623,7 @@ AZURE DEVOPS PULLS                                          *atlas-pulls-azure*
           extra_params = {
             ["searchCriteria.targetRefName"] = "refs/heads/main",
           },
-          instance = "work", -- Only shown while the work instance is active.
+          profile = "work", -- Only shown while the work profile is active.
         },
       },
     },
@@ -689,7 +691,7 @@ overview tab can toggle between Markdown and ADF to inspect the conversion.
           jql = "project = KAN AND assignee = currentUser() ORDER BY updated DESC" },
         { name = "Team Board", key = "T", layout = "compact",
           jql = "project = KAN ORDER BY updated DESC",
-          instance = "work" }, -- Only shown while the work instance is active.
+          profile = "work" }, -- Only shown while the work profile is active.
       },
       bookmarks = {
         -- key   = "J",   -- default
@@ -777,7 +779,7 @@ issue search expression.
           search = "author:@me is:open" },
         { name = "Mentions", key = "3", layout = "plain",
           search = "mentions:@me is:open",
-          instance = "work" }, -- Only shown while the work instance is active.
+          profile = "work" }, -- Only shown while the work profile is active.
       },
       bookmarks = {
         -- key   = "S",      -- default
@@ -810,7 +812,7 @@ Uses the shared `providers.gitlab` authentication from |atlas-configuration|.
           scope = "created_by_me", state = "opened" },
         { name = "All open", key = "3",
           scope = "all", state = "opened",
-          instance = "work" }, -- Only shown while the work instance is active.
+          profile = "work" }, -- Only shown while the work profile is active.
       },
       bookmarks = {
         -- key   = "S",      -- default
@@ -846,7 +848,7 @@ Comments: https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/g
           key = "1",
           project = "YourProject",
           -- current_repo = true, -- Use the project of the local repository instead of project.
-          -- instance = "work", -- Only shown while the work instance is active.
+          -- profile = "work", -- Only shown while the work profile is active.
           search = [[
             SELECT [System.Id] FROM WorkItems
             WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me
@@ -941,8 +943,8 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         Clear all Atlas data, or only cached data and cloned repositories,
         notes, locally saved reviewed file marks, or locally starred items.
 
-:Atlas switch [provider] [instance]
-        Switch a provider to another configured instance.
+:Atlas switch [profile]
+        Switch every provider to a profile.
 
 :Atlas logs
         Toggle the Atlas log buffer.

@@ -1,3 +1,3 @@
 ---@class AtlasGitHubConfig : AtlasProviderConfig
 ---@field hostname string|nil GitHub hostname; defaults to GH_HOST, then github.com.
----@field instances table<string, AtlasGitHubConfig>|nil
+---@field profiles table<string, AtlasGitHubConfig>|nil

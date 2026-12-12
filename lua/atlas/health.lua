@@ -1,8 +1,8 @@
 local M = {}
 
 local config = require("atlas.config")
-local instances = require("atlas.providers.instances")
 local keymaps = require("atlas.core.keymaps")
+local profiles = require("atlas.providers.profiles")
 local providers = require("atlas.providers")
 local diff_keymaps = require("atlas.pulls.diff.keymaps")
 local has_codediff, codediff = pcall(require, "codediff.config")
@@ -53,16 +53,16 @@ end
 ---@return { options: table, path: string, label: string }[]
 local function provider_configs(id)
 	local name = providers[id].name
-	return vim.tbl_map(function(instance)
-		if instance.name == "default" then
-			return { options = instance.options, path = "providers." .. id, label = name }
+	return vim.tbl_map(function(profile)
+		if profile.name == "default" then
+			return { options = profile.options, path = "providers." .. id, label = name }
 		end
 		return {
-			options = instance.options,
-			path = string.format("providers.%s.instances.%s", id, instance.name),
-			label = name .. " " .. instance.name,
+			options = profile.options,
+			path = string.format("providers.%s.profiles.%s", id, profile.name),
+			label = name .. " " .. profile.name,
 		}
-	end, instances.list(id))
+	end, profiles.list(id))
 end
 
 ---@param id AtlasProviderId

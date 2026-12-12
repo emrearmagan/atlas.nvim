@@ -12,7 +12,7 @@
 ---@field current_page integer
 ---@field page_history PullsPage[]
 ---@field provider PullsProvider|nil
----@field instance string|nil
+---@field profile string|nil
 ---@field starred_items AtlasStarredItem[]
 ---@field reloading_pr_keys table<string, boolean>
 ---@field reload_spinner_frame string
@@ -30,7 +30,7 @@ local M = {
 	current_page = 1,
 	page_history = {},
 	provider = nil,
-	instance = nil,
+	profile = nil,
 	starred_items = {},
 	reloading_pr_keys = {},
 	reload_spinner_frame = "⠋",

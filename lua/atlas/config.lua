@@ -15,7 +15,7 @@
 ---@field layout AtlasPullsViewLayout|nil
 ---@field current_repo boolean|nil
 ---@field search string|nil
----@field instance "default"|string|nil
+---@field profile "default"|string|nil
 ---@field _states PullsStateFilter[]|nil
 
 ---@class AtlasIssuesViewConfig
@@ -23,7 +23,7 @@
 ---@field key string|nil
 ---@field layout AtlasIssuesViewLayout|nil
 ---@field search string|nil
----@field instance "default"|string|nil
+---@field profile "default"|string|nil
 
 ---@class AtlasPullsRepoConfig
 ---@field settings table<string, AtlasPullsRepoSettings>|nil
@@ -473,7 +473,7 @@ end
 ---@param id AtlasProviderId
 ---@return table|nil
 function M.provider_options(id)
-	return require("atlas.providers.instances").options(id)
+	return require("atlas.providers.profiles").options(id)
 end
 
 ---@param id AtlasProviderId
@@ -520,8 +520,8 @@ function M.setup(opts)
 	for _, options in pairs(M.options.providers or {}) do
 		if type(options) == "table" then
 			normalize_base_url(options)
-			for _, instance in pairs(options.instances or {}) do
-				normalize_base_url(instance)
+			for _, profile in pairs(options.profiles or {}) do
+				normalize_base_url(profile)
 			end
 		end
 	end

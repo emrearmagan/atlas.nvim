@@ -23,7 +23,7 @@ M.statusline = statusline.new({
 		end,
 		components.user,
 		function()
-			return issues_state.instance
+			return issues_state.profile
 		end,
 		function(ctx)
 			if vim.bo[ctx.buf].filetype == "atlas-ui.detail" then

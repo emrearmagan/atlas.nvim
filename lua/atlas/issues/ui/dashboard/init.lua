@@ -11,7 +11,7 @@ local detail = require("atlas.issues.ui.detail")
 local detail_window = require("atlas.issues.ui.detail.window")
 local starred = require("atlas.core.starred")
 local bookmarks = require("atlas.ui.shared.bookmarks")
-local instances = require("atlas.providers.instances")
+local profiles = require("atlas.providers.profiles")
 local notifications = require("atlas.ui.notifications")
 local ns = vim.api.nvim_create_namespace("atlas.ui")
 
@@ -97,14 +97,14 @@ end
 ---@param provider IssuesProvider
 ---@param opts { initial_view: IssuesViewConfig|nil }|nil
 function M.init(provider, opts)
-	local instance = instances.active(provider.id)
-	if state.provider ~= provider or state.instance ~= instance then
+	local profile = profiles.active()
+	if state.provider ~= provider or state.profile ~= profile then
 		state.current_user = nil
 	end
 	state.provider = provider
-	state.instance = instance
+	state.profile = profile
 	state.views = vim.tbl_filter(function(view)
-		return view.instance == nil or view.instance == (instance or "default")
+		return view.profile == nil or view.profile == (profile or "default")
 	end, provider.views())
 	state.query = ""
 	state.error = nil

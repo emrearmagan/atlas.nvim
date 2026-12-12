@@ -1,7 +1,7 @@
 local M = {}
 
 local config = require("atlas.config")
-local instances = require("atlas.providers.instances")
+local profiles = require("atlas.providers.profiles")
 
 ---@class AtlasParsedUrl
 ---@field host string
@@ -70,8 +70,8 @@ end
 ---@return AtlasParsedUrl[]
 function M.configured_bases(provider)
 	local bases = {}
-	for _, instance in ipairs(instances.list(provider)) do
-		local base = instance.options.base_url and M.parse(instance.options.base_url)
+	for _, profile in ipairs(profiles.list(provider)) do
+		local base = profile.options.base_url and M.parse(profile.options.base_url)
 		if base then
 			table.insert(bases, base)
 		end
@@ -108,8 +108,8 @@ end
 ---@param host string
 ---@return string
 function M.base_url(provider, host)
-	for _, instance in ipairs(instances.list(provider)) do
-		local configured = (instance.options.base_url or ""):gsub("/+$", "")
+	for _, profile in ipairs(profiles.list(provider)) do
+		local configured = (profile.options.base_url or ""):gsub("/+$", "")
 		local base = configured ~= "" and M.parse(configured)
 		if base and base.host == host then
 			return configured
