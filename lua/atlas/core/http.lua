@@ -297,4 +297,14 @@ function M.download(url, headers, callback)
 	end, true, false, path)
 end
 
+---@param url string
+---@param headers table<string, string>
+---@param callback fun(location?: string, err?: string)
+---@return { job_id: integer, cancel: fun() }
+function M.redirect_location(url, headers, callback)
+	return curl_fetch("GET", url, headers, nil, function(_, _, err, response_headers)
+		callback(response_headers and response_headers.location, err)
+	end, false, true, "/dev/null")
+end
+
 return M

@@ -176,7 +176,7 @@ function M.register(buf)
 
 				local url = utils.image_at_cursor(win)
 				if url then
-					image.open(url, { provider = provider.id, repo = pr.repo_full_name })
+					image.open(url, { provider = provider.id, ref = pr.repo_full_name })
 					return
 				end
 

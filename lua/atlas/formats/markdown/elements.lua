@@ -48,6 +48,8 @@ local function parse_link(text, is_image)
 
 		label = "󰋩 " .. label
 		style = "image"
+	elseif url:match("^atlas%-media:") then
+		label = icons.get("file") .. " " .. label
 	elseif label:match("^!%b[]%b()$") then
 		local image = parse_link(label, true)
 		label = image.text

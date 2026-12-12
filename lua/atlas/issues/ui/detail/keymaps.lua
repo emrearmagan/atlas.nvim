@@ -194,7 +194,7 @@ function M.register(buf)
 
 				local url = utils.image_at_cursor(win)
 				if url then
-					image.open(url, { provider = provider.id, repo = issue.key:match("^(.-)#%d+$") })
+					image.open(url, { provider = provider.id, ref = issue.key })
 					return
 				end
 

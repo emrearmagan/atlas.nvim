@@ -124,7 +124,7 @@ local function extension(content)
 end
 
 ---@param url string
----@param opts { provider: AtlasProviderId, repo?: string }
+---@param opts { provider: AtlasProviderId, ref?: string }
 function M.open(url, opts)
 	if not image_module() then
 		vim.ui.open(url)
@@ -145,7 +145,7 @@ function M.open(url, opts)
 	utils.buffer.center_message(buf, win, loading:text("Loading image..."))
 	loading:start()
 
-	local request = require("atlas.providers").download_image(opts.provider, url, opts.repo, function(content, err)
+	local request = require("atlas.providers").download_image(opts.provider, url, opts.ref, function(content, err)
 		loading:stop()
 		if not content then
 			vim.api.nvim_win_close(win, true)

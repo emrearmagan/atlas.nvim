@@ -142,13 +142,14 @@ end
 M.url_encode = utils.url_encode
 
 ---@param url string
----@param project string|nil
+---@param ref string|nil
 ---@param on_done fun(content?: string, err?: string)
 ---@return { job_id: integer, cancel: fun() }
-function M.download_image(url, project, on_done)
+function M.download_image(url, ref, on_done)
 	local base = M.base_url()
 	local path = url:sub(1, #base + 1) == base .. "/" and url:sub(#base + 1) or url
 	local owner, secret, file = path:match("^/(.-)/?uploads/(%x+)/([^/?#]+)$")
+	local project = ref and (ref:match("^(.-)#%d+$") or ref)
 	local id = owner and owner ~= "" and (owner:match("^%-/project/(%d+)$") or owner) or project
 	if not secret or not id then
 		return http.download(url, {}, on_done)

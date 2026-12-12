@@ -202,10 +202,13 @@ describe("Jira ADF to Markdown", function()
 		}, "![](https://img.png)")
 		converts({
 			{ type = "mediaGroup", content = { { type = "media", attrs = { id = "file-id", type = "file" } } } },
-		}, "[Attachment]")
+		}, "[Attachment](atlas-media:file-id)")
+		converts({
+			{ type = "mediaSingle", content = { { type = "media", attrs = { id = "file-id", type = "file" } } } },
+		}, "![Attachment](atlas-media:file-id)")
 		converts({
 			paragraph({ { type = "mediaInline", attrs = { id = "file-id", type = "file", alt = "logs.txt" } } }),
-		}, "[logs.txt]")
+		}, "[logs.txt](atlas-media:file-id)")
 	end)
 
 	it("converts tables", function()

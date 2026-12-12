@@ -25,6 +25,16 @@ describe("Jira issue mapping", function()
 		raw.fields.description = { type = "doc", version = 1, content = {} }
 		raw.fields.labels = { "backend" }
 		raw.fields.customfield_10038 = { value = "Platform" }
+		raw.fields.attachment = {
+			{
+				id = "10000",
+				filename = "screen.png",
+				mimeType = "image/png",
+				size = 7855,
+				content = "https://example.atlassian.net/rest/api/3/attachment/content/10000",
+				created = "2026-01-01T10:00:00.000+0000",
+			},
+		}
 
 		local details = mapper.to_issue_details(raw, {
 			customfield_10038 = {
@@ -37,6 +47,16 @@ describe("Jira issue mapping", function()
 
 		assert.same(raw.fields.description, details.raw_description)
 		assert.same({ { name = "backend" } }, details.labels)
+		assert.same({
+			{
+				id = "10000",
+				filename = "screen.png",
+				mime_type = "image/png",
+				size = 7855,
+				url = "https://example.atlassian.net/rest/api/3/attachment/content/10000",
+				created_at = "2026-01-01T10:00:00.000+0000",
+			},
+		}, details.attachments)
 		assert.same({
 			{
 				name = "Team",
