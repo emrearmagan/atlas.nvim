@@ -161,7 +161,8 @@ function Session.new(source, root, base, head, opts, on_done)
 		---@cast provider PullsProvider
 		local capabilities = provider.capabilities
 		session.review_context = capabilities.reviews and { reviewed_files = {}, outdated_files = {} } or nil
-		starts = review_starts(pr, root, assert(head))
+		---@cast head string
+		starts = review_starts(pr, root, head)
 		if capabilities.reviews and not capabilities.reviews.set_files_reviewed then
 			starts.reviewed = function(done)
 				done(reviewed_store.read(pr))
