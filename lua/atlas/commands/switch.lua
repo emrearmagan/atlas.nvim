@@ -6,6 +6,7 @@ local notify = require("atlas.core.notify")
 local providers = require("atlas.providers")
 local pulls_state = require("atlas.pulls.state")
 local pulls_window = require("atlas.pulls.ui.dashboard.window")
+local url = require("atlas.providers.url")
 
 local M = {}
 
@@ -50,6 +51,30 @@ local function switch(id, name)
 		if dashboard.window.buf() and dashboard.state.provider and dashboard.state.provider.id == id then
 			require("atlas").open(dashboard.domain, id)
 		end
+	end
+end
+
+---@param target AtlasTarget
+function M.target(target)
+	local parsed = url.parse(target.url)
+	local active = instances.active(target.provider) or "default"
+	local hosts = target.provider == "github" and require("atlas.providers.github.client").hostnames() or {}
+	local found = nil
+
+	for index, instance in ipairs(instances.list(target.provider)) do
+		local address = hosts[index] and "https://" .. hosts[index] or instance.options.base_url
+		local base = address and url.parse(address)
+
+		if parsed and base and url.relative_path(parsed, base) then
+			if instance.name == active then
+				return
+			end
+			found = found or instance.name
+		end
+	end
+
+	if found then
+		switch(target.provider, found)
 	end
 end
 
@@ -107,9 +132,9 @@ function M.run(id, name)
 		format_item = function(item)
 			local marker = item.active and icons.get("dot") or " "
 			local label = providers[item.provider].name .. "  " .. item.instance.name
-			local url = item.instance.options.base_url or item.instance.options.hostname or ""
-			return string.format("%s %s  %s", marker, label, url),
-				{ { marker .. " ", "AtlasTextPositive" }, { label }, { "  " .. url, "AtlasTextMuted" } }
+			local address = item.instance.options.base_url or item.instance.options.hostname or ""
+			return string.format("%s %s  %s", marker, label, address),
+				{ { marker .. " ", "AtlasTextPositive" }, { label }, { "  " .. address, "AtlasTextMuted" } }
 		end,
 		on_select = function(item)
 			if item then

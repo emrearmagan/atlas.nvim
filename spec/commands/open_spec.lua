@@ -162,7 +162,14 @@ describe("commands.open", function()
 		local checks = pr .. "/checks"
 		local run = "https://github.com/owner/repo/actions/runs/9"
 		local releases = "https://github.com/owner/repo/releases"
-		resolved[pr] = { provider = "github", domain = "pulls", entity = "pr", id = 42, repo_full_name = "owner/repo" }
+		resolved[pr] = {
+			provider = "github",
+			domain = "pulls",
+			entity = "pr",
+			url = pr,
+			id = 42,
+			repo_full_name = "owner/repo",
+		}
 		resolved[checks] = vim.tbl_extend("force", resolved[pr], { url = checks, page = "builds" })
 		resolved[run] = { provider = "github", domain = "pulls", entity = "pipeline", url = run }
 		resolved[releases] = {

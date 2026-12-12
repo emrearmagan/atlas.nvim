@@ -1,5 +1,7 @@
 local config = require("atlas.config")
 local instances = require("atlas.providers.instances")
+package.loaded["atlas.core.notify"] = { info = function() end }
+local switch = require("atlas.commands.switch")
 
 describe("providers.instances", function()
 	local original_options
@@ -43,5 +45,26 @@ describe("providers.instances", function()
 
 		assert.is_true(instances.use("gitlab", "default"))
 		assert.equal("https://gitlab.com", instances.options("gitlab").base_url)
+	end)
+
+	it("switches to the instance serving a URL and keeps the active one when several serve it", function()
+		config.options.providers.gitlab.instances.personal = { base_url = "https://gitlab.com", token = "token" }
+		local function open(host)
+			switch.target({
+				provider = "gitlab",
+				domain = "pulls",
+				entity = "repo",
+				host = host,
+				url = "https://" .. host .. "/group/repo",
+			})
+			return instances.active("gitlab") or "default"
+		end
+
+		assert.equal("work", open("gitlab.example.com"))
+		assert.equal("default", open("gitlab.com"))
+		assert.equal("default", open("other.example.com"))
+
+		instances.use("gitlab", "personal")
+		assert.equal("personal", open("gitlab.com"))
 	end)
 end)
