@@ -132,6 +132,38 @@ end
 
 -- Header rendering
 
+---@param item AtlasThreadItem
+---@param max_width? integer
+---@return [string, string|nil][]
+function M.header_chunks(item, max_width)
+	local author = tostring(item.author or "")
+	if author == "" then
+		author = "Unknown"
+	end
+
+	local chunks = {}
+	local room = (max_width or math.huge) - vim.api.nvim_strwidth(author) - 2
+	if item.icon and item.icon ~= "" then
+		table.insert(chunks, { item.icon, item.icon_hl })
+		table.insert(chunks, { " " })
+		room = room - vim.api.nvim_strwidth(item.icon) - 1
+	end
+	table.insert(chunks, { author, item.author_hl or default_author_hl(author) })
+
+	local name_end = #chunks
+	for _, chunk in ipairs(item.additional or {}) do
+		local text = utils.truncate(chunk[1], room)
+		if text ~= "" then
+			if #chunks == name_end then
+				table.insert(chunks, { "  " })
+			end
+			table.insert(chunks, { text, chunk[2] })
+			room = room - vim.api.nvim_strwidth(text)
+		end
+	end
+	return chunks
+end
+
 ---@param lines string[]
 ---@param spans AtlasThreadSpan[]
 ---@param line_map table<integer, AtlasThreadLineMap>
@@ -144,27 +176,6 @@ local function render_header(lines, spans, line_map, item, depth, pfx, opts, wid
 	local header = pfx.meta_prefix
 	local col_markers = {} -- { {start, end, hl} }
 
-	local icon = item.icon or ""
-	if icon ~= "" then
-		local icon_start = #header
-		header = header .. icon .. " "
-		local hl = item.icon_hl
-		if hl then
-			col_markers[#col_markers + 1] = { icon_start, icon_start + #icon, hl }
-		end
-	end
-
-	local author = tostring(item.author or "")
-	if author == "" then
-		author = "Unknown"
-	end
-	local author_start = #header
-	header = header .. author
-	local author_hl = item.author_hl or default_author_hl(author)
-	if author_hl and author_hl ~= "" then
-		col_markers[#col_markers + 1] = { author_start, #header, author_hl }
-	end
-
 	local right_chunks = item.right_text or {}
 	local right_text = ""
 	for _, chunk in ipairs(right_chunks) do
@@ -172,29 +183,12 @@ local function render_header(lines, spans, line_map, item, depth, pfx, opts, wid
 	end
 	local right_text_dw = right_text ~= "" and (2 + vim.api.nvim_strwidth(right_text)) or 0
 
-	local additional_chunks = item.additional or {}
-	local additional = ""
-	for _, chunk in ipairs(additional_chunks) do
-		additional = additional .. chunk[1]
-	end
-	local available = width - opts.padding_x - vim.api.nvim_strwidth(header) - 2 - right_text_dw
-	if available <= 0 then
-		additional = ""
-	elseif vim.api.nvim_strwidth(additional) > available then
-		additional = utils.truncate(additional, available)
-	end
-	if additional ~= "" then
-		local add_start = #header + 2
-		header = header .. "  " .. additional
-		local offset = 0
-		for _, chunk in ipairs(additional_chunks) do
-			local chunk_end = offset + #chunk[1]
-			local end_col = math.min(chunk_end, #additional)
-			if offset < end_col then
-				col_markers[#col_markers + 1] = { add_start + offset, add_start + end_col, chunk[2] }
-			end
-			offset = chunk_end
+	local available = width - opts.padding_x - vim.api.nvim_strwidth(header) - right_text_dw
+	for _, chunk in ipairs(M.header_chunks(item, available)) do
+		if chunk[2] and chunk[2] ~= "" then
+			col_markers[#col_markers + 1] = { #header, #header + #chunk[1], chunk[2] }
 		end
+		header = header .. chunk[1]
 	end
 
 	if right_text ~= "" then

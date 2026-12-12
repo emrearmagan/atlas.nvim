@@ -261,16 +261,19 @@ node_handlers.media = function(node)
 	if attrs.url then
 		return "![" .. (attrs.alt or "") .. "](" .. attrs.url .. ")"
 	end
-	-- No media link yet. We'd need to fetch the issue's attachment metadata
-	-- and pass it to the parser to map the media ID to a URL.
-	return "[" .. (attrs.alt or "Attachment") .. "]"
+	return "[" .. (attrs.alt or "Attachment") .. "](atlas-media:" .. tostring(attrs.id or "") .. ")"
 end
 
 node_handlers.mediaInline = node_handlers.media
 node_handlers.mediaGroup = node_handlers.doc
 
 -- { "type": "mediaSingle", "content": [{ "type": "media", ... }] }
+-- mediaSingle holds an image or video, so its file renders as an image.
 node_handlers.mediaSingle = function(node, convert_node)
+	local media = (node.content or {})[1]
+	if media and media.type == "media" and not (media.attrs or {}).url then
+		return "!" .. node_handlers.media(media)
+	end
 	return collect_children(node, convert_node)
 end
 

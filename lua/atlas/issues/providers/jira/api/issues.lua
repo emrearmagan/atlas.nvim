@@ -41,8 +41,18 @@ end
 ---@param extra_fields string[]
 ---@return string[]
 local function detail_fields(extra_fields)
-	local fields =
-		{ "summary", "description", "issuetype", "labels", "status", "priority", "assignee", "reporter", "watches" }
+	local fields = {
+		"summary",
+		"description",
+		"issuetype",
+		"labels",
+		"status",
+		"priority",
+		"assignee",
+		"reporter",
+		"watches",
+		"attachment",
+	}
 	vim.list_extend(fields, extra_fields)
 	return fields
 end

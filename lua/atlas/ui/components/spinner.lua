@@ -70,6 +70,9 @@ function M.create(opts)
 			0,
 			self.interval_ms,
 			vim.schedule_wrap(function()
+				if self.timer == nil then
+					return
+				end
 				self.frame_index = (self.frame_index % #FRAMES) + 1
 				if self.on_tick then
 					self.on_tick(self:current_frame())

@@ -2,8 +2,10 @@ local M = {}
 
 local cache = require("atlas.core.cache")
 local config = require("atlas.config")
+local http = require("atlas.core.http")
 local logger = require("atlas.core.logger")
 local memory = require("atlas.core.memory_cache")
+local request_scope = require("atlas.core.requests")
 
 local DEFAULT_HOST = "github.com"
 local DEFAULT_CACHE_TTL = 300
@@ -218,6 +220,30 @@ end
 
 function M.gh_text(args, callback, ctx)
 	return run(args, false, callback, ctx)
+end
+
+---@param url string
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(url, on_done)
+	local host = "https://" .. M.hostname() .. "/"
+	if url:sub(1, #host) ~= host then
+		return http.download(url, {}, on_done)
+	end
+
+	local scope = request_scope.new()
+	scope.run(function(done)
+		return M.gh_text({ "auth", "token" }, done, { action = "Load image token" })
+	end, function(token, err)
+		if not token then
+			on_done(nil, err)
+			return
+		end
+		scope.run(function(done)
+			return http.download(url, { Authorization = "token " .. vim.trim(token) }, done)
+		end, on_done)
+	end)
+	return scope
 end
 
 function M.api(method, endpoint, callback, ctx)

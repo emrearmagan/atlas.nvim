@@ -30,6 +30,15 @@
 ---@field options { id: string, name: string }[]
 ---@field initial JiraFieldValue|nil
 
+---@class JiraIssueAttachment
+---@field id string
+---@field filename string
+---@field mime_type string
+---@field size integer
+---@field url string
+---@field author AtlasUser|nil
+---@field created_at string
+
 ---@class JiraIssueDetails : IssueDetails
 ---@field type IssueType|nil
 ---@field status string|nil
@@ -37,6 +46,7 @@
 ---@field reporter AtlasUser|nil
 ---@field raw_description table|string|nil
 ---@field custom_fields JiraIssueCustomField[]
+---@field attachments JiraIssueAttachment[]
 
 local comments_api = require("atlas.issues.providers.jira.api.comments")
 local config = require("atlas.config")

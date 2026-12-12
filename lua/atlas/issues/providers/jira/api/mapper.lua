@@ -195,6 +195,18 @@ function M.to_issue_details(raw, fields_config)
 			table.insert(labels, { name = name })
 		end
 	end
+	local attachments = {}
+	for _, attachment in ipairs(json.safe_table(fields.attachment)) do
+		table.insert(attachments, {
+			id = json.safe_str(attachment.id),
+			filename = json.safe_str(attachment.filename),
+			mime_type = json.safe_str(attachment.mimeType),
+			size = tonumber(attachment.size) or 0,
+			url = json.safe_str(attachment.content),
+			author = normalize_issue_user(attachment.author),
+			created_at = json.safe_str(attachment.created),
+		})
+	end
 	---@type JiraIssueDetails
 	local details = {
 		title = json.safe_str(fields.summary),
@@ -209,6 +221,7 @@ function M.to_issue_details(raw, fields_config)
 		is_subscribed = safe_get(fields, "watches", "isWatching") == true,
 		raw_description = json.nilify(fields.description),
 		custom_fields = {},
+		attachments = attachments,
 	}
 	for field_id, field_config in pairs(fields_config or {}) do
 		local value = json.nilify(fields[field_id])

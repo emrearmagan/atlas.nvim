@@ -5,6 +5,7 @@ local config = require("atlas.config")
 local http = require("atlas.core.http")
 local memory_cache = require("atlas.core.memory_cache")
 local logger = require("atlas.core.logger")
+local request_scope = require("atlas.core.requests")
 
 ---@return AtlasJiraConfig
 local function provider_options()
@@ -121,6 +122,54 @@ end
 function M.clear_cache()
 	memory_cache.clear_prefix(cache_key(""))
 	cache.clear_prefix(cache_key(""))
+end
+
+---@param url string
+---@param issue_key string|nil
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(url, issue_key, on_done)
+	local auth = { Authorization = build_headers().authorization }
+	local media_id = url:match("^atlas%-media:(.+)$")
+	if not media_id then
+		local own = url:sub(1, #M.base_url() + 1) == M.base_url() .. "/"
+		return http.download(url, own and auth or {}, on_done)
+	end
+
+	local scope = request_scope.new()
+	scope.run(function(done)
+		return M.request("GET", "/rest/api/3/issue/" .. tostring(issue_key) .. "?fields=attachment", nil, done)
+	end, function(issue, err)
+		if not issue then
+			on_done(nil, err)
+			return
+		end
+
+		-- The attachment list has no media IDs, only each attachment's content redirect does.
+		local images = vim.tbl_filter(function(attachment)
+			return vim.startswith(tostring(attachment.mimeType), "image/")
+		end, issue.fields.attachment or {})
+		local function find(index)
+			local attachment = images[index]
+			if not attachment then
+				on_done(nil, "No attachment found for this image")
+				return
+			end
+			scope.run(function(done)
+				return http.redirect_location(attachment.content, auth, done)
+			end, function(location)
+				if location and location:find(media_id, 1, true) then
+					scope.run(function(done)
+						return http.download(attachment.content, auth, done)
+					end, on_done)
+					return
+				end
+				find(index + 1)
+			end)
+		end
+		find(1)
+	end)
+	return scope
 end
 
 ---@param method string

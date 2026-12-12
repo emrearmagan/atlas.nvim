@@ -48,6 +48,8 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
     "nvim-tree/nvim-web-devicons", -- optional but recommended; or "nvim-mini/mini.icons"
     "esmuellert/codediff.nvim", -- optional (PullRequest diff)
     "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
+    "folke/snacks.nvim", -- optional (picker, image previews with `image` enabled)
+    "ibhagwan/fzf-lua", -- optional (picker)
   },
   -- See Configuration below
   ---@type AtlasConfig
@@ -81,6 +83,7 @@ require("atlas").setup({})
 - GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`
 - GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope
 - Azure DevOps: Personal Access Token (`dev.azure.com`)
+- Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 </details>
 
