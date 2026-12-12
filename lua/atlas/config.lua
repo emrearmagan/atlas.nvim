@@ -78,6 +78,7 @@
 ---@field renamed string|nil
 ---@field copied string|nil
 ---@field type_changed string|nil
+---@field conflicted string|nil
 
 ---@class AtlasPullsDiffConfig
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
@@ -233,6 +234,7 @@ local defaults = {
 				renamed = "R",
 				copied = "C",
 				type_changed = "T",
+				conflicted = "!",
 			},
 			winbar = true,
 			review_panel = {
@@ -393,6 +395,7 @@ local defaults = {
 					toggle_explorer = "<leader>b",
 					focus_explorer = "<leader>e",
 					open_file = "gf",
+					discard_changes = "X",
 					toggle_view_mode = "i",
 					next_hunk = "]h",
 					prev_hunk = "[h",
