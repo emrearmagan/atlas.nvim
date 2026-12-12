@@ -154,6 +154,27 @@ local function authorization(on_done)
 	)
 end
 
+---@param url string
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(url, on_done)
+	if url:sub(1, #M.base_url() + 1) ~= M.base_url() .. "/" then
+		return http.download(url, {}, on_done)
+	end
+
+	local scope = request_scope.new()
+	scope.run(authorization, function(auth, err)
+		if not auth then
+			on_done(nil, err)
+			return
+		end
+		scope.run(function(done)
+			return http.download(url, { Authorization = auth, ["X-TFS-FedAuthRedirect"] = "Suppress" }, done)
+		end, on_done)
+	end)
+	return scope
+end
+
 ---@param method string
 ---@param endpoint string
 ---@param data? table

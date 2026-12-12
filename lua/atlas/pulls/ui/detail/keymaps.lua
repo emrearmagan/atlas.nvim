@@ -1,6 +1,7 @@
 local M = {}
 
 local help = require("atlas.ui.popups.help")
+local image = require("atlas.ui.image")
 local detail_window = require("atlas.pulls.ui.detail.window")
 local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
@@ -96,8 +97,8 @@ local function open_current_line()
 	end
 
 	local tab_mod = state.tab_module(state.current_tab)
-	if tab_mod and tab_mod.on_enter then
-		return tab_mod.on_enter(pr, entry) == true
+	if tab_mod and tab_mod.open_in_browser then
+		return tab_mod.open_in_browser(pr, entry) == true
 	end
 	return false
 end
@@ -157,6 +158,31 @@ function M.register(buf)
 				local context = action_context(pr, buf)
 				if context then
 					actions.run("open_in_browser", context)
+				end
+			end,
+		})
+	)
+	utils.insert_if(
+		items,
+		item("ui.show_details", {
+			index = 5,
+			opts = { nowait = true, silent = true },
+			callback = function()
+				local win = state.win
+				local provider, pr = state.provider, state.current_pr
+				if win == nil or not vim.api.nvim_win_is_valid(win) or not provider or not pr then
+					return
+				end
+
+				local url = utils.image_at_cursor(win)
+				if url then
+					image.open(url, { provider = provider.id, repo = pr.repo_full_name })
+					return
+				end
+
+				local tab_mod = state.tab_module(state.current_tab)
+				if tab_mod and tab_mod.show_details then
+					tab_mod.show_details(pr, state.line_map[vim.api.nvim_win_get_cursor(win)[1]])
 				end
 			end,
 		})

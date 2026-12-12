@@ -141,6 +141,23 @@ end
 
 M.url_encode = utils.url_encode
 
+---@param url string
+---@param project string|nil
+---@param on_done fun(content?: string, err?: string)
+---@return { job_id: integer, cancel: fun() }
+function M.download_image(url, project, on_done)
+	local base = M.base_url()
+	local path = url:sub(1, #base + 1) == base .. "/" and url:sub(#base + 1) or url
+	local owner, secret, file = path:match("^/(.-)/?uploads/(%x+)/([^/?#]+)$")
+	local id = owner and owner ~= "" and (owner:match("^%-/project/(%d+)$") or owner) or project
+	if not secret or not id then
+		return http.download(url, {}, on_done)
+	end
+
+	local endpoint = string.format("%s/api/v4/projects/%s/uploads/%s/%s", base, M.url_encode(id), secret, file)
+	return http.download(endpoint, { ["PRIVATE-TOKEN"] = tostring(gitlab_config().token or "") }, on_done)
+end
+
 ---@param method string
 ---@param endpoint string
 ---@param data? table

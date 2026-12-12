@@ -2,6 +2,7 @@ local annotation_ui = require("atlas.pulls.diff.ui.annotations")
 local annotations = require("atlas.pulls.diff.atlas.annotations")
 local diff = require("atlas.core.git.diff")
 local help = require("atlas.ui.popups.help")
+local image = require("atlas.pulls.diff.image")
 local keymaps = require("atlas.pulls.diff.atlas.keymaps")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
@@ -15,6 +16,7 @@ local winbar = require("atlas.pulls.diff.ui.winbar")
 ---@field preferred_layout "inline"|"side-by-side"
 ---@field inline_hunk_lines integer[] Buffer lines to jump to in inline mode.
 ---@field document AtlasDiffDocument|nil
+---@field images AtlasDiffImages
 ---@field revision_buf integer
 ---@field right_options table<string, any>|nil The real file's own window options, put back when it leaves the right pane.
 ---@field group integer
@@ -23,19 +25,23 @@ Renderer.__index = Renderer
 
 ---@class AtlasDiffDocument
 ---@field file AtlasDiffFile
----@field contents { old: { lines: string[], endofline: boolean }, new: { lines: string[], endofline: boolean } }
+---@field contents { old: AtlasDiffContent, new: AtlasDiffContent }
 ---@field binary boolean
 ---@field buf integer|nil The real file shown on the right instead of a copy.
 ---@field hunks DiffHunk[] Used by inline mode and comment positions.
 ---@field split_hunks DiffHunk[] Used by side-by-side mode.
+
+---@class AtlasDiffContent
+---@field lines string[]
+---@field endofline boolean
+---@field binary_content string|nil Original blob bytes for image previews.
 
 ---@param file AtlasDiffFile
 ---@param contents { old: string, new: string }
 ---@param buf integer|nil
 ---@return AtlasDiffDocument
 local function prepare_document(file, contents, buf)
-	local old = contents.old:gsub("\r\n", "\n")
-	local new = contents.new:gsub("\r\n", "\n")
+	local old, new = contents.old, contents.new
 	local binary = file.binary or old:find("\0", 1, true) ~= nil or new:find("\0", 1, true) ~= nil
 	local hunks = {}
 	local split_hunks = {}
@@ -43,22 +49,29 @@ local function prepare_document(file, contents, buf)
 	if binary then
 		old = file.status == "added" and "" or "Binary file (base revision)\n"
 		new = file.status == "deleted" and "Binary file deleted\n" or "Binary file (head revision)\n"
-	elseif file.status ~= "added" and file.status ~= "deleted" then
-		hunks, split_hunks = diff.compute(old, new)
+	else
+		old = old:gsub("\r\n", "\n")
+		new = new:gsub("\r\n", "\n")
+		if file.status ~= "added" and file.status ~= "deleted" then
+			hunks, split_hunks = diff.compute(old, new)
+		end
 	end
 
-	local function prepare_content(content)
+	local function prepare_content(content, binary_content)
 		local lines = vim.split(content, "\n", { plain = true })
 		if lines[#lines] == "" then
 			table.remove(lines)
 		end
 
-		return { lines = lines, endofline = content:sub(-1) == "\n" }
+		return { lines = lines, endofline = content:sub(-1) == "\n", binary_content = binary_content }
 	end
 
 	return {
 		file = file,
-		contents = { old = prepare_content(old), new = prepare_content(new) },
+		contents = {
+			old = prepare_content(old, binary and contents.old ~= "" and contents.old or nil),
+			new = prepare_content(new, binary and contents.new ~= "" and contents.new or nil),
+		},
 		binary = binary,
 		buf = not binary and buf or nil,
 		hunks = hunks,
@@ -235,10 +248,13 @@ end
 ---@param renderer AtlasDiffNativeRenderer
 ---@param document AtlasDiffDocument
 local function display(renderer, document)
+	renderer.images:clear()
 	local file = document.file
 	local layout = renderer.preferred_layout
 	if file.status == "added" or file.status == "deleted" then
 		layout = "inline"
+	elseif document.binary then
+		layout = "side-by-side"
 	end
 	set_layout(renderer, layout)
 
@@ -256,6 +272,12 @@ local function display(renderer, document)
 
 	if renderer.left.win then
 		set_content(renderer, renderer.left.buf, old, file.old_path or file.path, binary)
+	end
+	for _, pane in ipairs({ renderer.left, renderer.right }) do
+		if pane.win then
+			setup_window(pane.win)
+			image.configure_window(document, pane.win)
+		end
 	end
 
 	render.render(renderer, document)
@@ -287,7 +309,7 @@ function Renderer:show_file(file, on_done)
 
 	local function read(blob, path, missing)
 		return function(done)
-			if missing or file.binary then
+			if missing or (file.binary and not image.supports_file(path)) then
 				done("", nil)
 				return
 			end
@@ -335,6 +357,7 @@ function Renderer:show_file(file, on_done)
 		end
 
 		self.document = document
+		self.images:attach(self)
 		self.on_file(file)
 		on_done(nil)
 	end)
@@ -393,6 +416,7 @@ end
 
 function Renderer:dispose()
 	self.requests.cancel()
+	self.images:clear()
 	vim.api.nvim_del_augroup_by_id(self.group)
 	release_buffer(self, self.right.buf)
 	for _, buf in ipairs({ self.left.buf, self.revision_buf }) do
@@ -404,7 +428,7 @@ end
 
 function Renderer:toggle_layout()
 	local document = self.document
-	if not document or document.file.status == "added" or document.file.status == "deleted" then
+	if not document or document.binary or document.file.status == "added" or document.file.status == "deleted" then
 		return
 	end
 
@@ -541,6 +565,7 @@ local function setup_autocmds(renderer)
 	})
 
 	local function show_plain_file(buf, path)
+		renderer.images:clear()
 		renderer.document = nil
 		renderer.inline_hunk_lines = {}
 		renderer.annotations = {}
@@ -567,6 +592,7 @@ local function setup_autocmds(renderer)
 			end
 			-- Stop an earlier read from replacing the file we just jumped to.
 			renderer.requests.cancel()
+			renderer.images:clear()
 			annotation_ui.close(renderer.tabpage)
 
 			-- LSP positions the cursor after entering the buffer.
@@ -637,6 +663,7 @@ function Renderer.new(session, options, on_file)
 		inline_hunk_lines = {},
 		annotations = {},
 		expanded_threads = {},
+		images = image.new(),
 		revision_buf = buf,
 		group = vim.api.nvim_create_augroup("AtlasDiffNative" .. tabpage, { clear = true }),
 		left = { buf = left_buf },

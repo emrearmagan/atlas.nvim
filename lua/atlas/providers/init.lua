@@ -88,6 +88,24 @@ function M.load(id, domain)
 	return implementation
 end
 
+---@param id AtlasProviderId
+---@param image_url string
+---@param repo string|nil
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(id, image_url, repo, on_done)
+	if id == "github" then
+		return require("atlas.providers.github.client").download_image(image_url, on_done)
+	elseif id == "gitlab" then
+		return require("atlas.providers.gitlab.client").download_image(image_url, repo, on_done)
+	elseif id == "bitbucket" then
+		return require("atlas.providers.bitbucket.client").download_image(image_url, on_done)
+	elseif id == "azure" then
+		return require("atlas.providers.azure.client").download_image(image_url, on_done)
+	end
+	return require("atlas.core.http").download(image_url, {}, on_done)
+end
+
 ---True for "#12", "!12" or "12": a number that can only be resolved against a repository.
 ---@param value string
 ---@return boolean

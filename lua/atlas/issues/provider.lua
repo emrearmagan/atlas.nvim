@@ -85,7 +85,8 @@
 ---@field deactivate (fun(buf: integer))|nil
 ---@field is_loading (fun(): boolean)|nil
 ---@field is_selectable_line (fun(lnum: integer, entry: table): boolean)|nil
----@field on_enter (fun(issue: Issue, entry: table): boolean|nil)|nil
+---@field open_in_browser (fun(issue: Issue, entry: table): boolean|nil)|nil
+---@field show_details (fun(issue: Issue, entry: table|nil))|nil
 
 ---@class IssuesDetailTabDefinition
 ---@field key string
