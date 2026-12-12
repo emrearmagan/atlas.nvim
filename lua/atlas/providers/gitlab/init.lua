@@ -1,4 +1,5 @@
 local url = require("atlas.providers.url")
+local client = require("atlas.providers.gitlab.client")
 local resolver = require("atlas.providers.gitlab.resolve")
 local repositories = require("atlas.providers.gitlab.repositories")
 local notifications = require("atlas.providers.gitlab.notifications")
@@ -31,6 +32,7 @@ return {
 		repository = repositories,
 		notifications = notifications,
 		users = users,
+		images = { download = client.download_image, upload = client.upload_image },
 		fetch_links = links.fetch,
 	},
 }

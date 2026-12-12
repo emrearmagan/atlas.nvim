@@ -151,9 +151,10 @@ local function api_error_message(result)
 end
 
 ---@param url string
+---@param _ref string|nil
 ---@param on_done fun(content?: string, err?: string)
 ---@return { cancel: fun() }
-function M.download_image(url, on_done)
+function M.download_image(url, _ref, on_done)
 	if not url:find("^https://bitbucket%.org/") then
 		return http.download(url, {}, on_done)
 	end

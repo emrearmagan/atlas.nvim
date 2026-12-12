@@ -44,8 +44,9 @@ end
 ---@param follow_redirects? boolean
 ---@param with_headers? boolean
 ---@param output? string
+---@param file? { path: string, field?: string } Sent as the body, or as a multipart field when `field` is set
 ---@return { job_id: integer, cancel: fun() }
-local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers, output)
+local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers, output, file)
 	local config = {
 		"silent",
 		"show-error",
@@ -64,6 +65,12 @@ local function curl_fetch(method, url, headers, data, callback, follow_redirects
 
 	if data then
 		table.insert(config, "data-raw = " .. curl_config_value(data))
+	end
+
+	if file and file.field then
+		table.insert(config, "form = " .. curl_config_value(file.field .. "=@" .. file.path))
+	elseif file then
+		table.insert(config, "data-binary = " .. curl_config_value("@" .. file.path))
 	end
 
 	if output then
@@ -198,7 +205,7 @@ end
 ---@param headers table<string, string> HTTP headers
 ---@param data? string JSON data for POST/PUT
 ---@param callback fun(result?: table, err?: string, status?: integer, headers?: table<string, string>) result is the decoded error body on non-2xx
----@param opts? { response_headers?: boolean }
+---@param opts? { response_headers?: boolean, file?: { path: string, field?: string } }
 ---@return { job_id: integer, cancel: fun() }
 function M.curl_request(method, url, headers, data, callback, opts)
 	return curl_fetch(method, url, headers, data, function(body, http_status, err, response_headers)
@@ -246,7 +253,7 @@ function M.curl_request(method, url, headers, data, callback, opts)
 		end
 
 		callback(result, nil, http_status, response_headers)
-	end, method == "GET", opts and opts.response_headers)
+	end, method == "GET", opts and opts.response_headers, nil, opts and opts.file)
 end
 
 ---@param method string

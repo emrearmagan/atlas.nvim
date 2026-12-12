@@ -434,6 +434,7 @@ local defaults = {
 			fields = "gf",
 			templates = "gT",
 			delete_template = "<C-d>",
+			paste_image = "gp",
 		},
 	},
 }

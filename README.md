@@ -1117,6 +1117,8 @@ keymaps = {
     fields = "gf", -- Jira only.
     templates = "gT",
     delete_template = "<C-d>",
+    -- Uploads the image from your clipboard, or the image path under the cursor, and inserts the link.
+    paste_image = "gp", -- Not supported on Bitbucket.
   },
   pulls = {
     open_diff = "gd",

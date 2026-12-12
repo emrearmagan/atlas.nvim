@@ -155,9 +155,10 @@ local function authorization(on_done)
 end
 
 ---@param url string
+---@param _ref string|nil
 ---@param on_done fun(content?: string, err?: string)
 ---@return { cancel: fun() }
-function M.download_image(url, on_done)
+function M.download_image(url, _ref, on_done)
 	if url:sub(1, #M.base_url() + 1) ~= M.base_url() .. "/" then
 		return http.download(url, {}, on_done)
 	end
@@ -175,12 +176,38 @@ function M.download_image(url, on_done)
 	return scope
 end
 
+---@param path string
+---@param opts { pr?: PullRequestRef }
+---@param on_done fun(url?: string, err?: string)
+---@return { cancel: fun() }|nil
+function M.upload_image(path, opts, on_done)
+	local name = vim.fn.fnamemodify(path, ":t")
+	-- Without a PR (work items, or a PR that doesn't exist yet) we use the work item attachments.
+	-- Might not be ideal, but otherwise we'd have to create the PR first, then upload and edit the description.
+	local endpoint = "/_apis/wit/attachments?fileName=" .. M.url_encode(name)
+	local pr = opts.pr
+	if pr then
+		local project, repo = pr.repo_full_name:match("^(.-)/([^/]+)$")
+		endpoint = string.format(
+			"/%s/_apis/git/repositories/%s/pullRequests/%s/attachments/%s",
+			M.url_encode(project),
+			M.url_encode(repo),
+			tostring(pr.id),
+			M.url_encode(name)
+		)
+	end
+
+	return M.request("POST", endpoint, nil, function(result, err)
+		on_done(result and result.url, err)
+	end, { action = "Upload image" }, { content_type = "application/octet-stream", file = path })
+end
+
 ---@param method string
 ---@param endpoint string
 ---@param data? table
 ---@param on_done fun(result: any, err: string|nil, headers?: table<string, string>)
 ---@param ctx? table
----@param opts? { api_version?: string, content_type?: string, response_headers?: boolean }
+---@param opts? { api_version?: string, content_type?: string, response_headers?: boolean, file?: string }
 ---@return { cancel: fun() }|nil
 function M.request(method, endpoint, data, on_done, ctx, opts)
 	opts = opts or {}
@@ -235,13 +262,15 @@ function M.request(method, endpoint, data, on_done, ctx, opts)
 		local headers = {
 			Authorization = auth,
 			["Content-Type"] = opts.content_type or "application/json",
-			["Content-Length"] = (method == "POST" or method == "PUT") and payload == nil and "0" or nil,
+			["Content-Length"] = (method == "POST" or method == "PUT") and payload == nil and not opts.file and "0"
+				or nil,
 			Accept = "application/json",
 			["X-TFS-FedAuthRedirect"] = "Suppress",
 		}
 		scope.run(function(done)
 			return http.curl_request(method, M.base_url() .. endpoint, headers, payload, done, {
 				response_headers = opts.response_headers,
+				file = opts.file and { path = opts.file },
 			})
 		end, finish)
 	end)

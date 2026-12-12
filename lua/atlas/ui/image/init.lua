@@ -1,3 +1,4 @@
+local clipboard = require("atlas.ui.image.clipboard")
 local logger = require("atlas.core.logger")
 local native = require("atlas.ui.image.native")
 local notify = require("atlas.core.notify")
@@ -83,7 +84,8 @@ function M.open(url, opts)
 	utils.buffer.center_message(buf, win, loading:text("Loading image..."))
 	loading:start()
 
-	local request = require("atlas.providers").download_image(opts.provider, url, opts.ref, function(content, err)
+	local images = require("atlas.providers")[opts.provider].capabilities.images
+	local request = images.download(url, opts.ref, function(content, err)
 		loading:stop()
 		if not content then
 			vim.api.nvim_win_close(win, true)
@@ -113,6 +115,46 @@ function M.open(url, opts)
 			request.cancel()
 		end,
 	})
+end
+
+---@param buf integer
+---@param opts { provider: AtlasProviderId, repository?: string, pr?: PullRequestRef, issue?: IssueRef }
+function M.paste(buf, opts)
+	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+	local match = vim.fn.matchstrpos(vim.api.nvim_get_current_line(), [[\f*\%]] .. (col + 1) .. [[c\f*]])
+	local file = match[1] ~= "" and clipboard.copy_image(vim.fs.normalize(match[1])) or nil
+	local path = file or clipboard.save_image()
+	if not path then
+		notify.warn("No image in the clipboard")
+		return
+	end
+
+	local placeholder = "![Uploading " .. vim.fn.fnamemodify(path, ":t") .. "…]()"
+	if file then
+		vim.api.nvim_buf_set_text(buf, row - 1, match[2], row - 1, match[3], { placeholder })
+	else
+		vim.api.nvim_put({ placeholder }, "c", true, true)
+	end
+
+	local images = require("atlas.providers")[opts.provider].capabilities.images
+	images.upload(path, opts, function(url, err)
+		os.remove(path)
+		if not url then
+			notify.error("Unable to upload the image: " .. tostring(err))
+		end
+		if not vim.api.nvim_buf_is_valid(buf) then
+			return
+		end
+
+		for index, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+			local start = line:find(placeholder, 1, true)
+			if start then
+				local text = url and "![image](" .. url .. ")" or ""
+				vim.api.nvim_buf_set_text(buf, index - 1, start - 1, index - 1, start - 1 + #placeholder, { text })
+				return
+			end
+		end
+	end)
 end
 
 return M
