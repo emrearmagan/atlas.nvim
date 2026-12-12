@@ -43,8 +43,9 @@ end
 ---@param callback fun(body?: string, status?: integer|nil, err?: string, headers?: table<string, string>)
 ---@param follow_redirects? boolean
 ---@param with_headers? boolean
+---@param output? string File to write the body to instead of reading it as text.
 ---@return { job_id: integer, cancel: fun() }
-local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers)
+local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers, output)
 	local config = {
 		"silent",
 		"show-error",
@@ -63,6 +64,10 @@ local function curl_fetch(method, url, headers, data, callback, follow_redirects
 
 	if data then
 		table.insert(config, "data-raw = " .. curl_config_value(data))
+	end
+
+	if output then
+		table.insert(config, "output = " .. curl_config_value(output))
 	end
 
 	local write_out = "__ATLAS_HTTP_CODE:%{http_code}"
@@ -264,6 +269,32 @@ function M.curl_text_request(method, url, headers, data, callback)
 
 		callback(body or "", nil, http_status)
 	end, true)
+end
+
+---@param url string
+---@param headers table<string, string>
+---@param callback fun(content?: string, err?: string)
+---@return { job_id: integer, cancel: fun() }
+function M.download(url, headers, callback)
+	local path = vim.fn.tempname()
+	return curl_fetch("GET", url, headers, nil, function(_, http_status, err)
+		local file = io.open(path, "rb")
+		local content = file and file:read("*a")
+		if file then
+			file:close()
+			os.remove(path)
+		end
+
+		if err ~= nil then
+			callback(nil, err)
+		elseif http_status ~= nil and (http_status < 200 or http_status >= 300) then
+			callback(nil, string.format("HTTP %d", http_status))
+		elseif not content then
+			callback(nil, "Unable to read the download")
+		else
+			callback(content)
+		end
+	end, true, false, path)
 end
 
 return M

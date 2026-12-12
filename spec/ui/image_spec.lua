@@ -46,7 +46,7 @@ describe("ui.image", function()
 		package.loaded.snacks = { config = { image = { enabled = true } } }
 		package.loaded["snacks.image"] = snacks_image
 
-		_G.vim = {
+		_G.vim = setmetatable({
 			api = {
 				nvim_buf_is_valid = function(buf)
 					return buffers[buf] ~= nil
@@ -75,7 +75,7 @@ describe("ui.image", function()
 				mkdir = function() end,
 			},
 			bo = buffers,
-		}
+		}, { __index = original_vim })
 		-- selene: allow(global_usage)
 		_G.io = setmetatable({
 			open = function(path, mode)

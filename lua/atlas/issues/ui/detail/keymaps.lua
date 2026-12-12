@@ -1,6 +1,7 @@
 local M = {}
 
 local help = require("atlas.ui.popups.help")
+local image = require("atlas.ui.image")
 local detail_window = require("atlas.issues.ui.detail.window")
 local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
@@ -174,6 +175,24 @@ function M.register(buf)
 				local issue = state.current_issue
 				if issue then
 					actions.run("browse_issue", context(issue))
+				end
+			end,
+		})
+	)
+
+	utils.insert_if(
+		items,
+		item("ui.show_details", {
+			index = 6,
+			opts = { nowait = true, silent = true },
+			callback = function()
+				local win = state.win
+				if win == nil or not vim.api.nvim_win_is_valid(win) then
+					return
+				end
+				local url = utils.image_at_cursor(win)
+				if url then
+					image.open(url)
 				end
 			end,
 		})
