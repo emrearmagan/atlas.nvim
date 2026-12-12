@@ -193,6 +193,13 @@ function M.register(buf)
 				local url = utils.image_at_cursor(win)
 				if url then
 					image.open(url)
+					return
+				end
+
+				local issue = state.current_issue
+				local tab = state.tab_module(state.current_tab)
+				if issue and tab and tab.show_details then
+					tab.show_details(issue, state.line_map[vim.api.nvim_win_get_cursor(win)[1]])
 				end
 			end,
 		})

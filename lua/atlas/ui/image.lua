@@ -1,8 +1,7 @@
-local border = require("atlas.ui.border")
 local http = require("atlas.core.http")
-local keymaps = require("atlas.core.keymaps")
 local spinner = require("atlas.ui.components.spinner")
 local utils = require("atlas.ui.shared.utils")
+local view = require("atlas.ui.popups.view")
 
 local M = {}
 
@@ -51,10 +50,9 @@ local function image_file(path, content)
 	return file
 end
 
----Replaces the first line of `buf` with the image once the terminal can show it.
 ---@param buf integer
----@param content string Image bytes.
----@param path string Name of the image, for its format.
+---@param content string
+---@param path string
 ---@return AtlasImage
 function M.show(buf, content, path)
 	local image = image_module()
@@ -124,7 +122,6 @@ local function extension(content)
 	end
 end
 
----Downloads the image and shows it in a float, or opens it in the browser when it can't be shown.
 ---@param url string
 function M.open(url)
 	if not image_module() then
@@ -132,35 +129,10 @@ function M.open(url)
 		return
 	end
 
-	local buf = vim.api.nvim_create_buf(false, true)
-	vim.bo[buf].bufhidden = "wipe"
-	vim.bo[buf].modifiable = false
-
-	local width = math.floor(vim.o.columns * 0.8)
-	local height = math.floor(vim.o.lines * 0.8)
-	local win = vim.api.nvim_open_win(buf, true, {
-		relative = "editor",
-		row = math.floor((vim.o.lines - height) / 2),
-		col = math.floor((vim.o.columns - width) / 2),
-		width = width,
-		height = height,
-		style = "minimal",
-		border = border.get(),
-		title = " Image ",
-	})
-
-	local close = keymaps.resolve("ui.close")
-	for _, key in ipairs(close and close.key or {}) do
-		vim.keymap.set("n", key, function()
-			vim.api.nvim_win_close(win, true)
-		end, { buffer = buf, nowait = true })
-	end
-	vim.api.nvim_create_autocmd("WinLeave", {
-		buffer = buf,
-		once = true,
-		callback = function()
-			pcall(vim.api.nvim_win_close, win, true)
-		end,
+	local buf, win = view.open({
+		title = { { "Image" } },
+		width = math.floor(vim.o.columns * 0.8),
+		height = math.floor(vim.o.lines * 0.8),
 	})
 
 	local loading = spinner.create({

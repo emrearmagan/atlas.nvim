@@ -4,7 +4,10 @@ local discussions = require("atlas.providers.github.discussions")
 local keymaps = require("atlas.providers.github.ui.repository.pages.discussions.panel.keymaps")
 local renderer = require("atlas.providers.github.ui.repository.pages.discussions.panel.renderer")
 local icons = require("atlas.ui.shared.icons")
+local image = require("atlas.ui.image")
+local threads = require("atlas.ui.components.threads")
 local utils = require("atlas.ui.shared.utils")
+local view = require("atlas.ui.popups.view")
 
 ---@class GitHubDiscussionPanel
 ---@field win integer
@@ -101,6 +104,21 @@ local function open_in_browser(panel)
 end
 
 ---@param panel GitHubDiscussionPanel
+local function show_details(panel)
+	local url = utils.image_at_cursor(panel.win)
+	if url then
+		image.open(url)
+		return
+	end
+
+	local entry = current(panel)
+	local item = entry and entry.item
+	if item and item.content and item.content ~= "" then
+		view.open({ title = threads.header_chunks(item), text = item.content, filetype = "markdown" })
+	end
+end
+
+---@param panel GitHubDiscussionPanel
 local function copy_url(panel)
 	if type(panel.discussion) == "table" then
 		vim.fn.setreg("+", panel.discussion.url)
@@ -140,6 +158,7 @@ local function create(opts)
 		load = load,
 		open_in_browser = open_in_browser,
 		render = render,
+		show_details = show_details,
 		toggle_fold = toggle_fold,
 	})
 	vim.api.nvim_create_autocmd("WinResized", {

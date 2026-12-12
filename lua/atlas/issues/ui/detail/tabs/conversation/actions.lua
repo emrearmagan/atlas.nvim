@@ -12,6 +12,7 @@ local detail = require("atlas.issues.ui.detail.state")
 ---@class IssuesConversationLine
 ---@field comment IssueComment|nil
 ---@field thread_root IssueComment|nil
+---@field item AtlasThreadItem|nil
 
 ---@param issue Issue
 ---@param amount integer

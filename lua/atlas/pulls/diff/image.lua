@@ -1,7 +1,7 @@
 local image = require("atlas.ui.image")
 
 ---@class AtlasDiffImages
----@field shown AtlasImage[] Images of the current document.
+---@field shown AtlasImage[]
 local Images = {}
 Images.__index = Images
 

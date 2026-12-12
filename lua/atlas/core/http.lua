@@ -43,7 +43,7 @@ end
 ---@param callback fun(body?: string, status?: integer|nil, err?: string, headers?: table<string, string>)
 ---@param follow_redirects? boolean
 ---@param with_headers? boolean
----@param output? string File to write the body to instead of reading it as text.
+---@param output? string
 ---@return { job_id: integer, cancel: fun() }
 local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers, output)
 	local config = {

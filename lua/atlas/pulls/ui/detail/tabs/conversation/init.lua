@@ -5,6 +5,8 @@ local renderer = require("atlas.pulls.ui.detail.tabs.conversation.renderer")
 local keymaps = require("atlas.pulls.ui.detail.tabs.conversation.keymaps")
 local notify = require("atlas.core.notify")
 local detail = require("atlas.pulls.ui.detail.state")
+local threads = require("atlas.ui.components.threads")
+local view = require("atlas.ui.popups.view")
 
 M.reset = state.reset
 
@@ -71,6 +73,15 @@ function M.open_in_browser(_pr, entry)
 	if url and url ~= "" then
 		vim.ui.open(url)
 		return true
+	end
+end
+
+---@param _pr PullRequest
+---@param entry PullsConversationLine|nil
+function M.show_details(_pr, entry)
+	local subject = entry and (entry.comment or entry.review_entry)
+	if entry and entry.item and subject and subject.body and subject.body ~= "" then
+		view.open({ title = threads.header_chunks(entry.item), text = subject.body, filetype = "markdown" })
 	end
 end
 
