@@ -6,7 +6,6 @@ local logger = require("atlas.core.logger")
 local requests = require("atlas.core.requests")
 local actions = require("atlas.pulls.pipelines.bamboo.actions")
 local parser = require("atlas.pulls.pipelines.bamboo.parser")
-local bitbucket = require("atlas.pulls.pipelines.bitbucket")
 local bitbucket_service = require("atlas.providers.bitbucket.client")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
 local url_encode = require("atlas.core.utils").url_encode
@@ -56,29 +55,6 @@ local function result_key_from_url(url, web_base)
 	return url:sub(#prefix + 1):match("^([%w%-_.]+%-%d+)")
 end
 
----@param pipelines PullsPipeline[]
----@param web_base string
----@return PullsPipeline[]
-local function linked_builds(pipelines, web_base)
-	local builds, seen = {}, {}
-	for _, pipeline in ipairs(pipelines) do
-		local candidates = {}
-		for _, stage in ipairs(pipeline.stages or {}) do
-			vim.list_extend(candidates, stage.jobs or {})
-		end
-		table.insert(candidates, pipeline)
-
-		for _, candidate in ipairs(candidates) do
-			local key = result_key_from_url(candidate.url, web_base)
-			if key and not seen[key] then
-				seen[key] = true
-				table.insert(builds, vim.tbl_extend("force", {}, candidate, { id = key }))
-			end
-		end
-	end
-	return builds
-end
-
 ---@param web_base string
 ---@param result table
 ---@return PullsPipelineJob
@@ -110,17 +86,16 @@ local function parse_pipeline(web_base, result, name)
 		number = tonumber(result.buildNumber or result.number) or tonumber(key:match("%-(%d+)$")),
 		commit = json.safe_str(result.vcsRevisionKey),
 		started_at = json.safe_str(result.buildStartedTime),
+		duration = tonumber(result.buildDurationInSeconds),
 		stages = {},
 	}
 end
 
 ---@param web_base string
 ---@param body table
----@return PullsPipelineStage[] stages
----@return integer job_count
+---@return PullsPipelineStage[]
 local function parse_stages(web_base, body)
 	local stages = {}
-	local job_count = 0
 	local raw_stages = (body.stages or {}).stage or {}
 	for _, stage in ipairs(raw_stages) do
 		local jobs = {}
@@ -128,14 +103,13 @@ local function parse_stages(web_base, body)
 		for _, result in ipairs(results) do
 			table.insert(jobs, parse_job(web_base, result))
 		end
-		job_count = job_count + #jobs
 		table.insert(stages, {
 			name = stage.name,
 			state = map_state(stage),
 			jobs = jobs,
 		})
 	end
-	return stages, job_count
+	return stages
 end
 
 ---@param opts { host: string, user: string, password: string }
@@ -183,7 +157,7 @@ function M.new(opts)
 			for key, value in pairs(parse_pipeline(web_base, body, pipeline.name)) do
 				pipeline[key] = value
 			end
-			pipeline.stages, pipeline.job_count = parse_stages(web_base, body)
+			pipeline.stages = parse_stages(web_base, body)
 			on_done(pipeline, nil)
 		end)
 	end
@@ -193,30 +167,37 @@ function M.new(opts)
 		return request("GET", url, "commit builds", on_done)
 	end
 
-	local function fetch_builds(context, fetch_opts, on_done)
+	local function fetch_builds(context, on_done)
 		local target = context.target
-		if type(target) ~= "string" then
-			return bitbucket.fetch(context, fetch_opts, function(pipelines, err)
-				on_done(pipelines and linked_builds(pipelines, web_base), err)
-			end)
+		local endpoint
+		if type(target) == "string" then
+			local branch = url_encode(target)
+			endpoint = string.format(
+				"/repositories/%s/commit/%s/statuses?refname=%s&pagelen=100",
+				context.repo_full_name,
+				branch,
+				branch
+			)
+		else
+			---@cast target BitbucketPullRequest
+			local statuses_url = tostring(target.links.statuses or "")
+			if statuses_url == "" then
+				on_done({}, nil)
+				return nil
+			end
+			endpoint = statuses_url .. "?pagelen=100"
 		end
 
-		local branch = url_encode(target)
-		local endpoint = string.format(
-			"/repositories/%s/commit/%s/statuses?refname=%s&pagelen=100",
-			context.repo_full_name,
-			branch,
-			branch
-		)
 		return bitbucket_service.fetch_all_values(endpoint, function(body, err)
 			if err then
 				on_done(nil, err)
 				return
 			end
-			local builds = {}
+			local builds, seen = {}, {}
 			for _, status in ipairs(body.values) do
 				local key = result_key_from_url(status.url, web_base)
-				if key then
+				if key and not seen[key] then
+					seen[key] = true
 					table.insert(builds, {
 						id = key,
 						name = status.name,
@@ -228,7 +209,7 @@ function M.new(opts)
 				end
 			end
 			on_done(builds, nil)
-		end, { action = "Fetch branch builds", branch = target, repo = context.repo_full_name })
+		end, { action = "Fetch Bamboo builds", repo = context.repo_full_name })
 	end
 
 	local function fetch_plan_history(key, name, on_done)
@@ -296,7 +277,7 @@ function M.new(opts)
 			fetch_plans({ target })
 		else
 			scope.run(function(done)
-				return fetch_builds(context, nil, done)
+				return fetch_builds(context, done)
 			end, function(builds, err)
 				if err then
 					on_done(nil, err)
@@ -308,23 +289,27 @@ function M.new(opts)
 		return scope
 	end
 
-	local function fetch(context, fetch_opts, on_done)
+	---@param _context PullsPipelineContext
+	---@param pipeline PullsPipeline
+	---@param on_done fun(pipeline: PullsPipeline|nil, err: string|nil)
+	---@return { cancel: fun() }|nil
+	local function fetch_pipeline(_context, pipeline, on_done)
+		if not pipeline.id:match("^[%w%-_]+%-%d+$") then
+			on_done(pipeline, nil)
+			return nil
+		end
+		return fetch_result(vim.tbl_extend("force", {}, pipeline), on_done)
+	end
+
+	local function fetch(context, _opts, on_done)
 		if context.provider ~= "bitbucket" then
 			on_done(nil, "The Bamboo backend currently supports Bitbucket only.")
 			return nil
 		end
 
-		local target = context.target
-		local pipeline = (fetch_opts and fetch_opts.pipeline) or (type(target) == "table" and target.stages and target)
-		if pipeline and pipeline.id:match("^[%w%-_]+%-%d+$") then
-			return fetch_result(vim.tbl_extend("force", {}, pipeline), function(result, err)
-				on_done(result and { result } or nil, err)
-			end)
-		end
-
 		local scope = requests.new()
 		scope.run(function(done)
-			return fetch_builds(context, fetch_opts, done)
+			return fetch_builds(context, done)
 		end, function(builds, err)
 			if err then
 				on_done(nil, err)
@@ -457,6 +442,7 @@ function M.new(opts)
 
 	return {
 		fetch = fetch,
+		fetch_pipeline = fetch_pipeline,
 		fetch_history = fetch_history,
 		fetch_config = fetch_config,
 		fetch_job = fetch_job,

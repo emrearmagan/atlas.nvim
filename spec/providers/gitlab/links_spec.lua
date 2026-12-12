@@ -8,7 +8,6 @@ local function issue(iid, path)
 		title = "Issue " .. iid,
 		webUrl = "https://gitlab.example.com/gitlab/" .. path .. "/-/issues/" .. iid,
 		reference = path .. "#" .. iid,
-		project = { fullPath = path },
 	}
 end
 
@@ -19,8 +18,8 @@ describe("GitLab linked items", function()
 			base_url = function()
 				return "https://gitlab.example.com/gitlab"
 			end,
-			get_memory_cache = function() end,
-			set_memory_cache = function() end,
+			get_cache = function() end,
+			set_cache = function() end,
 			graphql = function(query, variables, done)
 				assert.same("group/repo", variables.path)
 				if query:find("namespace(fullPath:", 1, true) then
@@ -66,7 +65,7 @@ describe("GitLab linked items", function()
 			{ linkType = "MENTIONED", workItem = issue(3) },
 		}
 		local result
-		api.fetch_pullrequest({ repo_full_name = "group/repo", id = 7 }, nil, function(links, err)
+		api.fetch("pr", { repo_full_name = "group/repo", id = 7 }, nil, function(links, err)
 			assert.is_nil(err)
 			result = links
 		end)
@@ -74,7 +73,6 @@ describe("GitLab linked items", function()
 		assert.equal("closes", result[1].relationship)
 		assert.equal("other/repo#2", result[1].key)
 		assert.equal("https://gitlab.example.com/gitlab/other/repo/-/issues/2", result[1].url)
-		assert.equal("issue", result[1].kind)
 		assert.equal("relates to", result[2].relationship)
 	end)
 
@@ -92,47 +90,16 @@ describe("GitLab linked items", function()
 			{ linkedItems = { nodes = { { linkType = "is_blocked_by", workItem = issue(4) } } } },
 		}
 		local result
-		api.fetch_issue({ key = "group/repo#1" }, nil, function(links)
+		api.fetch("issue", { key = "group/repo#1" }, nil, function(links)
 			result = links
 		end)
 		assert.equal(2, #result)
-		assert.equal("pr", result[1].kind)
 		assert.equal("other/repo!5", result[1].key)
 		assert.equal("closed by", result[1].relationship)
 		assert.equal("blocked by", result[2].relationship)
 	end)
 
-	it("maps project sub-issues and keeps group epic parents as external links", function()
-		local parent = { reference = "group&1", webUrl = "https://gitlab.example.com/groups/group/-/epics/1" }
-		local first = {
-			reference = "group/repo#2",
-			webUrl = "https://gitlab.example.com/gitlab/group/repo/-/work_items/2",
-			project = { fullPath = "group/repo" },
-		}
-		local second = {
-			reference = "group/repo#3",
-			webUrl = "https://gitlab.example.com/gitlab/group/repo/-/work_items/3",
-			project = { fullPath = "group/repo" },
-		}
-		graphql_widgets = {
-			{
-				parent = parent,
-				children = { nodes = { first, second } },
-			},
-		}
-		local result
-		api.fetch_issue({ key = "group/repo#1" }, nil, function(links, err)
-			assert.is_nil(err)
-			result = links
-		end)
-		assert.equal(3, #result)
-		assert.equal("external", result[1].kind)
-		assert.equal("parent", result[1].relationship)
-		assert.equal("issue", result[2].kind)
-		assert.equal("sub-issue", result[3].relationship)
-	end)
-
-	it("preserves both hierarchy and blocking relationships to the same issue", function()
+	it("maps the parent and sub-issues, keeping a blocker that is also the parent", function()
 		local blocker = issue(4, "group/repo")
 		graphql_widgets = {
 			{
@@ -144,36 +111,36 @@ describe("GitLab linked items", function()
 				},
 			},
 			{
-				parent = {
-					reference = "group/repo#4",
-					webUrl = blocker.webUrl,
-					project = { fullPath = "group/repo" },
-				},
+				parent = blocker,
+				children = { nodes = { issue(2, "group/repo"), issue(3, "group/repo") } },
 			},
 		}
 		local result
-		api.fetch_issue({ key = "group/repo#1" }, nil, function(links, err)
+		api.fetch("issue", { key = "group/repo#1" }, nil, function(links, err)
 			assert.is_nil(err)
 			result = links
 		end)
-		assert.equal(2, #result)
+		assert.same(
+			{ "blocked by", "parent", "sub-issue", "sub-issue" },
+			vim.tbl_map(function(link)
+				return link.relationship
+			end, result)
+		)
 		assert.equal(result[1].url, result[2].url)
-		assert.equal("blocked by", result[1].relationship)
-		assert.equal("parent", result[2].relationship)
 	end)
 
 	it("maps external tracker issue keys using the configured Jira instance", function()
-		jira_options.base_url = "https://example.atlassian.net/"
+		jira_options.base_url = "https://jira.example.com"
 		graphql_links = {
 			{ linkType = "MENTIONED", externalIssue = { reference = "PROJ-42", title = "Jira work" } },
 			{ linkType = "MENTIONED", externalIssue = { reference = "P-1", title = "Single-letter project" } },
 		}
 		local result
-		api.fetch_pullrequest({ repo_full_name = "group/repo", id = 7 }, nil, function(links)
+		api.fetch("pr", { repo_full_name = "group/repo", id = 7 }, nil, function(links)
 			result = links
 		end)
 		assert.equal("PROJ-42", result[1].key)
-		assert.equal("https://example.atlassian.net/browse/PROJ-42", result[1].url)
-		assert.equal("https://example.atlassian.net/browse/P-1", result[2].url)
+		assert.equal("https://jira.example.com/browse/PROJ-42", result[1].url)
+		assert.equal("https://jira.example.com/browse/P-1", result[2].url)
 	end)
 end)

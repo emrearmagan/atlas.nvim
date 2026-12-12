@@ -1,4 +1,5 @@
 local M = {}
+---@cast M AtlasRepositoryCapability
 
 local request_scope = require("atlas.core.requests")
 local service = require("atlas.providers.gitlab.client")
@@ -17,17 +18,6 @@ query($path: ID!, $cursor: String) {
       }
       pageInfo { hasNextPage endCursor }
     }
-  }
-}
-]]
-
-local ISSUE_SUMMARY_QUERY = [[
-query($path: ID!, $overdueBefore: Time!) {
-  project(fullPath: $path) {
-    issueStatusCounts { opened closed }
-    unassigned: issueStatusCounts(assigneeId: "NONE") { opened }
-    overdue: issueStatusCounts(dueBefore: $overdueBefore) { opened }
-    labels { count }
   }
 }
 ]]
@@ -54,13 +44,6 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch_details(repo, on_done)
 	local path = repo.full_name
-	if path == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
-
 	local endpoint = string.format("/projects/%s?statistics=true", service.url_encode(path))
 	local requests = request_scope.new()
 	requests.run(function(done)
@@ -137,12 +120,6 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch_branches(repo, opts, on_done)
 	local path = repo.full_name
-	if path == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
 
 	local page = math.max(1, math.floor(tonumber(opts.cursor) or 1))
 	local endpoint =
@@ -188,12 +165,6 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch_tags(repo, opts, on_done)
 	local path = repo.full_name
-	if path == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
 
 	local page = math.max(1, math.floor(tonumber(opts.cursor) or 1))
 	local endpoint = string.format("/projects/%s/repository/tags?per_page=100&page=%d", service.url_encode(path), page)
@@ -240,12 +211,6 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch_releases(repo, on_done)
 	local path = repo.full_name
-	if path == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
 
 	local requests = request_scope.new()
 	---@type AtlasRepositoryRelease[]
@@ -295,19 +260,14 @@ function M.fetch_releases(repo, on_done)
 end
 
 ---@param repo AtlasRepository
----@param opts { id?: string }
+---@param opts { id?: string, tag?: string }
 ---@param on_done fun(release: AtlasRepositoryReleaseDetails|nil, err: string|nil, status?: integer)
 ---@return { cancel: fun() }|nil
 function M.fetch_release(repo, opts, on_done)
 	local path = repo.full_name
-	if path == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
 
-	local release_path = opts.id and service.url_encode(opts.id) or "permalink/latest"
+	local ref = opts.id or opts.tag
+	local release_path = ref and service.url_encode(ref) or "permalink/latest"
 	local endpoint = string.format("/projects/%s/releases/%s", service.url_encode(path), release_path)
 	return service.request("GET", endpoint, nil, function(result, err, status)
 		if err then
@@ -361,66 +321,12 @@ function M.fetch_release(repo, opts, on_done)
 end
 
 ---@param repo AtlasRepository
----@param on_done fun(summary: AtlasRepositoryIssueSummary|nil, err: string|nil)
----@return { cancel: fun() }|nil
-function M.fetch_issue_summary(repo, on_done)
-	local path = repo.full_name
-	if path == "" then
-		on_done(nil, "Missing repository info")
-		return nil
-	end
-
-	-- dueBefore is inclusive, so exclude issues due today.
-	local variables = { path = path, overdueBefore = os.date("!%Y-%m-%dT23:59:59Z", os.time() - 86400) }
-	return service.graphql(ISSUE_SUMMARY_QUERY, variables, function(result, err)
-		if err or type(result) ~= "table" then
-			on_done(nil, err or "Failed to fetch repository issue summary")
-			return
-		end
-
-		local project = json.nilify(result.project)
-		if project == nil then
-			on_done(nil, "Repository not found")
-			return
-		end
-		local counts = json.safe_table(project.issueStatusCounts)
-		local open_count = tonumber(counts.opened)
-		local closed_count = tonumber(counts.closed)
-		if open_count == nil or closed_count == nil then
-			on_done(nil, "Invalid repository issue summary")
-			return
-		end
-
-		local items = {}
-		for _, item in ipairs({
-			{ label = "Open unassigned", value = tonumber(json.safe_table(project.unassigned).opened) },
-			{ label = "Open overdue", value = tonumber(json.safe_table(project.overdue).opened) },
-			{ label = "Labels", value = tonumber(json.safe_table(project.labels).count) },
-		}) do
-			if item.value ~= nil then
-				table.insert(items, item)
-			end
-		end
-		on_done({ open = open_count, closed = closed_count, items = items }, nil)
-	end, {
-		action = "Fetch repository issue summary",
-		repo = path,
-	})
-end
-
----@param repo AtlasRepository
 ---@param branch AtlasRepositoryBranch
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.delete_branch(repo, branch, on_done)
 	local path = repo.full_name
 	local name = branch.name
-	if path == "" or name == "" then
-		vim.schedule(function()
-			on_done(false, "Missing branch info")
-		end)
-		return nil
-	end
 
 	local endpoint =
 		string.format("/projects/%s/repository/branches/%s", service.url_encode(path), service.url_encode(name))

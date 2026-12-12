@@ -6,7 +6,7 @@ local service = require("atlas.providers.bitbucket.client")
 local mapper = require("atlas.pulls.providers.bitbucket.api.mapper")
 local logger = require("atlas.core.logger")
 local request_scope = require("atlas.core.requests")
-local repositories_api = require("atlas.providers.bitbucket.repositories")
+local workspaces_api = require("atlas.providers.bitbucket.workspaces")
 local url_encode = require("atlas.core.utils").url_encode
 
 local SUMMARY_FIELDS = {
@@ -15,8 +15,16 @@ local SUMMARY_FIELDS = {
 	"state",
 	"draft",
 	"author",
-	"source",
-	"destination",
+	"source.branch.name",
+	"source.commit.hash",
+	"source.repository.full_name",
+	"source.repository.links.clone.*",
+	"destination.branch.name",
+	"destination.commit.hash",
+	"destination.repository.full_name",
+	"destination.repository.name",
+	"destination.repository.links.html.href",
+	"destination.repository.links.clone.*",
 	"comment_count",
 	"task_count",
 	"created_on",
@@ -62,7 +70,7 @@ local function fetch_page(repo_full_name, url, opts, on_done)
 		end
 	end
 
-	return service.request("GET", url, nil, nil, function(result, err)
+	return service.request("GET", url, nil, function(result, err)
 		if err then
 			on_done({ items = {}, next_url = nil }, err)
 			return
@@ -168,7 +176,7 @@ function M.fetch_for_targets(targets, opts, on_done)
 
 	local requests = request_scope.new()
 	requests.run(function(done)
-		return repositories_api.resolve_targets(targets, opts, done)
+		return workspaces_api.resolve_targets(targets, opts, done)
 	end, function(repos, errors)
 		requests.run(function(done)
 			return fetch_for_repositories(repos, opts, done)
@@ -211,7 +219,7 @@ function M.fetch_by_refs(refs, _, on_done)
 				tostring(item.ref.id),
 				PULL_REQUEST_FIELDS
 			)
-			return service.request("GET", endpoint, nil, nil, function(result, err)
+			return service.request("GET", endpoint, nil, function(result, err)
 				if err then
 					done(nil, err)
 					return
@@ -264,7 +272,7 @@ function M.fetch_pullrequest(ref, opts, on_done)
 		repo,
 		tostring(ref.id)
 	)
-	return service.request("GET", endpoint, nil, nil, function(result, err)
+	return service.request("GET", endpoint, nil, function(result, err)
 		if err then
 			on_done(nil, err)
 			return
@@ -282,29 +290,6 @@ function M.fetch_pullrequest(ref, opts, on_done)
 end
 
 ---@param pr PullRequest
----@param _ { force_refresh?: boolean }|nil
----@param on_done fun(description: string|nil, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.fetch_description(pr, _, on_done)
-	local workspace, repo = pr.repo.owner, pr.repo.repo_name
-	if workspace == "" or repo == "" then
-		on_done(nil, "PR missing workspace/repo info")
-		return nil
-	end
-
-	local endpoint =
-		string.format("/repositories/%s/%s/pullrequests/%s?fields=description", workspace, repo, tostring(pr.id))
-	return service.request("GET", endpoint, nil, nil, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
-		---@cast result table
-		on_done(json.safe_str(result.description) or "", nil)
-	end, { action = "Fetch PR description", repo = pr.repo_full_name, id = pr.id })
-end
-
----@param pr PullRequest
 ---@param fields table
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { job_id: integer, cancel: fun() }|nil
@@ -316,38 +301,13 @@ local function update_pullrequest(pr, fields, on_done)
 		return nil
 	end
 
-	return service.request("PUT", url, nil, vim.json.encode(fields), function(_, err)
+	return service.request("PUT", url, fields, function(_, err)
 		if err then
 			on_done(false, err)
 			return
 		end
-		service.clear_cache()
 		on_done(true, nil)
 	end, { action = "Update pull request", repo = pr.repo_full_name, id = pr.id })
-end
-
----@param pr PullRequest
----@param title string
----@param on_done fun(ok: boolean, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.update_title(pr, title, on_done)
-	return update_pullrequest(pr, { title = title }, on_done)
-end
-
----@param pr PullRequest
----@param description string
----@param on_done fun(ok: boolean, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.update_description(pr, description, on_done)
-	return update_pullrequest(pr, { description = description }, on_done)
-end
-
----@param pr PullRequest
----@param draft boolean
----@param on_done fun(ok: boolean, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.set_draft(pr, draft, on_done)
-	return update_pullrequest(pr, { draft = draft }, on_done)
 end
 
 ---@param pr PullRequest
@@ -397,12 +357,11 @@ function M.merge(pr, opts, on_done)
 		payload.message = message
 	end
 
-	return service.request("POST", merge_url, nil, vim.json.encode(payload), function(_, err)
+	return service.request("POST", merge_url, payload, function(_, err)
 		if err then
 			on_done(false, err)
 			return
 		end
-		service.clear_cache()
 		on_done(true, nil)
 	end, { action = "Merge pull request", repo = pr.repo_full_name, id = pr.id })
 end
@@ -417,12 +376,11 @@ function M.decline(pr, on_done)
 		on_done(false, "No decline URL available")
 		return nil
 	end
-	return service.request("POST", url, nil, nil, function(_, err)
+	return service.request("POST", url, nil, function(_, err)
 		if err then
 			on_done(false, err)
 			return
 		end
-		service.clear_cache()
 		on_done(true, nil)
 	end, { action = "Decline pull request", repo = pr.repo_full_name, id = pr.id })
 end
@@ -440,7 +398,7 @@ local function fetch_participants(pr, on_done)
 	local sep = self_url:find("?") and "&" or "?"
 	local url = string.format("%s%sfields=participants", self_url, sep)
 
-	return service.request("GET", url, nil, nil, function(result, err)
+	return service.request("GET", url, nil, function(result, err)
 		if err then
 			on_done(nil, err)
 			return
@@ -462,6 +420,10 @@ function M.fetch_reviewers(pr, opts, on_done)
 	local self_url = tostring(pr.links.self or "")
 	local key = "bitbucket:pr:reviewers:" .. self_url
 	if not (opts or {}).force_refresh then
+		if pr.reviewers then
+			on_done(pr.reviewers, nil)
+			return nil
+		end
 		local cached, ok = service.get_cache(key)
 		if ok then
 			on_done(cached, nil)
@@ -480,43 +442,21 @@ function M.fetch_reviewers(pr, opts, on_done)
 	end)
 end
 
----@param pr PullRequest
----@param selected PullsReviewerCandidate[]
----@param _ PullsReviewerCandidate[]
----@param on_done fun(ok: boolean, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.update_reviewers(pr, selected, _, on_done)
-	local reviewers = {}
-	for _, reviewer in ipairs(selected) do
-		table.insert(reviewers, { uuid = reviewer.provider_id })
-	end
-	return update_pullrequest(pr, { reviewers = reviewers }, on_done)
-end
-
 ---@param opts PullsCreatePROpts
 ---@param on_done fun(result: PullsCreatePRResult|nil, err: string|nil)
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.create_pr(opts, on_done)
-	local slug = tostring(opts.repo_slug or "")
-	if slug == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository slug")
-		end)
-		return nil
-	end
-
+	local slug = opts.repo_slug
 	local workspace, repo = slug:match("^([^/]+)/(.+)$")
-	if workspace == nil or repo == nil then
-		vim.schedule(function()
-			on_done(nil, "Invalid repo slug; expected workspace/repo")
-		end)
-		return nil
+	local source = { branch = { name = opts.head } }
+	if opts.head_repo_slug and opts.head_repo_slug ~= "" and opts.head_repo_slug ~= slug then
+		source.repository = { full_name = opts.head_repo_slug }
 	end
 
 	local payload = {
 		title = opts.title,
 		description = opts.body or "",
-		source = { branch = { name = opts.head } },
+		source = source,
 		destination = { branch = { name = opts.base } },
 		close_source_branch = config.options.pulls.default_delete_source_branch == true,
 		draft = opts.draft == true,
@@ -531,13 +471,12 @@ function M.create_pr(opts, on_done)
 	end
 
 	local endpoint = string.format("/repositories/%s/%s/pullrequests", workspace, repo)
-	return service.request("POST", endpoint, nil, vim.json.encode(payload), function(result, err)
+	return service.request("POST", endpoint, payload, function(result, err)
 		if err then
 			on_done(nil, err)
 			return
 		end
 
-		service.clear_cache()
 		---@cast result table
 		on_done({ id = result.id, url = result.links.html.href, message = "PR created" }, nil)
 	end, {
@@ -554,19 +493,12 @@ end
 ---@param on_done fun(reviewers: PullsReviewerCandidate[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_reviewer_candidates(opts, on_done)
-	local slug = tostring(opts.repo_slug or "")
+	local slug = opts.repo_slug
 	local workspace, repo = slug:match("^([^/]+)/(.+)$")
-	if workspace == nil or repo == nil then
-		vim.schedule(function()
-			on_done(nil, "Invalid repo slug; expected workspace/repo")
-		end)
-		return nil
-	end
-
 	local endpoint = string.format("/repositories/%s/%s/effective-default-reviewers", workspace, repo)
 	local starts = {
 		defaults = function(done)
-			return service.request("GET", endpoint, nil, nil, done, {
+			return service.request("GET", endpoint, nil, done, {
 				action = "Fetch reviewer candidates",
 				repo = slug,
 			})
@@ -617,10 +549,10 @@ function M.fetch_reviewer_candidates(opts, on_done)
 		for _, reviewer in ipairs(current) do
 			local uuid = reviewer.role == "reviewer" and tostring(reviewer.provider_id or "") or ""
 			if uuid ~= "" and not found[uuid] then
-				local nickname = tostring(reviewer.nickname or reviewer.username or "")
+				local username = tostring(reviewer.username or "")
 				local name = tostring(reviewer.name or "")
 				table.insert(reviewers, {
-					label = nickname ~= "" and ("@" .. nickname) or (name ~= "" and name or uuid),
+					label = username ~= "" and ("@" .. username) or (name ~= "" and name or uuid),
 					provider_id = uuid,
 					selected = true,
 				})

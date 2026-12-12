@@ -1,10 +1,11 @@
-local actions = require("atlas.pulls.notes.ui.actions")
+local editor = require("atlas.pulls.notes.ui.editor")
+local help = require("atlas.ui.popups.help")
 local icons = require("atlas.ui.shared.icons")
-local keymaps = require("atlas.pulls.notes.ui.keymaps")
 local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
 local renderer = require("atlas.pulls.notes.ui.renderer")
 local resolver = require("atlas.core.keymaps")
+local utils = require("atlas.ui.shared.utils")
 
 local M = {}
 
@@ -14,7 +15,7 @@ local namespace = vim.api.nvim_create_namespace("atlas.notes")
 ---@class AtlasNotesUIState
 ---@field buf integer|nil
 ---@field win integer|nil
----@field target_filter AtlasNoteTarget|nil
+---@field filter { host: string, repository: string, id: string|nil }|nil
 ---@field documents AtlasNotesUIManagerDocument[]
 ---@field line_map table<integer, AtlasNotesUIItem>
 ---@field expanded table<string, boolean>
@@ -23,7 +24,7 @@ local namespace = vim.api.nvim_create_namespace("atlas.notes")
 local state = {
 	buf = nil,
 	win = nil,
-	target_filter = nil,
+	filter = nil,
 	documents = {},
 	line_map = {},
 	expanded = {},
@@ -32,8 +33,8 @@ local state = {
 ---@param action AtlasKeymapActionId
 ---@return string|nil
 local function key_label(action)
-	local keys = resolver.resolve(action)
-	return keys and table.concat(keys, " / ") or nil
+	local keymap = resolver.resolve(action)
+	return keymap and table.concat(keymap.key, " / ") or nil
 end
 
 ---@return boolean
@@ -52,15 +53,11 @@ local function render()
 	end
 
 	local win = valid_window() and state.win or nil
-	local selected
-	if win then
-		local item = state.line_map[vim.api.nvim_win_get_cursor(win)[1]]
-		selected = item and item.tree_key or nil
-	end
+	local filter = state.filter
 	local lines, spans, line_map = renderer.render_manager({
 		documents = state.documents,
 		width = win and vim.api.nvim_win_get_width(win) or vim.o.columns,
-		target_filter = state.target_filter,
+		filter_label = filter and filter.repository .. (filter.id and "#" .. filter.id or "") or nil,
 		expanded = state.expanded,
 		action_keys = {
 			edit = key_label("ui.comments.edit"),
@@ -90,23 +87,7 @@ local function render()
 	vim.api.nvim_set_option_value("modifiable", true, { buf = state.buf })
 	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 	vim.api.nvim_set_option_value("modifiable", false, { buf = state.buf })
-	vim.api.nvim_buf_clear_namespace(state.buf, namespace, 0, -1)
-	for _, span in ipairs(spans) do
-		vim.api.nvim_buf_set_extmark(state.buf, namespace, span.line, span.start_col, {
-			end_row = span.line,
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
-	if selected and valid_window() then
-		for line = 1, #lines do
-			local item = line_map[line]
-			if item and item.tree_key == selected then
-				vim.api.nvim_win_set_cursor(state.win, { line, 0 })
-				break
-			end
-		end
-	end
+	utils.apply_spans(state.buf, namespace, spans)
 end
 
 local resize_group = vim.api.nvim_create_augroup("AtlasNotesResize", { clear = true })
@@ -123,26 +104,143 @@ local function refresh()
 	if not valid_buffer() then
 		return
 	end
-	local documents, err
-	if state.target_filter then
-		local target = state.target_filter
-		local items
-		items, err = notes.list(target)
-		if items then
-			documents = #items > 0 and { { target = target, notes = items } } or {}
-		end
-	else
-		documents, err = notes.documents()
-	end
+	local documents, err = notes.documents()
 	if not documents then
 		notify.error(err or "Unable to read notes", { vim_notify = true })
 		return
+	end
+	local filter = state.filter
+	if filter then
+		documents = vim.tbl_filter(function(document)
+			local target = document.target
+			return target.host == filter.host:lower()
+				and target.repository == filter.repository:lower()
+				and (filter.id == nil or target.id == filter.id)
+		end, documents)
 	end
 	state.documents = documents
 	render()
 end
 
 M.refresh = refresh
+
+---@return AtlasNotesUIItem|nil
+local function selected_item()
+	if not valid_window() or vim.api.nvim_get_current_buf() ~= state.buf then
+		return nil
+	end
+	return state.line_map[vim.api.nvim_win_get_cursor(state.win)[1]]
+end
+
+local function toggle()
+	local selected = selected_item()
+	local key = selected and selected.tree_key or nil
+	if not key then
+		return
+	end
+	state.expanded[key] = not state.expanded[key]
+	render()
+end
+
+local function show_details()
+	local selected = selected_item()
+	if selected and selected.note then
+		editor.details(selected.note, selected.target, state.buf)
+	end
+end
+
+local function edit_note()
+	local selected = selected_item()
+	if not selected or not selected.note then
+		notify.warn("Select a note to edit", { vim_notify = true })
+		return
+	end
+	editor.edit(selected.target, selected.note, function(updated, err)
+		if not updated then
+			notify.error(err or "Unable to update note", { vim_notify = true })
+			return
+		end
+		notify.info("Note updated", { vim_notify = true })
+		refresh()
+	end)
+end
+
+local function delete_notes()
+	if not valid_window() or vim.api.nvim_get_current_buf() ~= state.buf then
+		return
+	end
+	local first = vim.api.nvim_win_get_cursor(state.win)[1]
+	local last = first
+	local mode = vim.fn.mode()
+	if mode == "v" or mode == "V" or mode == "\22" then
+		first = vim.fn.line("v")
+		if first > last then
+			first, last = last, first
+		end
+		vim.cmd.normal({ args = { vim.keycode("<Esc>") }, bang = true })
+	end
+
+	local selected, seen = {}, {}
+	for line = first, last do
+		local item = state.line_map[line]
+		local note = item and item.note or nil
+		local key = note and item.tree_key or nil
+		if note and not seen[key] then
+			seen[key] = true
+			table.insert(selected, { target = item.target, note = note })
+		end
+	end
+	if #selected == 0 then
+		notify.warn("Select a note to delete", { vim_notify = true })
+		return
+	end
+
+	local prompt = #selected == 1 and "Delete note? [y/N]: " or string.format("Delete %d notes? [y/N]: ", #selected)
+	vim.ui.input({ prompt = prompt }, function(answer)
+		answer = vim.trim(tostring(answer or "")):lower()
+		if answer ~= "y" and answer ~= "yes" then
+			return
+		end
+		for _, item in ipairs(selected) do
+			local deleted, err = notes.delete(item.target, item.note.id)
+			if not deleted then
+				notify.error(err or "Unable to delete note", { vim_notify = true })
+				refresh()
+				return
+			end
+		end
+		notify.info(#selected == 1 and "Note deleted" or string.format("%d notes deleted", #selected), {
+			vim_notify = true,
+		})
+		refresh()
+	end)
+end
+
+local function close()
+	if valid_window() then
+		vim.api.nvim_win_close(state.win, true)
+	end
+end
+
+---@param items AtlasHelpKeyItem[]
+---@param action AtlasKeymapActionId
+---@param index integer
+---@param callback function
+---@param options { mode: string[]|nil, silent: boolean|nil }|nil
+local function add_key(items, action, index, callback, options)
+	local keymap = resolver.resolve(action)
+	if not keymap then
+		return
+	end
+	table.insert(items, {
+		key = keymap.key,
+		mode = options and options.mode,
+		desc = keymap.desc,
+		index = index,
+		callback = callback,
+		opts = { nowait = true, silent = options and options.silent },
+	})
+end
 
 ---@return integer
 local function ensure_buffer()
@@ -158,7 +256,21 @@ local function ensure_buffer()
 	vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 	vim.api.nvim_set_option_value("filetype", "atlas-ui.notes", { buf = buf })
 	pcall(vim.treesitter.stop, buf)
-	keymaps.register(buf, actions.new(state, refresh, render))
+
+	local note_keys = {}
+	add_key(note_keys, "ui.show_details", 1, show_details)
+	add_key(note_keys, "ui.comments.edit", 2, edit_note)
+	add_key(note_keys, "ui.delete", 3, delete_notes, { mode = { "n", "x" } })
+	add_key(note_keys, "ui.toggle_fold", 4, toggle, { silent = true })
+	help.register("Notes", note_keys, { buffer = buf, index = 100 })
+	local view_keys = {}
+	add_key(view_keys, "ui.refresh_view", 5, refresh)
+	add_key(view_keys, "ui.help", 6, function()
+		help.toggle({ buffer = buf })
+	end)
+	add_key(view_keys, "ui.close", 7, close)
+	help.register("View", view_keys, { buffer = buf, index = 110 })
+
 	vim.api.nvim_create_autocmd("BufWipeout", {
 		buffer = buf,
 		once = true,
@@ -172,19 +284,9 @@ local function ensure_buffer()
 	return buf
 end
 
----@param opts { target: string|nil }|nil
-function M.open(opts)
-	opts = opts or {}
-	local target, err
-	if opts.target and opts.target ~= "" then
-		target, err = notes.resolve_target(opts.target)
-	end
-	if err then
-		notify.error(err, { vim_notify = true })
-		return
-	end
-
-	state.target_filter = target
+---@param filter { host: string, repository: string, id: string|nil }|nil Only notes of one pull request, or of a whole repository without `id`.
+function M.open(filter)
+	state.filter = filter
 
 	local buf = ensure_buffer()
 	if valid_window() then
@@ -198,6 +300,7 @@ function M.open(opts)
 	vim.api.nvim_win_set_buf(state.win, buf)
 	vim.api.nvim_set_option_value("number", false, { win = state.win })
 	vim.api.nvim_set_option_value("relativenumber", false, { win = state.win })
+	vim.api.nvim_set_option_value("list", false, { win = state.win })
 	vim.api.nvim_set_option_value("signcolumn", "no", { win = state.win })
 	vim.api.nvim_set_option_value("statuscolumn", "", { win = state.win })
 	vim.api.nvim_set_option_value("wrap", false, { win = state.win })

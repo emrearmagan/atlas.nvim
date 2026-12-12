@@ -72,10 +72,10 @@ local function global_items(all_comments, all_tasks)
 end
 
 ---@param pr PullRequest
----@param _opts { force_refresh: boolean|nil }|nil
+---@param opts { force_refresh: boolean|nil }|nil
 ---@param on_done fun(entries: PullsActivityEntry[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
-local function fetch_activity(pr, _opts, on_done)
+local function fetch_activity(pr, opts, on_done)
 	---@cast pr BitbucketPullRequest
 	local activity_url = tostring(pr.links.activity or "")
 	if activity_url == "" then
@@ -84,19 +84,29 @@ local function fetch_activity(pr, _opts, on_done)
 	end
 	local sep = activity_url:find("?") and "&" or "?"
 	local url = string.format("%s%spagelen=50&fields=-values.comment,-values.pull_request", activity_url, sep)
+	local key = "bitbucket:pr:activity:" .. url
+	if not (opts or {}).force_refresh then
+		local cached, ok = service.get_cache(key)
+		if ok then
+			on_done(cached, nil)
+			return nil
+		end
+	end
 
 	return service.fetch_all_values(url, function(result, err)
 		if err then
 			on_done(nil, err)
 			return
 		end
-		on_done(mapper.to_activities_list(result), nil)
+		local activities = mapper.to_activities_list(result)
+		service.set_cache(key, activities)
+		on_done(activities, nil)
 	end, { action = "Fetch PR activity", repo = pr.repo_full_name, id = pr.id })
 end
 
 ---@param pr PullRequest
 ---@param opts { force_refresh: boolean|nil }|nil
----@param on_done fun(items: PullsConversationItem[]|nil, err: string|nil)
+---@param on_done fun(conversation: PullsConversation|nil, err: string|nil)
 ---@return { cancel: fun() }
 function M.fetch_conversation(pr, opts, on_done)
 	local requests = request_scope.new()
@@ -117,10 +127,10 @@ function M.fetch_conversation(pr, opts, on_done)
 		end
 
 		local global_comments, global_tasks = global_items(values.comments or {}, values.tasks or {})
-		local timeline = {}
+		local activities = {}
 		for _, event in ipairs(values.events or {}) do
 			if event.kind ~= "comment" then
-				table.insert(timeline, event)
+				table.insert(activities, event)
 			end
 		end
 
@@ -130,32 +140,11 @@ function M.fetch_conversation(pr, opts, on_done)
 				table.insert(failed, string.format("%s: %s", source, errors[source]))
 			end
 		end
-		local items = {}
-		for _, comment in ipairs(global_comments) do
-			table.insert(items, {
-				id = "comment:" .. tostring(comment.id),
-				kind = "comment",
-				created_on = comment.created_on or "",
-				entity = comment,
-			})
-		end
-		for _, task in ipairs(global_tasks) do
-			table.insert(items, {
-				id = "task:" .. tostring(task.id),
-				kind = "comment",
-				created_on = task.created_on or "",
-				entity = task,
-			})
-		end
-		for _, event in ipairs(timeline) do
-			table.insert(items, {
-				id = table.concat({ "activity", event.date or "", event.kind or "" }, ":"),
-				kind = "activity",
-				created_on = event.date or "",
-				entity = event,
-			})
-		end
-		on_done(items, #failed > 0 and table.concat(failed, "; ") or nil)
+		on_done({
+			comments = vim.list_extend(global_comments, global_tasks),
+			reviews = {},
+			activities = activities,
+		}, #failed > 0 and table.concat(failed, "; ") or nil)
 	end)
 	return requests
 end

@@ -97,7 +97,6 @@ describe("pulls.diff.images", function()
 			end,
 		}, { __index = original_io })
 		view = {
-			result = { root = "/repo", base_revision = "base", head_revision = "head" },
 			left = { buf = 1, win = 11 },
 			right = { buf = 2, win = 12 },
 			document = {
@@ -137,7 +136,7 @@ describe("pulls.diff.images", function()
 		images.attach(view)
 		assert.equals(0, #attached)
 		pending[1]()
-		assert.same({ "/repo:base:old.png", "/repo:head:new.png" }, keys)
+		assert.same({ "old\0\r\n\255", "new\0\r\n\255" }, keys)
 		assert.equals(1, attached[1].buf)
 		assert.equals(2, attached[2].buf)
 		assert.equals(view.document.contents.old.binary_content, writes[attached[1].src])
@@ -157,7 +156,7 @@ describe("pulls.diff.images", function()
 		pending[1]()
 		assert.equals(1, #attached)
 		assert.equals(2, attached[1].buf)
-		assert.same({ "/repo:head:new.png" }, keys)
+		assert.same({ "new\0\r\n\255" }, keys)
 	end)
 
 	it("shows the base revision in the right pane for a deleted image", function()
@@ -168,7 +167,7 @@ describe("pulls.diff.images", function()
 		pending[1]()
 		assert.equals(1, #attached)
 		assert.equals(2, attached[1].buf)
-		assert.same({ "/repo:base:old.png" }, keys)
+		assert.same({ "old\0\r\n\255" }, keys)
 		assert.equals(view.document.contents.old.binary_content, writes[attached[1].src])
 	end)
 

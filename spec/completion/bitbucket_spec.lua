@@ -1,12 +1,14 @@
 local modules = {
 	"atlas.providers.bitbucket.client",
 	"atlas.providers.bitbucket.completion",
+	"atlas.providers.bitbucket.completion.users",
+	"atlas.providers.bitbucket.completion.pulls",
 	"atlas.ui.shared.icons",
 }
 
 describe("Bitbucket completion", function()
 	local saved, source, calls, pull_request
-	local pull_source, reference_calls, references, failure, request_handle
+	local pull_source, reference_calls, references, failure
 	local author = { account_id = "author", display_name = "Author", nickname = "author" }
 	local commenter =
 		{ account_id = "commenter", uuid = "{commenter}", display_name = "Commenter", nickname = "commenter" }
@@ -22,10 +24,9 @@ describe("Bitbucket completion", function()
 		end
 		reference_calls, failure = {}, nil
 		references = { { id = 42, title = "Fix login", state = "OPEN", draft = false } }
-		request_handle = { cancel = function() end }
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
-				return name
+				return name, "hl_" .. name
 			end,
 		}
 		pull_request = {
@@ -52,12 +53,12 @@ describe("Bitbucket completion", function()
 				calls.defaults = calls.defaults + 1
 				done({ values = { { user = default_reviewer } } }, nil)
 			end,
-			request = function(method, endpoint, _, _, done)
+			request = function(method, endpoint, _, done)
 				assert.equal("GET", method)
 				if endpoint:find("/pullrequests?", 1, true) then
 					reference_calls[#reference_calls + 1] = endpoint
 					done({ values = references }, failure)
-					return request_handle
+					return
 				end
 				assert.truthy(endpoint:match("^/repositories/acme/[^/]+/pullrequests/%d+%?"))
 				calls.pr = calls.pr + 1
@@ -122,23 +123,22 @@ describe("Bitbucket completion", function()
 	end)
 
 	it("fetches recent PR references using repository and PR contexts", function()
-		assert.same({ "#" }, pull_source.triggers)
 		for _, reference_context in ipairs({
 			{ provider = "bitbucket", repository = "acme/create" },
 			{ provider = "bitbucket", pr = { id = 7, repo_full_name = "acme/pulls" } },
 		}) do
-			local handle = pull_source.complete(reference_context, "login", function(items, err)
+			pull_source.complete(reference_context, "login", function(items, err)
 				assert.is_nil(err)
 				assert.same({
 					{
-						label = "pr #42",
+						label = "#42 Fix login",
+						icon = "pr",
+						icon_hl = "hl_pr",
 						insert_text = "pull request #42",
 						filter_text = "42 Fix login",
-						detail = "Fix login",
 					},
 				}, items)
 			end)
-			assert.equal(request_handle, handle)
 		end
 		for index, repo in ipairs({ "create", "pulls" }) do
 			local endpoint = reference_calls[index]
@@ -176,7 +176,7 @@ describe("Bitbucket completion", function()
 						"declined_pr #46",
 					},
 					vim.tbl_map(function(item)
-						return item.label
+						return item.icon .. " " .. item.label:match("^%S+")
 					end, items)
 				)
 			end)

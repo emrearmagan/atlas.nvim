@@ -2,22 +2,20 @@ local M = {}
 
 local url = require("atlas.providers.url")
 
----@param project_path string|nil
----@return string|nil, string|nil
-local function split_project(project_path)
-	if project_path == nil then
-		return nil, nil
-	end
-	return project_path:match("^(.+)/([^/]+)$")
-end
-
----@param parsed AtlasParsedUrl
----@param project_path string
----@return string, string
-local function repository(parsed, project_path)
-	local web_url = url.base_url("gitlab", parsed.host, "gitlab.com") .. "/" .. project_path
-	return web_url, web_url .. ".git"
-end
+local ROUTES = {
+	{ path = "/merge_requests/(%d+)/pipelines", entity = "pr", page = "builds" },
+	{ path = "/merge_requests/(%d+)", entity = "pr" },
+	{ path = "/issues/(%d+)", entity = "issue" },
+	{ path = "/work_items/(%d+)", entity = "issue" },
+	{ path = "/pipelines/(%d+)", entity = "pipeline" },
+	{ path = "/releases/(.+)", page = "releases" },
+	{ path = "/issues", page = "issues" },
+	{ path = "/merge_requests", page = "pulls" },
+	{ path = "/pipelines", page = "builds" },
+	{ path = "/releases", page = "releases" },
+	{ path = "/tags", page = "tags" },
+	{ path = "/branches", page = "branches" },
+}
 
 ---@param value string
 ---@param parsed AtlasParsedUrl|nil
@@ -26,14 +24,13 @@ function M.resolve(value, parsed)
 	if parsed == nil then
 		return nil, nil
 	end
-	local base = url.configured_base("gitlab")
-	if base == nil then
-		base = { host = "gitlab.com", path = "", remote = false }
-	end
+
+	local base = url.configured_base("gitlab") or { host = "gitlab.com", path = "", remote = false }
 	if parsed.host ~= base.host then
 		return nil, nil
 	end
-	local path = url.path(parsed, base)
+
+	local path = url.relative_path(parsed, base)
 	if path == nil and parsed.remote then
 		path = parsed.path
 	end
@@ -41,70 +38,57 @@ function M.resolve(value, parsed)
 		return nil, nil
 	end
 
-	local project_path
 	if parsed.remote then
-		project_path = path:gsub("^/", ""):gsub("%.git$", "")
-	elseif not path:find("/-/", 1, true) then
-		project_path = path:match("^/(.+/.+)$")
-	end
-	local owner, repo = split_project(project_path)
-	if owner then
-		local web_url, repository_url = repository(parsed, project_path)
-		return {
-			provider = "gitlab",
-			domain = "pulls",
-			entity = "repo",
-			url = web_url,
-			repository_url = repository_url,
-			host = parsed.host,
-			owner = owner,
-			repo = repo,
-			project_path = project_path,
-			repo_full_name = project_path,
-		}
-	end
-	if parsed.remote then
-		return nil, "Unsupported GitLab remote. Expected group/repository"
+		path = path:gsub("%.git$", "")
 	end
 
-	local number, tail
-	project_path, number, tail = path:match("^/(.-)/%-/merge_requests/(%d+)(.*)$")
-	local domain, entity = "pulls", "pr"
+	local project_path, rest = path:match("^/(.-)/%-(/.*)$")
 	if project_path == nil then
-		project_path, number, tail = path:match("^/(.-)/%-/issues/(%d+)(.*)$")
-		domain, entity = "issues", "issue"
+		project_path, rest = path:sub(2), ""
 	end
-	if project_path == nil and not path:match("^/groups/") then
-		project_path, number, tail = path:match("^/(.-)/%-/work_items/(%d+)(.*)$")
-		domain, entity = "issues", "issue"
+
+	local has_group = project_path:match("^.+/[^/]+$") ~= nil
+	if parsed.remote and (not has_group or rest ~= "") then
+		return nil, "Unsupported GitLab remote. Expected group/repository"
 	end
-	if project_path == nil then
-		project_path, number, tail = path:match("^/(.-)/%-/pipelines/(%d+)(.*)$")
-		domain, entity = "pulls", "pipeline"
+	if not has_group or project_path:match("^groups/") then
+		return nil, "Unsupported GitLab URL. Expected a repository, issue, merge request, or pipeline URL"
 	end
-	owner, repo = split_project(project_path)
-	if owner then
-		if not url.valid_tail(tail) then
-			return nil, "Unsupported GitLab URL"
+
+	local web_url = url.base_url("gitlab", parsed.host) .. "/" .. project_path
+	---@type AtlasTarget
+	local target = {
+		provider = "gitlab",
+		domain = "pulls",
+		entity = "repo",
+		url = web_url,
+		repository_url = web_url .. ".git",
+		host = parsed.host,
+		repo_full_name = project_path,
+	}
+	if rest == "" then
+		return target
+	end
+
+	for _, route in ipairs(ROUTES) do
+		local captures = { rest:match("^" .. route.path .. "(.*)$") }
+		if #captures > 0 then
+			local tail = table.remove(captures)
+			if not url.valid_tail(tail) then
+				return nil, "Unsupported GitLab URL"
+			end
+
+			return vim.tbl_extend("force", target, {
+				domain = route.entity == "issue" and "issues" or "pulls",
+				entity = route.entity or "repo",
+				url = value,
+				id = route.entity and tonumber(captures[1]) or captures[1],
+				page = route.page,
+			})
 		end
-		local id = assert(tonumber(number))
-		local _, repository_url = repository(parsed, project_path)
-		return {
-			provider = "gitlab",
-			domain = domain,
-			entity = entity,
-			url = value,
-			repository_url = repository_url,
-			host = parsed.host,
-			owner = owner,
-			repo = repo,
-			project_path = project_path,
-			repo_full_name = project_path,
-			id = entity ~= "issue" and id or nil,
-			number = id,
-		}
 	end
 
 	return nil, "Unsupported GitLab URL. Expected a repository, issue, merge request, or pipeline URL"
 end
+
 return M

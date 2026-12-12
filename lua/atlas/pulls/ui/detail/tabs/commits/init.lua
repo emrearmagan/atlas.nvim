@@ -15,39 +15,24 @@ local PADDING_X = 1
 local MAX_STATUS_COMMITS = 5
 
 ---@class PullsCommitsTabState
----@field current_pr PullRequest|nil
 ---@field commits PullsCommit[]|"loading"|string|nil
 ---@field status_by_hash table<string, string>
 ---@field url_by_hash table<string, string>
 ---@field requests AtlasRequestScope
 local state = {
-	current_pr = nil,
 	commits = nil,
 	status_by_hash = {},
 	url_by_hash = {},
 	requests = request_scope.new(),
 }
 
-local function reset_requests()
+function M.reset()
 	state.requests.cancel()
 	state.requests = request_scope.new()
-end
-
-function M.reset()
-	reset_requests()
 	keymaps.close_pin()
-	state.current_pr = nil
 	state.commits = nil
 	state.status_by_hash = {}
 	state.url_by_hash = {}
-end
-
----@param pr PullRequest
----@return boolean
-local function is_current(pr)
-	return state.current_pr ~= nil
-		and tostring(state.current_pr.id or "") == tostring(pr.id or "")
-		and tostring(state.current_pr.repo_full_name or "") == tostring(pr.repo_full_name or "")
 end
 
 ---@param commit PullsCommit
@@ -100,11 +85,10 @@ local function to_thread_item(commit, width)
 	}
 end
 
----@param pr PullRequest
 ---@param pipelines PullsPipelineBackend|nil
 ---@param opts { force_refresh: boolean|nil }
 ---@param refresh fun()
-local function load_statuses(pr, pipelines, opts, refresh)
+local function load_statuses(pipelines, opts, refresh)
 	if not pipelines or not pipelines.fetch_commit_status then
 		return
 	end
@@ -117,9 +101,6 @@ local function load_statuses(pr, pipelines, opts, refresh)
 			state.requests.run(function(done)
 				return pipelines.fetch_commit_status(commit, opts, done)
 			end, function(status, url, status_err)
-				if not is_current(pr) then
-					return
-				end
 				if status_err then
 					state.status_by_hash[hash] = "unknown"
 				else
@@ -146,27 +127,16 @@ function M.on_select(pr, refresh, opts)
 	local pipelines = pipeline_api.get(provider)
 
 	local force_refresh = opts.force_refresh == true
-	local should_fetch = force_refresh
-		or not is_current(pr)
-		or state.commits == nil
-		or state.commits == "loading"
-		or type(state.commits) == "string"
-
+	local should_fetch = force_refresh or (type(state.commits) ~= "table" and state.commits ~= "loading")
 	if not should_fetch or not core.fetch_commits then
 		return
 	end
 
-	M.reset()
-	state.current_pr = pr
 	local pr_id = tostring(pr.id or "")
 	state.commits = "loading"
-	notify.loading(string.format("Loading commits for #%s...", pr_id))
 	state.requests.run(function(done)
 		return core.fetch_commits(pr, opts, done)
 	end, function(commits, err)
-		if not is_current(pr) then
-			return
-		end
 		if err then
 			state.commits = tostring(err)
 			notify.error(string.format("Failed to load commits for #%s", pr_id))
@@ -175,10 +145,9 @@ function M.on_select(pr, refresh, opts)
 		end
 
 		state.commits = commits or {}
-		notify.success(string.format("Commits loaded for #%s", pr_id), { timeout = 1200 })
 
 		-- Fetch statuses for the latest five commits.
-		load_statuses(pr, pipelines, opts, refresh)
+		load_statuses(pipelines, opts, refresh)
 
 		refresh()
 	end)
@@ -192,33 +161,33 @@ function M.render(_pr, _details, width)
 	local lines = {}
 	local spans = {}
 	local line_map = {}
+	local commits = state.commits
 
-	if state.commits == nil then
+	if commits == nil then
 		return lines, spans, line_map
 	end
 
 	-- Loading
-	if state.commits == "loading" then
+	if commits == "loading" then
 		utils.push(lines, spans, spinner.with_text("Loading commits..."), "AtlasTextMuted", PADDING_X)
 		return lines, spans, line_map
 	end
 
 	-- Error
-	if type(state.commits) == "string" then
-		utils.push(lines, spans, state.commits, "AtlasLogError", PADDING_X)
+	if type(commits) == "string" then
+		utils.push(lines, spans, commits, "AtlasLogError", PADDING_X)
 		return lines, spans, line_map
 	end
 
 	-- Empty
-	local entries = state.commits
-	if #entries == 0 then
+	if #commits == 0 then
 		utils.push(lines, spans, "No commits yet.", "AtlasTextMuted", PADDING_X)
 		return lines, spans, line_map
 	end
 
 	-- Thread items
 	local items = {}
-	for _, commit in ipairs(entries) do
+	for _, commit in ipairs(commits) do
 		table.insert(items, to_thread_item(commit, width))
 	end
 
@@ -299,8 +268,6 @@ function M.deactivate(buf)
 	if buf and vim.api.nvim_buf_is_valid(buf) then
 		keymaps.teardown(buf)
 	end
-	M.reset()
-	notify.clear()
 end
 
 return M

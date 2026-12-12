@@ -1,5 +1,6 @@
 local normalizer = require("atlas.pulls.providers.github.api.mapper")
 local issue_mapper = require("atlas.issues.providers.github.api.mapper")
+local github_mapper = require("atlas.providers.github.mapper")
 
 local function base_raw()
 	return {
@@ -21,7 +22,7 @@ local function base_raw()
 			url = "https://github.com/owner/repo",
 			sshUrl = "git@github.com:owner/repo.git",
 		},
-		author = { login = "octocat", name = "Octo Cat", id = "1" },
+		author = { login = "alice", name = "Alice Example", id = "1" },
 	}
 end
 
@@ -36,18 +37,6 @@ describe("GitHub issue mapping", function()
 		}
 	end
 
-	it("maps editable issue details without issue identity fields", function()
-		local details = issue_mapper.to_issue_details(vim.tbl_extend("force", issue_raw(), {
-			body = "Description",
-		}))
-
-		assert.equal("My issue", details.title)
-		assert.equal("Description", details.description)
-		assert.is_nil(details.repo_full_name)
-		assert.is_nil(details.number)
-		assert.is_nil(details.node_id)
-	end)
-
 	it("maps GitHub milestone progress and sub-issues", function()
 		local raw = issue_raw()
 		raw.milestone = {
@@ -59,7 +48,7 @@ describe("GitHub issue mapping", function()
 		}
 		raw.subIssues = { nodes = { vim.tbl_extend("force", issue_raw(), { id = "I_2", number = 43 }) } }
 
-		local details = issue_mapper.to_issue_details(raw)
+		local details = assert(issue_mapper.to_issue_details(raw))
 
 		assert.equal(7, details.milestone.number)
 		assert.equal(50, details.milestone.progress_percentage)
@@ -68,47 +57,76 @@ describe("GitHub issue mapping", function()
 		assert.equal("owner/repo#43", details.sub_issues[1].key)
 		assert.equal(43, details.sub_issues[1].number)
 	end)
+
+	it("maps the issue type with a colorscheme highlight for its color", function()
+		local raw = vim.tbl_extend("force", issue_raw(), {
+			viewerCanType = true,
+			issueType = { id = "IT_1", name = "Bug", color = "RED", description = "An unexpected problem" },
+		})
+
+		local issue = assert(issue_mapper.to_issue(raw))
+		local details = assert(issue_mapper.to_issue_details(raw))
+
+		assert.equal("Bug", issue.type.name)
+		assert.equal("An unexpected problem", issue.type.description)
+		assert.equal("AtlasIssueTypeRed", issue.icon.hl_group)
+		assert.is_true(issue.can_set_type)
+		assert.same(issue.type, details.type)
+	end)
+
+	it("leaves the type empty and falls back to muted for unknown colors", function()
+		local issue = assert(issue_mapper.to_issue(vim.tbl_extend("force", issue_raw(), { issueType = vim.NIL })))
+		local custom = assert(issue_mapper.to_issue_type({ id = "IT_2", name = "Spike", color = "TEAL" }))
+
+		assert.is_nil(issue.type)
+		assert.is_nil(issue.icon)
+		assert.is_false(issue.can_set_type)
+		assert.equal("AtlasTextMuted", custom.icon.hl_group)
+	end)
 end)
 
 describe("normalize_pr author.name", function()
-	it("uses author.name when it is a normal string", function()
-		local raw = base_raw()
-		raw.author.name = "Octo Cat"
-		local pr = normalizer.to_pull_request(raw)
-		assert.are.equal("Octo Cat", pr.author.name)
-	end)
-
-	it("falls back to login when author.name is missing", function()
+	it("uses author.name and falls back to login when it is missing", function()
 		for _, case in ipairs({
-			{ label = "nil" },
-			{ label = "vim.NIL", value = vim.NIL },
-			{ label = "empty string", value = "" },
+			{ label = "set", value = "Alice Example", expected = "Alice Example" },
+			{ label = "nil", expected = "alice" },
+			{ label = "vim.NIL", value = vim.NIL, expected = "alice" },
+			{ label = "empty string", value = "", expected = "alice" },
 		}) do
 			local raw = base_raw()
 			raw.author.name = case.value
 			local pr = normalizer.to_pull_request(raw)
-			assert.are.equal("octocat", pr.author.name, case.label)
+			assert.are.equal(case.expected, pr.author.name, case.label)
 		end
 	end)
 end)
 
-describe("GitHub Git remote mapping", function()
-	it("retains both URLs returned by the existing PR query", function()
-		local pr = normalizer.to_pull_request(base_raw())
+describe("GitHub descriptions", function()
+	it("maps a pull request description as a comment only when it has an id", function()
+		local comment = assert(normalizer.to_description(vim.tbl_extend("force", base_raw(), { id = "PR_1" })))
 
-		assert.equal("https://github.com/owner/repo.git", pr.destination.https_url)
-		assert.equal("git@github.com:owner/repo.git", pr.destination.ssh_url)
+		assert.equal("PR_1", comment.id)
+		assert.equal("Description", comment.body)
+		assert.is_nil(normalizer.to_description(base_raw()))
 	end)
 end)
 
-describe("GitHub pull request details", function()
-	it("maps only supplemental pull request fields", function()
-		local raw = base_raw()
+describe("GitHub reactions", function()
+	it("maps known reaction groups that have reactors", function()
+		local reactions = github_mapper.graphql_reactions({
+			{
+				content = "HOORAY",
+				viewerHasReacted = true,
+				reactors = { totalCount = 2, nodes = { { login = "bob" } } },
+			},
+			{ content = "HEART", reactors = { totalCount = 0 } },
+			{ content = "UNKNOWN", reactors = { totalCount = 1 } },
+		})
 
-		local details = normalizer.to_pull_request_details(raw)
-
-		assert.equal("Description", details.description)
-		assert.is_nil(rawget(details, "id"))
+		assert.same(
+			{ { name = "tada", count = 2, users = { { name = "bob", username = "bob" } }, reacted = true } },
+			reactions
+		)
 	end)
 end)
 
@@ -126,9 +144,9 @@ describe("GitHub reviewer decisions", function()
 			},
 		}
 
-		local pr = normalizer.to_pull_request(raw)
+		local reviewers = assert(normalizer.to_reviewers(raw))
 
-		assert.equal("pending", pr.reviewers[1].decision)
+		assert.equal("pending", reviewers[1].decision)
 	end)
 
 	it("keeps an approval after a later comment", function()
@@ -140,11 +158,11 @@ describe("GitHub reviewer decisions", function()
 			},
 		}
 
-		local pr = normalizer.to_pull_request(raw)
+		local reviewers = assert(normalizer.to_reviewers(raw))
 
-		assert.equal(1, #pr.reviewers)
-		assert.equal("approved", pr.reviewers[1].decision)
-		assert.equal("participant", pr.reviewers[1].role)
+		assert.equal(1, #reviewers)
+		assert.equal("approved", reviewers[1].decision)
+		assert.equal("participant", reviewers[1].role)
 	end)
 
 	it("removes a dismissed decision", function()
@@ -156,9 +174,7 @@ describe("GitHub reviewer decisions", function()
 			},
 		}
 
-		local pr = normalizer.to_pull_request(raw)
-
-		assert.same({}, pr.reviewers)
+		assert.same({}, normalizer.to_reviewers(raw))
 	end)
 end)
 
@@ -166,7 +182,6 @@ describe("review thread resolution", function()
 	local function review_comment(reply_to)
 		return {
 			id = "PRRC_1",
-			databaseId = 1,
 			body = "Review comment",
 			createdAt = "2024-01-01T00:00:00Z",
 			author = { login = "author", databaseId = 2 },
@@ -187,13 +202,99 @@ describe("review thread resolution", function()
 	it("maps the resolver onto a resolved root comment", function()
 		local comment = normalizer.to_review_comment(review_comment(nil), resolved_thread(), nil)
 
-		assert.same({ name = "resolver", id = "3", username = "resolver", nickname = "resolver" }, comment.resolved_by)
-		assert.is_nil(comment.resolved_on)
+		assert.same({ name = "resolver", id = "3", username = "resolver" }, comment.resolved_by)
+		assert.is_nil(comment.resolved_at)
 	end)
 
 	it("does not map the resolver onto replies", function()
-		local comment = normalizer.to_review_comment(review_comment({ databaseId = 1 }), resolved_thread(), 1)
+		local comment = normalizer.to_review_comment(review_comment({ id = "PRRC_1" }), resolved_thread(), "PRRC_1")
 
 		assert.is_nil(comment.resolved_by)
+	end)
+end)
+
+describe("GitHub comment author roles", function()
+	local function roles(association, author)
+		return issue_mapper.to_comment({ id = "IC_1", authorAssociation = association, author = author }, "alice").author_roles
+	end
+
+	it("maps the association and marks the issue author", function()
+		assert.same({ "Author", "Owner" }, roles("OWNER", { login = "alice" }))
+		assert.same({ "Member" }, roles("MEMBER", { login = "bob" }))
+		assert.same({ "First-time contributor" }, roles("FIRST_TIMER", { login = "bob" }))
+	end)
+
+	it("marks bots and skips associations GitHub does not show", function()
+		assert.same({ "Bot" }, roles("NONE", { __typename = "Bot", login = "ci-bot" }))
+		assert.is_nil(roles("MANNEQUIN", { login = "imported-user" }))
+		assert.is_nil(roles(nil, vim.NIL))
+	end)
+
+	it("maps review comments against the pull request author", function()
+		local node = { id = "RC_1", authorAssociation = "COLLABORATOR", author = { login = "alice" } }
+		assert.same({ "Author", "Collaborator" }, normalizer.to_review_comment(node, {}, nil, "alice").author_roles)
+	end)
+end)
+
+describe("GitHub pull request stacks", function()
+	it("maps a stack summary onto the pull request", function()
+		local raw = base_raw()
+		raw.stackEntry = { position = 2, stack = { size = 5 } }
+
+		local pr = normalizer.to_pull_request(raw)
+
+		assert.same({ position = 2, size = 5 }, pr.stack)
+	end)
+
+	it("maps stack entries onto pull request details", function()
+		local raw = base_raw()
+		raw.stackEntry = {
+			position = 2,
+			stack = {
+				size = 3,
+				entries = {
+					nodes = {
+						{ position = 1, pullRequest = { number = 10 } },
+						{ position = 2, pullRequest = { number = 11 } },
+						{ position = 3, pullRequest = vim.NIL },
+					},
+				},
+			},
+		}
+
+		local details = normalizer.to_pull_request_details(raw)
+
+		assert.same({
+			position = 2,
+			size = 3,
+			entries = {
+				{ position = 1, number = 10 },
+				{ position = 2, number = 11 },
+				{ position = 3 },
+			},
+		}, details.stack)
+	end)
+
+	it("leaves stack nil when the pull request is not stacked", function()
+		local raw = base_raw()
+		raw.stackEntry = vim.NIL
+
+		assert.is_nil(normalizer.to_pull_request(raw).stack)
+		assert.is_nil(normalizer.to_pull_request_details(raw).stack)
+	end)
+end)
+
+describe("GitHub auto-merge", function()
+	it("maps the auto-merge method and leaves it nil when auto-merge is off", function()
+		for _, case in ipairs({
+			{ label = "enabled", value = { mergeMethod = "SQUASH" }, expected = "SQUASH" },
+			{ label = "missing" },
+			{ label = "vim.NIL", value = vim.NIL },
+		}) do
+			local raw = base_raw()
+			raw.autoMergeRequest = case.value
+
+			assert.are.equal(case.expected, normalizer.to_pull_request(raw).auto_merge_method, case.label)
+		end
 	end)
 end)

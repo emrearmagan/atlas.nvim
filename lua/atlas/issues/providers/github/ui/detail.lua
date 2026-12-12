@@ -71,40 +71,25 @@ local function milestone_display(milestone)
 		return ""
 	end
 
-	local percent = milestone.progress_percentage
-	local open_count = milestone.open_issues
-	local closed_count = milestone.closed_issues
-	local total = open_count and closed_count and (open_count + closed_count) or nil
-
-	if percent == nil and total and total > 0 then
-		percent = (closed_count / total) * 100
+	local percent = math.floor((milestone.progress_percentage or 0) + 0.5)
+	local closed_count = milestone.closed_issues or 0
+	local total = (milestone.open_issues or 0) + closed_count
+	if total > 0 then
+		return string.format("%s %d%% (%d/%d)", title, percent, closed_count, total)
 	end
-
-	if percent ~= nil and total and total > 0 then
-		return string.format("%s %d%% (%d/%d)", title, math.floor(percent + 0.5), closed_count, total)
-	end
-	if percent ~= nil then
-		return string.format("%s %d%%", title, math.floor(percent + 0.5))
-	end
-	if total and total > 0 then
-		return string.format("%s %d/%d", title, closed_count, total)
-	end
-	return title
+	return string.format("%s %d%%", title, percent)
 end
 
 -- Header fields
 
 ---@param issue Issue
 ---@param details IssueDetails|nil
----@param loading boolean
+---@param _loading boolean
 ---@return IssuesDetailHeaderField[]
 function M.header_fields(issue, details, _loading)
 	---@cast issue GitHubIssue
 	---@cast details GitHubIssueDetails|nil
-	local reporter_name = issue.reporter and issue.reporter.name or ""
-	if reporter_name == "" then
-		reporter_name = "Unknown"
-	end
+	local reporter_name = helper.person_name(issue.reporter)
 
 	local assignees = details and details.assignees or (issue.assignee and { issue.assignee } or {})
 	local assignees_text, assignees_hl = assignees_display(assignees)
@@ -181,7 +166,7 @@ function M.chips(_issue, details, loading)
 	for _, label in ipairs(details and details.labels or {}) do
 		local name = label.name
 		if name ~= "" then
-			table.insert(chips, { label = name, hl = highlights.chip(label.color) })
+			table.insert(chips, { label = name, hl = highlights.label(label.color) })
 		end
 	end
 

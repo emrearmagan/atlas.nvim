@@ -1,41 +1,55 @@
 local logger = require("atlas.core.logger")
+local notify = require("atlas.core.notify")
 local requests = require("atlas.core.requests")
 local parser = require("atlas.pulls.pipelines.parser")
+local explorer = require("atlas.pulls.pipelines.ui.explorer")
 local renderer = require("atlas.pulls.pipelines.ui.logs.renderer")
 local spinner = require("atlas.ui.components.spinner")
 local utils = require("atlas.ui.shared.utils")
 
 ---@class PullsPipelinesLogs
+---@field session PullsPipelinesSession
 ---@field buf integer|nil
 ---@field win integer|nil
----@field context PullsPipelineContext
----@field backend PullsPipelineBackend|nil
----@field requests AtlasRequestScope|nil
+---@field requests AtlasRequestScope
 ---@field selection PullsPipelinesSelection|nil
 ---@field log (PullsLogLine|PullsLogGroup)[]|"loading"|string|nil
 ---@field source PullsLog|nil
 ---@field counts table<PullsLogLevel, integer>|nil
 ---@field show_raw boolean|nil
 ---@field collapsed table<string, boolean>
+---@field default_collapsed boolean|nil
 ---@field line_map table<integer, PullsLogGroup>
 ---@field entry_rows table<PullsLogLine|PullsLogGroup, integer>
 ---@field spinner SpinnerInstance|nil
 ---@field refresh_timer uv.uv_timer_t|nil
 ---@field refreshing boolean|nil
----@field on_update fun()|nil
----@field on_reload fun(selection: PullsPipelinesSelection, opts?: { background?: boolean })|nil
+---@field follow_pending boolean|nil
+---@field refresh_complete boolean|nil
 
 local M = {}
 
+local running_states = { INPROGRESS = true, QUEUED = true, PENDING = true }
+
+---@param job PullsPipelineJob
+---@return boolean
+local function is_finished(job)
+	return not running_states[job.state]
+end
+
 M.render = renderer.render
 
+---@param pane PullsPipelinesLogs
 ---@param entries (PullsLogLine|PullsLogGroup)[]
 ---@param prefix string
-local function set_fold_keys(entries, prefix)
+local function set_fold_keys(pane, entries, prefix)
 	for index, entry in ipairs(entries) do
 		if entry.entries then
 			entry.fold_key = prefix .. index
-			set_fold_keys(entry.entries, entry.fold_key .. ".")
+			if pane.default_collapsed == false and pane.collapsed[entry.fold_key] == nil then
+				pane.collapsed[entry.fold_key] = false
+			end
+			set_fold_keys(pane, entry.entries, entry.fold_key .. ".")
 		end
 	end
 end
@@ -58,6 +72,29 @@ local function reveal(entries, target, collapsed)
 		end
 	end
 	return false
+end
+
+---@param pane PullsPipelinesLogs
+---@return boolean
+local function is_following(pane)
+	if not pane.refresh_timer or not utils.window.has_buffer(pane.win, pane.buf) then
+		return false
+	end
+	if pane.follow_pending then
+		return true
+	end
+	return type(pane.log) == "table"
+		and vim.api.nvim_win_get_cursor(pane.win)[1] == vim.api.nvim_buf_line_count(pane.buf)
+end
+
+---@param pane PullsPipelinesLogs
+---@param following boolean|nil
+local function render(pane, following)
+	M.render(pane)
+	if following and renderer.has_content(pane) and utils.window.has_buffer(pane.win, pane.buf) then
+		vim.api.nvim_win_set_cursor(pane.win, { vim.api.nvim_buf_line_count(pane.buf), 0 })
+		pane.follow_pending = false
+	end
 end
 
 ---@param pane PullsPipelinesLogs
@@ -89,7 +126,7 @@ end
 local function step_target(pane)
 	local selection = pane.selection
 	local log = pane.log
-	local resolve = pane.backend and pane.backend.step_target
+	local resolve = pane.session.backend.step_target
 	if not selection or not selection.job or not selection.step or type(log) ~= "table" or not resolve then
 		return
 	end
@@ -100,13 +137,13 @@ end
 
 ---@param pane PullsPipelinesLogs
 ---@param target PullsLogLine|PullsLogGroup|nil
-local function update(pane, target)
-	if not target or not M.jump(pane, target) then
-		M.render(pane)
+---@param following boolean|nil
+local function update(pane, target, following)
+	following = following and renderer.has_content(pane)
+	if following or not (target and M.jump(pane, target)) then
+		render(pane, following)
 	end
-	if pane.on_update then
-		pane.on_update()
-	end
+	pane.session:update_statusline()
 end
 
 ---@param pane PullsPipelinesLogs
@@ -114,43 +151,87 @@ local function stop_spinner(pane)
 	if pane.spinner then
 		pane.spinner:stop()
 		pane.spinner = nil
+		renderer.render_spinner(pane)
 	end
 end
 
 ---@param pane PullsPipelinesLogs
----@param on_update fun()
----@param on_reload fun(selection: PullsPipelinesSelection, opts?: { background?: boolean })
-function M.setup(pane, on_update, on_reload)
-	pane.on_update = on_update
-	pane.on_reload = on_reload
+---@return boolean
+local function sync_spinner(pane)
+	local previous = pane.spinner
+	local job = pane.selection and pane.selection.job
+	local waiting = pane.refresh_timer and job and not (is_finished(job) and pane.refresh_complete)
+	if pane.log == "loading" or (waiting and type(pane.log) == "table") then
+		if not pane.spinner then
+			---@type SpinnerInstance
+			local loading_spinner
+			loading_spinner = spinner.create({
+				on_tick = function()
+					if pane.spinner == loading_spinner then
+						if pane.log == "loading" then
+							M.render(pane)
+						else
+							renderer.render_spinner(pane)
+						end
+					end
+				end,
+			})
+			pane.spinner = loading_spinner
+			loading_spinner:start()
+		end
+	else
+		stop_spinner(pane)
+	end
+	return pane.spinner ~= previous
+end
+
+---@param pane PullsPipelinesLogs
+local function stop_auto_refresh(pane)
+	pane.refresh_timer:close()
+	pane.refresh_timer = nil
+	pane.follow_pending = false
+end
+
+---@param pane PullsPipelinesLogs
+function M.setup(pane)
 	vim.api.nvim_set_option_value("cursorline", false, { win = pane.win })
 	vim.api.nvim_set_option_value("winfixwidth", false, { win = pane.win })
 	update(pane)
 end
 
+---@alias PullsPipelinesShowOpts { force_refresh?: boolean, background?: boolean }
+
 ---@param pane PullsPipelinesLogs
 ---@param selection PullsPipelinesSelection|nil
----@param opts { force_refresh?: boolean, background?: boolean }|nil
+---@param opts PullsPipelinesShowOpts|nil
 function M.show(pane, selection, opts)
 	opts = opts or {}
 	local same_job = selection and selection.job and pane.selection and selection.job == pane.selection.job
 	local background = opts.background and same_job
 	if not same_job then
 		pane.collapsed = {}
+		pane.default_collapsed = nil
+		pane.follow_pending = pane.refresh_timer ~= nil and not (selection and selection.step)
+		pane.refresh_complete = false
 	end
 	if same_job and opts.force_refresh ~= true and pane.log ~= nil then
+		---@cast selection PullsPipelinesSelection
+		if selection.step and selection.step ~= pane.selection.step then
+			pane.follow_pending = false
+		end
 		pane.selection = selection
 		update(pane, step_target(pane))
 		return
 	end
-
-	if pane.requests then
-		pane.requests.cancel()
+	if same_job and not background then
+		pane.follow_pending = is_following(pane)
 	end
+
+	pane.requests.cancel()
 	pane.refreshing = false
-	stop_spinner(pane)
 	pane.selection = selection
 	if not background then
+		stop_spinner(pane)
 		pane.log = nil
 		pane.source = nil
 		pane.counts = nil
@@ -165,85 +246,95 @@ function M.show(pane, selection, opts)
 		return
 	end
 
-	local fetch = pane.backend and pane.backend.fetch_job_log
+	local session = pane.session
+	local fetch = session.backend.fetch_job_log
 	if not fetch then
 		pane.log = "Job logs are not supported by this provider"
 		update(pane)
 		return
 	end
 
+	-- The job can finish while we're fetching logs, so check its state now.
+	local finished = is_finished(selection.job)
+
 	pane.requests = requests.new()
 	pane.refreshing = true
 	if not background then
 		pane.log = "loading"
-		---@type SpinnerInstance
-		local loading_spinner
-		loading_spinner = spinner.create({
-			on_tick = function()
-				if pane.spinner == loading_spinner then
-					M.render(pane)
-				end
-			end,
-		})
-		pane.spinner = loading_spinner
+		sync_spinner(pane)
 		M.render(pane)
-		loading_spinner:start()
 	end
-	if pane.on_update then
-		pane.on_update()
-	end
+	session:update_statusline()
 
 	pane.requests.run(function(done)
-		return fetch(pane.context, selection.pipeline, selection.job, done)
-	end, function(log, err, status)
+		return fetch(session.context, selection.pipeline, selection.job, done)
+	end, function(log, err)
 		pane.refreshing = false
-		stop_spinner(pane)
+		pane.refresh_complete = finished and not err
+		local following = is_following(pane)
+		local changed = false
 		if err then
 			logger.logerror("Fetch job logs failed", { job_id = selection.job.id, error = err })
 			if not background then
-				pane.log = status == 404 and {} or err
+				pane.log = err
+			elseif pane.refresh_timer then
+				stop_auto_refresh(pane)
+				notify.warn("Auto refresh stopped: " .. err)
 			end
 		elseif not pane.source or pane.source.raw ~= (log and log.raw or "") then
 			pane.source = log or { raw = "" }
-			pane.log = parser.parse(pane.source, pane.backend.parse)
-			set_fold_keys(pane.log, "")
-			if background then
-				M.render(pane)
-			end
+			local entries = parser.parse(pane.source, session.backend.parse)
+			set_fold_keys(pane, entries, "")
+			pane.log = entries
+			changed = true
 		end
+		local spinner_changed = sync_spinner(pane)
 		if not background then
-			update(pane, step_target(pane))
-		elseif pane.on_update then
-			pane.on_update()
+			update(pane, step_target(pane), following)
+			return
 		end
+		if changed or spinner_changed then
+			render(pane, following)
+		end
+		session:update_statusline()
 	end)
 end
 
 ---@param pane PullsPipelinesLogs
 function M.toggle_auto_refresh(pane)
 	if pane.refresh_timer then
-		pane.refresh_timer:close()
-		pane.refresh_timer = nil
+		stop_auto_refresh(pane)
 	else
 		local timer = vim.uv.new_timer()
 		pane.refresh_timer = timer
+		pane.follow_pending = true
 		timer:start(
 			5000,
 			5000,
 			vim.schedule_wrap(function()
-				if pane.refresh_timer == timer and pane.selection and pane.selection.job and not pane.refreshing then
-					pane.on_reload(pane.selection, { background = true })
+				local job = pane.selection and pane.selection.job
+				if pane.refresh_timer ~= timer or not job or pane.refreshing then
+					return
 				end
+
+				-- Fetch once after the job finishes so we don't miss the last lines.
+				if is_finished(job) and pane.refresh_complete then
+					return
+				end
+
+				explorer.reload_job(pane.session.explorer, pane.selection, { background = true })
 			end)
 		)
 	end
-	M.render(pane)
+	sync_spinner(pane)
+	render(pane, pane.refresh_timer ~= nil)
 end
 
 ---@param pane PullsPipelinesLogs
 function M.toggle_raw(pane)
+	local following = is_following(pane)
 	pane.show_raw = not pane.show_raw
-	M.render(pane)
+	render(pane, following)
 end
 
 ---@param pane PullsPipelinesLogs
@@ -281,6 +372,7 @@ function M.toggle_all_folds(pane)
 			end
 		end
 	end
+	pane.default_collapsed = collapse
 	set_collapsed(log)
 	M.render(pane)
 end
@@ -291,13 +383,9 @@ function M.dispose(pane)
 		pane.refresh_timer:close()
 		pane.refresh_timer = nil
 	end
-	if pane.requests then
-		pane.requests.cancel()
-	end
+	pane.requests.cancel()
 	pane.refreshing = false
 	stop_spinner(pane)
-	pane.on_update = nil
-	pane.on_reload = nil
 end
 
 return M

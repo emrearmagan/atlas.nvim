@@ -1,28 +1,25 @@
 local M = {}
 
 local action_runner = require("atlas.core.actions")
-local request_scope = require("atlas.core.requests")
 local notify = require("atlas.core.notify")
 local detail = require("atlas.pulls.ui.detail.state")
 local renderer = require("atlas.pulls.ui.detail.tabs.review.renderer")
 local state = require("atlas.pulls.ui.detail.tabs.review.state")
 local keymaps = require("atlas.pulls.ui.detail.tabs.review.keymaps")
 local review = require("atlas.pulls.actions.review")
-local conversation = require("atlas.pulls.ui.detail.tabs.conversation.state")
+local reactions = require("atlas.ui.shared.reactions")
 local utils = require("atlas.ui.shared.utils")
 
 ---@param pr PullRequest
 ---@return boolean
 local function is_current(pr)
-	return state.current_pr ~= nil
-		and tostring(state.current_pr.id or "") == tostring(pr.id or "")
-		and tostring(state.current_pr.repo_full_name or "") == tostring(pr.repo_full_name or "")
+	local current = detail.current_pr
+	return current ~= nil
+		and tostring(current.id or "") == tostring(pr.id or "")
+		and tostring(current.repo_full_name or "") == tostring(pr.repo_full_name or "")
 end
 
-function M.reset()
-	state.reset()
-	notify.clear()
-end
+M.reset = state.reset
 
 -- Lifecycle
 
@@ -30,8 +27,9 @@ end
 ---@param refresh fun()
 ---@param opts { force_refresh: boolean|nil }|nil
 function M.on_select(pr, refresh, opts)
-	M.reset()
-	state.current_pr = pr
+	if (state.data ~= nil or state.status == "loading") and not (opts and opts.force_refresh) then
+		return
+	end
 
 	local provider = detail.provider
 	local reviews = provider and provider.capabilities.reviews
@@ -43,14 +41,10 @@ function M.on_select(pr, refresh, opts)
 
 	local pr_id = tostring(pr.id or "")
 	state.status = "loading"
-	notify.loading(string.format("Loading review for #%s...", pr_id))
 
 	state.requests.run(function(done)
 		return reviews.fetch_threads(pr, opts, done)
 	end, function(data, err)
-		if not is_current(pr) then
-			return
-		end
 		if err or not data then
 			local message = tostring(err or "Provider returned no review data")
 			state.status = message
@@ -61,7 +55,6 @@ function M.on_select(pr, refresh, opts)
 
 		state.data = data
 		state.status = nil
-		notify.success(string.format("Review loaded for #%s", pr_id), { timeout = 1200 })
 		refresh()
 	end)
 end
@@ -96,7 +89,7 @@ end
 function M.on_enter(_pr, entry)
 	local comment = entry.comment
 	if comment ~= nil and (entry.entity_kind == "comment" or entry.entity_kind == "task") then
-		local url = tostring(comment.html_url or comment.url or "")
+		local url = tostring(comment.url or "")
 		if url ~= "" then
 			vim.ui.open(url)
 			return true
@@ -112,22 +105,22 @@ function M.show_details(entry, buf)
 		return
 	end
 
-	local content = utils.task_text(task.content_display or task.content_raw or "")
-	local empty = string.format("(empty %s)", (task.task_label or "task"):lower())
+	local content = utils.task_text(task.body_display or task.body or "")
+	local empty = "(empty task)"
 	local lines = vim.split(content ~= "" and content or empty, "\n", { plain = true })
 	lines[1] = (task.state == "RESOLVED" and "[x] " or "[ ] ") .. lines[1]
 
 	local author = task.author
 	local author_name = "Unknown"
 	if author then
-		if author.nickname and author.nickname ~= "" then
-			author_name = author.nickname
+		if author.username and author.username ~= "" then
+			author_name = author.username
 		elseif author.name and author.name ~= "" then
 			author_name = author.name
 		end
 	end
 	table.insert(lines, "")
-	table.insert(lines, string.format("by @%s  %s", author_name, utils.relative_time(task.created_on)))
+	table.insert(lines, string.format("by @%s  %s", author_name, utils.relative_time(task.created_at)))
 	require("atlas.ui.popups.info").show({ lines = lines, source_buf = buf })
 end
 
@@ -141,11 +134,7 @@ function M.activate(buf, refresh)
 end
 
 function M.deactivate(buf)
-	state.current_pr = nil
 	keymaps.teardown(buf)
-	state.requests.cancel()
-	state.requests = request_scope.new()
-	notify.clear()
 end
 
 ---@param pr PullRequest
@@ -160,18 +149,12 @@ local function action_context(pr)
 		provider = provider,
 		pr = pr,
 		data = data,
-		conversation = conversation.comments(),
-		notify = function(level, message, duration)
-			if is_current(pr) then
-				notify.show(level, message, { timeout = duration })
-			end
-		end,
 	}
 end
 
 -- Actions
 
----@param action "add_comment"|"edit_comment"|"delete_comment"|"toggle_task"|"toggle_resolved"
+---@param action "add_comment"|"edit_comment"|"delete_comment"|"toggle_resolved"
 ---@param pr PullRequest
 ---@param comment PullsComment|nil
 ---@param refresh fun()
@@ -189,12 +172,9 @@ local function run_comment_action(action, pr, comment, refresh)
 		if not result or err then
 			return
 		end
+		---@cast result PullsActionResult
 		if result.changed_pr then
-			if on_update then
-				on_update(pr, result)
-			else
-				require("atlas.pulls.ui.detail").refresh()
-			end
+			require("atlas.pulls.ui.detail").apply_action_result(pr, on_update, result)
 		elseif is_current(pr) then
 			refresh()
 		end
@@ -225,11 +205,25 @@ end
 ---@param pr PullRequest
 ---@param entry table
 ---@param refresh fun()
-function M.toggle_resolved(pr, entry, refresh)
+function M.react(pr, entry, refresh)
 	local comment = entry and entry.comment
-	local action = comment and comment.is_task and "toggle_task" or "toggle_resolved"
-	local target = action == "toggle_resolved" and entry and entry.thread_root or comment
-	run_comment_action(action, pr, target, refresh)
+	local capability = detail.provider
+		and detail.provider.capabilities.comments
+		and detail.provider.capabilities.comments.reactions
+	if not comment or comment.deleted or not capability then
+		return
+	end
+
+	reactions.pick(capability, pr, comment, function()
+		return is_current(pr)
+	end, refresh)
+end
+
+---@param pr PullRequest
+---@param entry table
+---@param refresh fun()
+function M.toggle_resolved(pr, entry, refresh)
+	run_comment_action("toggle_resolved", pr, entry and entry.comment, refresh)
 end
 
 ---@param pr PullRequest

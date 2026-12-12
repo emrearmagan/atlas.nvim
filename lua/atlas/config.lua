@@ -6,7 +6,8 @@
 
 ---@alias AtlasGitTransport "https"|"ssh"
 ---@alias AtlasPullsViewLayout "compact"|"grouped"|"plain"
----@alias AtlasIssuesViewLayout "compact"|"plain"
+---@alias AtlasIssuesViewLayout "compact"|"plain"|"board"
+---@alias AtlasMergeMethod "merge"|"squash"
 
 ---@class AtlasPullsViewConfig
 ---@field name string
@@ -29,7 +30,7 @@
 ---@class AtlasPullsRepoSettings
 ---@field readme string|nil
 ---@field pr_template string|nil
----@field merge_method "merge"|"squash"|nil
+---@field merge_method AtlasMergeMethod|nil
 ---@field delete_source_branch boolean|nil
 
 ---@class AtlasPullsDescriptionConfig
@@ -41,12 +42,16 @@
 ---@class AtlasPullsDiffExplorerConfig
 ---@field grouped boolean|nil
 ---@field hidden boolean|nil
----@field show_commits boolean|nil
+---@field commits AtlasPullsDiffCommitsConfig|nil
 ---@field width integer|nil
 ---@field initial_focus "explorer"|"diff"|nil
 ---@field preview boolean|nil
 ---@field focus_on_select boolean|nil
 ---@field ignore string[]|nil
+
+---@class AtlasPullsDiffCommitsConfig
+---@field hidden boolean|nil
+---@field height integer|nil Percent of the explorer column.
 
 ---@class AtlasPullsDiffReviewPanelConfig
 ---@field hidden boolean|nil
@@ -54,14 +59,26 @@
 
 ---@alias AtlasPullsDiffOpenCommand "auto"|"AtlasDiff"|"DiffviewOpen"|"CodeDiff"
 
--- Backs the diff with a detached worktree at the PR head so the new side is a real file buffer and
--- language servers attach to it. `dir` receives an AtlasWorktreeContext and may return nil to keep
--- the default location. `link` names directories symlinked from the main checkout (node_modules,
--- .venv, ...) so servers can resolve dependencies; they are the same directories on disk.
+-- Backs the diff with a `pulls.worktree` so language servers attach to the new side.
 ---@class AtlasPullsDiffLspConfig
 ---@field enabled boolean|nil
+
+---@class AtlasPullsWorktreeConfig
 ---@field dir string|(fun(ctx: AtlasWorktreeContext): string|nil)|nil
 ---@field link string[]|nil
+---@field on_create (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted), write: fun(text: string)))|nil
+
+---@class AtlasPullsDiffSignsConfig
+---@field comment string|nil
+---@field changed string|nil
+---@field outdated string|nil
+---@field added string|nil
+---@field modified string|nil
+---@field deleted string|nil
+---@field renamed string|nil
+---@field copied string|nil
+---@field type_changed string|nil
+---@field conflicted string|nil
 
 ---@class AtlasPullsDiffConfig
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
@@ -71,6 +88,8 @@
 ---@field explorer AtlasPullsDiffExplorerConfig|nil
 ---@field review_panel AtlasPullsDiffReviewPanelConfig|nil
 ---@field lsp AtlasPullsDiffLspConfig|nil
+---@field signs AtlasPullsDiffSignsConfig|nil
+---@field winbar boolean|nil
 
 ---@class AtlasPullsCommentTemplate
 ---@field label string
@@ -90,12 +109,13 @@
 ---@field id string
 ---@field label string
 ---@field icon string|nil
----@field confirmation boolean|nil
+---@field confirm string|(fun(pr: PullRequest): string)|nil
 ---@field run fun(pr: PullRequest, ctx: AtlasPullsCustomActionContext, done: fun(ok: boolean|nil, message: string|nil))
 
 -- Configs
 
 ---@class AtlasProvidersConfig
+---@field azure AtlasAzureConfig|nil
 ---@field bitbucket AtlasBitbucketConfig|nil
 ---@field github AtlasGitHubConfig|nil
 ---@field gitlab AtlasGitLabConfig|nil
@@ -105,12 +125,14 @@
 ---@field git_transport AtlasGitTransport|nil Git transport for Atlas-managed repositories (default: "https").
 ---@field repo_config AtlasPullsRepoConfig|nil
 ---@field description AtlasPullsDescriptionConfig|nil
+---@field worktree AtlasPullsWorktreeConfig|nil
 ---@field diff AtlasPullsDiffConfig|nil
 ---@field delete_notes boolean|nil
----@field default_merge_method "merge"|"squash"|nil
+---@field default_merge_method AtlasMergeMethod|nil
 ---@field default_delete_source_branch boolean|nil
 ---@field comment_templates AtlasPullsCommentTemplatesConfig|nil
 ---@field custom_actions AtlasPullsCustomAction[]|nil
+---@field azure AtlasAzurePullsConfig|nil
 ---@field bitbucket AtlasBitbucketPullsConfig|nil
 ---@field github AtlasGitHubPullsConfig|nil
 ---@field gitlab AtlasGitLabPullsConfig|nil
@@ -124,10 +146,11 @@
 ---@field id string
 ---@field label string
 ---@field icon string|nil
----@field confirmation boolean|nil
+---@field confirm string|(fun(issue: Issue): string)|nil
 ---@field run fun(issue: Issue, ctx: AtlasIssuesCustomActionContext, done: fun(ok: boolean|nil, message: string|nil))
 
 ---@class AtlasIssuesConfig
+---@field azure AtlasAzureIssuesConfig|nil
 ---@field with_relationships boolean|nil
 ---@field custom_actions AtlasIssuesCustomAction[]|nil
 ---@field github AtlasGitHubIssuesConfig|nil
@@ -137,8 +160,9 @@
 -- Config
 
 ---@class AtlasUIStatuslineConfig
----@field atlas? boolean Show the statusline in Atlas's main UI (default: true)
----@field diff? boolean Show the statusline in Atlas-owned diff/review sessions (default: true)
+---@field enable? boolean|fun(buf: integer, win: integer): boolean Predicate for where Atlas's statusline is shown (default: true)
+---@field layout? fun(buf: integer, win: integer, ctx: AtlasStatuslineContext): AtlasStatuslineLayout|nil
+---@field show_hints? boolean
 
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
@@ -157,7 +181,11 @@ local M = {}
 ---@type AtlasConfig
 local defaults = {
 	ui = {
-		statusline = { atlas = true, diff = true },
+		statusline = {
+			enable = true,
+			layout = nil,
+			show_hints = false,
+		},
 		picker = "auto",
 		listed_buffer = false,
 	},
@@ -186,25 +214,43 @@ local defaults = {
 				{ label = "Note", text = "note: " },
 			},
 		},
+		worktree = {
+			dir = nil,
+			link = {},
+			on_create = nil,
+		},
 		diff = {
 			open_cmd = "auto",
 			layout = "inline",
 			compact = true,
 			comment_display = "virtual_lines",
+			signs = {
+				comment = "┃",
+				changed = "»",
+				outdated = "~",
+				added = "A",
+				modified = "M",
+				deleted = "D",
+				renamed = "R",
+				copied = "C",
+				type_changed = "T",
+				conflicted = "!",
+			},
+			winbar = true,
 			review_panel = {
 				hidden = true,
 				height = 10,
 			},
 			lsp = {
 				enabled = false,
-				dir = nil,
-				-- Keep empty: setup() deep extends, which merges lists element-wise.
-				link = {},
 			},
 			explorer = {
 				grouped = true,
 				hidden = false,
-				show_commits = false,
+				commits = {
+					hidden = true,
+					height = 35,
+				},
 				width = 40,
 				initial_focus = "explorer",
 				preview = false,
@@ -237,6 +283,8 @@ local defaults = {
 		ui = {
 			next_item = "j",
 			previous_item = "k",
+			previous_column = "h",
+			next_column = "l",
 			first_item = "gg",
 			last_item = "G",
 			select = "<CR>",
@@ -249,8 +297,12 @@ local defaults = {
 				reply = "c",
 				edit = "e",
 				react = "gr",
+				toggle_resolved = "x",
+				apply_suggestion = "ga",
+				upvote = "gu",
 			},
 			toggle_panel = "p",
+			cycle_layout = "t",
 			toggle_fold = "za",
 			toggle_all_folds = "zA",
 			toggle_description_mode = "<leader>m",
@@ -271,7 +323,7 @@ local defaults = {
 			open_in_browser = "gx",
 			open_references = "gl",
 			copy_id = "y",
-			copy_url = "Y",
+			copy_url = "gy",
 			show_details = "K",
 			search = "?",
 			edit_search = "i",
@@ -288,26 +340,35 @@ local defaults = {
 			checkout = "gc",
 			open_repository = "o",
 			edit_pr = "ge",
+			stack = {
+				next = "]s",
+				prev = "[s",
+			},
 			pipelines = {
 				next_job = { "]j", "<Tab>" },
 				previous_job = { "[j", "<S-Tab>" },
 				show_history = "gH",
 				toggle_raw_logs = "gL",
 				toggle_auto_refresh = "gR",
+				toggle_config = "gC",
 			},
 			review = {
 				show_details = "K", -- File/commit details.
 				toggle_file_reviewed = "-",
 				next_comment = "]c",
 				prev_comment = "[c",
+				next_unresolved = "]x",
+				prev_unresolved = "[x",
 				next_note = "]n",
 				prev_note = "[n",
+				next_commit = "]r",
+				prev_commit = "[r",
 				add_comment = "c",
 				submit_comment = "C",
 				add_suggestion = "s",
 				submit_suggestion = "S",
 				add_note = "<leader>n",
-				toggle_resolved = "x",
+				note_type = "!",
 				approve = "<leader>ga",
 				request_changes = "<leader>gr",
 				submit_review = "<leader>gs",
@@ -318,12 +379,16 @@ local defaults = {
 					toggle_review_panel = "gR",
 					toggle_detail_panel = "gD",
 					toggle_comments = "gH",
+					toggle_edit = "gE",
 				},
 				explorer = {
 					toggle_commits = "gC",
 					next_unreviewed_file = "]u",
 					prev_unreviewed_file = "[u",
 					find_file = "<leader>f",
+				},
+				panel = {
+					cycle_filter = "f",
 				},
 				-- Built-in navigation; external viewers use their own keys.
 				atlas = {
@@ -332,6 +397,7 @@ local defaults = {
 					toggle_explorer = "<leader>b",
 					focus_explorer = "<leader>e",
 					open_file = "gf",
+					discard_changes = "X",
 					toggle_view_mode = "i",
 					next_hunk = "]h",
 					prev_hunk = "[h",
@@ -344,6 +410,10 @@ local defaults = {
 				merged = "gpm",
 				declined = "gpd",
 			},
+			merge = {
+				method = "gm",
+				delete_branch = "gd",
+			},
 		},
 		issues = {
 			transition_issue = "gs",
@@ -352,16 +422,34 @@ local defaults = {
 			edit_issue = "ge",
 			create_issue = "c",
 		},
+		editor = {
+			assignees = "ga",
+			labels = "gl",
+			milestone = "gm",
+			reporter = "gR",
+			reviewers = "gr",
+			base = "gb",
+			draft = "gD",
+			issue_type = "gt",
+			fields = "gf",
+			templates = "gT",
+			delete_template = "<C-d>",
+		},
 	},
 }
 
 ---@type AtlasConfig
 M.options = vim.deepcopy(defaults)
 
----@param context "atlas"|"diff"
+---@param buf integer
+---@param win integer
 ---@return boolean
-function M.statusline_enabled(context)
-	return M.options.ui.statusline[context] ~= false
+function M.statusline_enabled(buf, win)
+	local enable = M.options.ui.statusline.enable
+	if type(enable) ~= "function" then
+		return enable ~= false
+	end
+	return enable(buf, win) == true
 end
 
 ---@return string
@@ -401,17 +489,31 @@ end
 ---@param opts AtlasConfig|table|nil
 function M.setup(opts)
 	local resolved = vim.deepcopy(opts or {})
-	local project = vim.tbl_get(resolved, "issues", "jira", "project_config")
-	if project and project.issue_types then
-		local issue_types = {}
-		for name, style in pairs(project.issue_types) do
-			issue_types[name:lower()] = style
-		end
-		project.issue_types = issue_types
-	end
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), resolved)
-	if M.statusline_enabled("atlas") or M.statusline_enabled("diff") then
+
+	--TODO: Remove at some point. keymaps.editor.complete triggered the old completion engine.
+	if vim.tbl_get(resolved, "keymaps", "editor", "complete") ~= nil then
+		M.options.keymaps.editor.complete = nil
+		require("atlas.core.notify").warn(
+			"keymaps.editor.complete was removed. Trigger completion with your completion plugin or <C-x><C-o>"
+		)
+	end
+
+	if M.options.ui.statusline.enable ~= false then
 		vim.opt.laststatus = 3
+	end
+
+	-- " example.atlassian.net/ " -> https://example.atlassian.net
+	for _, id in ipairs({ "azure", "gitlab", "jira" }) do
+		local options = M.provider_options(id) or {}
+		if type(options.base_url) == "string" then
+			local base_url = vim.trim(options.base_url):gsub("/+$", "")
+			if base_url ~= "" and not base_url:match("^%a+://") then
+				base_url = "https://" .. base_url
+			end
+
+			options.base_url = base_url
+		end
 	end
 end
 

@@ -7,12 +7,13 @@
 ---@field merge_status string|nil
 ---@field detailed_merge_status string|nil
 ---@field diff_refs GitLabPullRequestDiffRefs|nil
+---@field node_id string|nil
 
 ---@class GitLabPullsLabel : PullsLabel
 ---@field text_color string|nil
 
 ---@class GitLabPullRequestDetails : PullRequestDetails
----@field assignees PullsAuthor[]
+---@field assignees AtlasUser[]
 ---@field labels GitLabPullsLabel[]
 
 ---@class GitLabPullsActivityEntry : PullsActivityEntry
@@ -25,7 +26,6 @@ local comments_api = require("atlas.pulls.providers.gitlab.api.comments")
 local config = require("atlas.config")
 local detail_ui = require("atlas.pulls.providers.gitlab.ui.detail")
 local git = require("atlas.core.git")
-local links_api = require("atlas.providers.gitlab.links")
 local metadata_api = require("atlas.issues.providers.gitlab.api.metadata")
 local pullrequests_api = require("atlas.pulls.providers.gitlab.api.pullrequests")
 local reviews_api = require("atlas.pulls.providers.gitlab.api.reviews")
@@ -33,7 +33,7 @@ local repository_ui = require("atlas.providers.gitlab.ui.repository")
 local gitlab_query = require("atlas.providers.gitlab.query")
 local request_scope = require("atlas.core.requests")
 local users_api = require("atlas.providers.gitlab.users")
-local GITLAB_REACTION_OPTIONS = require("atlas.ui.shared.emojis").gitlab()
+local gitlab_mapper = require("atlas.providers.gitlab.mapper")
 
 ---@return AtlasGitLabPullsViewConfig[]
 local function views()
@@ -89,20 +89,22 @@ local function fetch_pullrequests(view, opts, on_done)
 	return requests
 end
 
----@param target AtlasTarget
+---@param repository AtlasTarget
+---@param branch string|nil
 ---@return AtlasPullsViewConfig
-local function view_for_target(target)
+local function repository_view(repository, branch)
 	return {
 		name = "Search",
 		layout = "compact",
-		project = target.project_path,
+		project = repository.repo_full_name,
 		scope = "all",
+		source_branch = branch,
 	}
 end
 
 return {
 	views = views,
-	view_for_target = view_for_target,
+	repository_view = repository_view,
 	resolve_search = gitlab_query.query,
 	capabilities = {
 		actions = require("atlas.pulls.providers.gitlab.actions.registry"),
@@ -110,14 +112,13 @@ return {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
 			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
-			fetch_links = links_api.fetch_pullrequest,
 			fetch_reviewers = reviews_api.fetch_reviewers,
 			merge = pullrequests_api.merge,
 			decline = pullrequests_api.decline,
-			fetch_description = pullrequests_api.fetch_description,
 			fetch_merge_checks = checks_api.fetch,
 			fetch_diffstat = changes_api.fetch_diffstat,
 			fetch_commits = changes_api.fetch_commits,
+			fetch_merge_message = changes_api.fetch_merge_message,
 		},
 		write = {
 			create = pullrequests_api.create_pr,
@@ -129,12 +130,15 @@ return {
 			end,
 		},
 		comments = {
-			reaction_options = GITLAB_REACTION_OPTIONS,
 			fetch_conversation = activity_api.fetch_conversation,
 			add_comment = comments_api.add_comment,
 			edit_comment = comments_api.edit_comment,
 			delete_comment = comments_api.delete_comment,
-			add_reaction = comments_api.add_reaction,
+			reactions = {
+				options = gitlab_mapper.reactions,
+				add = comments_api.add_reaction,
+				remove = comments_api.remove_reaction,
+			},
 			set_thread_resolved = comments_api.set_thread_resolved,
 		},
 		reviews = {
@@ -147,7 +151,7 @@ return {
 			approve = reviews_api.approve,
 			request_changes = reviews_api.request_changes,
 			discard_review = reviews_api.discard,
-			-- set_file_reviewed = nil,
+			-- set_files_reviewed = nil,
 		},
 		-- tasks = {
 		-- 	add_task = nil,

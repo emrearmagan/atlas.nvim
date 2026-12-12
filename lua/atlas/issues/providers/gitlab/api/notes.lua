@@ -1,13 +1,20 @@
 local M = {}
 
+local gitlab_reactions = require("atlas.providers.gitlab.reactions")
 local service = require("atlas.providers.gitlab.client")
 local normalizer = require("atlas.issues.providers.gitlab.api.mapper")
 local json = require("atlas.core.json")
 
 local GQL_DISCUSSIONS = [[
 	query ($fullPath: ID!, $iid: String!) {
+		currentUser { username }
 		project(fullPath: $fullPath) {
 			issue(iid: $iid) {
+				id
+				webUrl
+				description
+				createdAt
+				author { username name }
 				discussions {
 					nodes {
 						id
@@ -17,46 +24,67 @@ local GQL_DISCUSSIONS = [[
 								body
 								system
 								createdAt
-								updatedAt
-								author { username name }
-								awardEmoji { nodes { name } }
+								maxAccessLevelOfAuthor
+								authorIsContributor
+								author { username name bot }
+								awardEmoji { nodes { name user { name username } } }
 							}
 						}
 					}
 				}
 			}
+			workItems(iids: [$iid], first: 1) {
+				nodes { features { awardEmoji { awardEmoji { nodes { name user { name username } } } } } }
+			}
 		}
 	}
 ]]
 
----@param gid string|nil    full GraphQL gid like "gid://gitlab/Note/123"
----@return string
-local function id_tail(gid)
-	return tostring(gid or ""):match("([^/]+)$") or ""
-end
+local CREATE_NOTE_MUTATION = [[
+mutation($noteableId:NoteableID!,$body:String!,$discussionId:DiscussionID){
+  createNote(input:{noteableId:$noteableId,body:$body,discussionId:$discussionId}){
+    errors
+    note{id body createdAt maxAccessLevelOfAuthor authorIsContributor author{username name bot} discussion{id notes(first:1){nodes{id}}}}
+  }
+}
+]]
 
----@param path string
----@param iid integer
+local UPDATE_NOTE_MUTATION = [[
+mutation($id:NoteID!,$body:String!){
+  updateNote(input:{id:$id,body:$body}){
+    errors
+    note{id body createdAt maxAccessLevelOfAuthor authorIsContributor author{username name bot} discussion{id notes(first:1){nodes{id}}}}
+  }
+}
+]]
+
+local DESTROY_NOTE_MUTATION = [[
+mutation($id:NoteID!){
+  destroyNote(input:{id:$id}){errors}
+}
+]]
+
+---@param issue Issue
 ---@return string
-local function discussions_cache_key(path, iid)
-	return string.format("gitlab:discussions:%s#%d", path, iid)
+local function discussions_cache_key(issue)
+	return "gitlab:discussions:" .. tostring(issue.key)
 end
 
 ---@param issue Issue
 ---@param opts { force_refresh?: boolean }|nil
----@param on_done fun(discussions: table[]|nil, err: string|nil)
+---@param on_done fun(result: { description: IssueComment|nil, discussions: table[], viewer: string|nil }|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 local function fetch_discussions(issue, opts, on_done)
 	opts = opts or {}
-	local path, iid = normalizer.parse_key(tostring(issue.key or ""))
+	local path, iid = normalizer.parse_key(issue.key)
 	if path == "" or iid == nil then
 		on_done(nil, "Invalid issue key")
 		return nil
 	end
 
-	local cache_key = discussions_cache_key(path, iid)
+	local cache_key = discussions_cache_key(issue)
 	if opts.force_refresh ~= true then
-		local cached, ok = service.get_memory_cache(cache_key)
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -71,9 +99,20 @@ local function fetch_discussions(issue, opts, on_done)
 		local project = json.safe_table(data).project
 		local raw_issue = json.safe_table(project).issue
 		local discussions = json.safe_table(raw_issue).discussions
-		local nodes = json.safe_table(json.safe_table(discussions).nodes)
-		service.set_memory_cache(cache_key, nodes)
-		on_done(nodes, nil)
+		local work_items = json.safe_table(json.safe_table(project).workItems).nodes
+		local viewer = json.safe_str(json.safe_table(json.safe_table(data).currentUser).username)
+		local result = {
+			description = normalizer.to_description(
+				raw_issue,
+				json.safe_table(work_items)[1],
+				viewer,
+				issue.reporter and issue.reporter.username
+			),
+			discussions = json.safe_table(json.safe_table(discussions).nodes),
+			viewer = viewer,
+		}
+		service.set_cache(cache_key, result)
+		on_done(result, nil)
 	end, {
 		action = "Fetch discussions (GQL)",
 		path = path,
@@ -82,54 +121,63 @@ local function fetch_discussions(issue, opts, on_done)
 end
 
 ---@param discussions table[]
----@return IssueConversationItem[]
-local function map_discussions(discussions)
-	local items = {}
-	local events = {}
+---@param viewer string|nil
+---@param author_username string|nil
+---@return IssueComment[] comments, IssueActivityEntry[] activities
+local function map_discussions(discussions, viewer, author_username)
+	local comments, activities = {}, {}
 	for _, discussion_value in ipairs(discussions) do
 		local discussion = json.safe_table(discussion_value)
-		local discussion_id = id_tail(discussion.id)
-		local first_id = nil
 		for _, raw in ipairs(json.safe_table(json.safe_table(discussion.notes).nodes)) do
 			if raw.system == true then
 				local entry = normalizer.to_activity_from_note(raw)
 				if entry then
-					table.insert(events, {
-						id = table.concat({ "activity", entry.date or "", #events + 1 }, ":"),
-						kind = "activity",
-						created_at = entry.date or "",
-						entity = entry,
-					})
+					table.insert(activities, entry)
 				end
 			else
-				local comment = normalizer.to_comment_from_note(raw, first_id, discussion_id)
+				local comment = normalizer.to_comment(raw, discussion, viewer, author_username)
 				if comment then
-					first_id = first_id or comment.id
-					table.insert(items, {
-						id = "comment:" .. tostring(comment.id),
-						kind = "comment",
-						created_at = comment.created or "",
-						entity = comment,
-					})
+					table.insert(comments, comment)
 				end
 			end
 		end
 	end
-	return vim.list_extend(items, events)
+	return comments, activities
 end
 
 ---@param issue Issue
 ---@param opts { force_refresh?: boolean }|nil
----@param on_done fun(items: IssueConversationItem[]|nil, err: string|nil)
+---@param on_done fun(conversation: IssueConversation|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
-function M.list_conversation(issue, opts, on_done)
-	return fetch_discussions(issue, opts, function(discussions, err)
-		if err or discussions == nil then
+function M.fetch_conversation(issue, opts, on_done)
+	return fetch_discussions(issue, opts, function(result, err)
+		if err or result == nil then
 			on_done(nil, err)
 			return
 		end
-		on_done(map_discussions(discussions), nil)
+		local comments, activities =
+			map_discussions(result.discussions, result.viewer, issue.reporter and issue.reporter.username)
+		on_done({ description = result.description, comments = comments, activities = activities }, nil)
 	end)
+end
+
+---@param issue Issue
+---@param query string
+---@param variables table
+---@param mutation string
+---@param ctx table
+---@param on_done fun(note: table|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+local function mutate(issue, query, variables, mutation, ctx, on_done)
+	return service.graphql(query, variables, function(data, err)
+		local payload = json.safe_table(json.safe_table(data)[mutation])
+		local errors = json.safe_table(payload.errors)
+		if err or #errors > 0 then
+			on_done(nil, err or tostring(errors[1]))
+			return
+		end
+		on_done(payload.note, nil)
+	end, vim.tbl_extend("force", { key = issue.key }, ctx))
 end
 
 ---@param issue Issue
@@ -138,60 +186,23 @@ end
 ---@param on_done fun(comment: IssueComment|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.add_comment(issue, body, opts, on_done)
-	local path, iid = normalizer.parse_key(tostring(issue.key or ""))
-	if path == "" or iid == nil then
-		on_done(nil, "Invalid issue key")
-		return nil
-	end
+	---@cast issue GitLabIssue
 	if vim.trim(body) == "" then
 		on_done(nil, "Comment cannot be empty")
 		return nil
 	end
-
 	local parent = opts and opts.parent
-	local discussion_id = parent and parent._raw and tostring(parent._raw.discussion_id or "") or ""
-	local is_reply = discussion_id ~= ""
-	local endpoint = string.format("/projects/%s/issues/%d/discussions", service.url_encode(path), iid)
-	if is_reply then
-		endpoint = endpoint .. "/" .. discussion_id .. "/notes"
-	end
-	return service.request("POST", endpoint, { body = body }, function(result, err)
-		if err then
-			on_done(nil, err)
+	local variables = { noteableId = issue.node_id, body = body, discussionId = parent and parent.thread_id }
+	local ctx = { action = parent and "Reply in discussion" or "Add discussion" }
+	return mutate(issue, CREATE_NOTE_MUTATION, variables, "createNote", ctx, function(note, err)
+		local comment = note
+			and normalizer.to_comment(note, note.discussion, nil, issue.reporter and issue.reporter.username)
+		if not comment then
+			on_done(nil, err or "GitLab did not return the created comment")
 			return
 		end
-		local note = result
-		if not is_reply then
-			result = json.safe_table(result)
-			discussion_id = tostring(result.id or "")
-			note = json.safe_table(result.notes)[1]
-		end
-		local comment = normalizer.to_comment_from_note(note, is_reply and parent.id or nil, discussion_id)
-		if comment == nil then
-			on_done(nil, "GitLab did not return the created comment")
-			return
-		end
-		service.delete_memory_cache(discussions_cache_key(path, iid))
 		on_done(comment, nil)
-	end, {
-		action = is_reply and "Reply in discussion" or "Add discussion",
-		path = path,
-		iid = iid,
-		discussion_id = is_reply and discussion_id or nil,
-	})
-end
-
----@param path string
----@param iid integer
----@param note_id string
----@param discussion_id string
----@return string
-local function note_endpoint(path, iid, note_id, discussion_id)
-	local endpoint = string.format("/projects/%s/issues/%d", service.url_encode(path), iid)
-	if discussion_id ~= "" then
-		endpoint = endpoint .. "/discussions/" .. discussion_id
-	end
-	return endpoint .. "/notes/" .. note_id
+	end)
 end
 
 ---@param issue Issue
@@ -200,35 +211,22 @@ end
 ---@param on_done fun(comment: IssueComment|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.edit_comment(issue, comment, body, on_done)
-	local path, iid = normalizer.parse_key(tostring(issue.key or ""))
-	if path == "" or iid == nil then
-		on_done(nil, "Invalid issue key")
-		return nil
-	end
 	if vim.trim(body) == "" then
 		on_done(nil, "Comment cannot be empty")
 		return nil
 	end
-
-	local note_id = tostring(comment.id)
-	local discussion_id = comment._raw and tostring(comment._raw.discussion_id or "") or ""
-	local endpoint = note_endpoint(path, iid, note_id, discussion_id)
-	return service.request("PUT", endpoint, { body = body }, function(result, err)
-		if err then
-			on_done(nil, err)
+	local variables = { id = comment.id, body = body }
+	local ctx = { action = "Edit note", note_id = comment.id }
+	return mutate(issue, UPDATE_NOTE_MUTATION, variables, "updateNote", ctx, function(note, err)
+		local updated = note
+			and normalizer.to_comment(note, note.discussion, nil, issue.reporter and issue.reporter.username)
+		if not updated then
+			on_done(nil, err or "GitLab did not return the updated comment")
 			return
 		end
-		service.delete_memory_cache(discussions_cache_key(path, iid))
-		on_done(
-			normalizer.to_comment_from_note(result, comment.parent_id, discussion_id ~= "" and discussion_id or nil),
-			nil
-		)
-	end, {
-		action = "Edit note",
-		path = path,
-		iid = iid,
-		note_id = note_id,
-	})
+		updated.reactions = comment.reactions
+		on_done(updated, nil)
+	end)
 end
 
 ---@param issue Issue
@@ -236,69 +234,28 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.delete_comment(issue, comment, on_done)
-	local path, iid = normalizer.parse_key(tostring(issue.key or ""))
-	if path == "" or iid == nil then
-		on_done(false, "Invalid issue key")
-		return nil
-	end
-
-	local note_id = tostring(comment.id)
-	local discussion_id = comment._raw and tostring(comment._raw.discussion_id or "") or ""
-	local endpoint = note_endpoint(path, iid, note_id, discussion_id)
-	return service.request("DELETE", endpoint, nil, function(_, err)
-		if err then
-			on_done(false, err)
-			return
-		end
-		service.delete_memory_cache(discussions_cache_key(path, iid))
-		on_done(true, nil)
-	end, {
-		action = "Delete note",
-		path = path,
-		iid = iid,
-		note_id = note_id,
-	})
+	local ctx = { action = "Delete note", note_id = comment.id }
+	return mutate(issue, DESTROY_NOTE_MUTATION, { id = comment.id }, "destroyNote", ctx, function(_, err)
+		on_done(err == nil, err)
+	end)
 end
 
----@param issue Issue
----@param item IssueConversationItem
+---@param _issue Issue
+---@param comment IssueComment
 ---@param name string
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
-function M.add_reaction(issue, item, name, on_done)
-	if item.kind ~= "comment" then
-		on_done(false, "Reactions are only supported on comments")
-		return nil
-	end
-	local comment = item.entity
-	---@cast comment IssueComment
-	local note_id = comment.id
-	local path, iid = normalizer.parse_key(tostring(issue.key or ""))
-	if path == "" or iid == nil then
-		on_done(false, "Invalid issue key")
-		return nil
-	end
-	local endpoint = string.format(
-		"/projects/%s/issues/%d/notes/%s/award_emoji?name=%s",
-		service.url_encode(path),
-		iid,
-		tostring(note_id),
-		service.url_encode(name)
-	)
-	return service.request("POST", endpoint, nil, function(_, err)
-		if err then
-			on_done(false, err)
-			return
-		end
-		service.delete_memory_cache(discussions_cache_key(path, iid))
-		on_done(true, nil)
-	end, {
-		action = "Add reaction",
-		path = path,
-		iid = iid,
-		note_id = tostring(note_id),
-		name = name,
-	})
+function M.add_reaction(_issue, comment, name, on_done)
+	return gitlab_reactions.add(comment, name, on_done)
+end
+
+---@param _issue Issue
+---@param comment IssueComment
+---@param name string
+---@param on_done fun(ok: boolean, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.remove_reaction(_issue, comment, name, on_done)
+	return gitlab_reactions.remove(comment, name, on_done)
 end
 
 return M

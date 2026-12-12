@@ -1,9 +1,14 @@
 local M = {}
 
-local json = require("atlas.core.json")
-local request_scope = require("atlas.core.requests")
-local utils = require("atlas.ui.shared.utils")
+local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
+local notify = require("atlas.core.notify")
+local open = require("atlas.commands.open")
+local picker_format = require("atlas.ui.picker.format")
+local providers = require("atlas.providers")
+local request_scope = require("atlas.core.requests")
+
+local fetch_requests = request_scope.new()
 
 ---@type table<AtlasRelationship, string>
 local relationship_highlights = {
@@ -17,352 +22,171 @@ local relationship_highlights = {
 	child = "AtlasLogInfo",
 }
 
----@class AtlasDetailLinks
----@field items AtlasRelatedItem[]
----@field loading boolean
----@field error string|nil
+---@param link AtlasLink
+---@param err string|nil
+---@return AtlasPickerPreview
+local function link_preview(link, err)
+	local title = (link.title or link.key or link.url):gsub("%c", " ")
+	local lines = { "# " .. title, "", "**URL:** " .. link.url }
 
-local function clean(value)
-	return tostring(value or ""):gsub("[%c]", " ")
-end
-
----@param state IssuesDetailState|PullsDetailState
-function M.reset(state)
-	state.links = { items = {}, loading = false }
-end
-
----@param state IssuesDetailState|PullsDetailState
----@param entity Issue|PullRequest
----@param force_refresh boolean
----@param refresh fun()
-function M.load(state, entity, force_refresh, refresh)
-	M.reset(state)
-	local core = state.provider and state.provider.capabilities.core
-	if not core or not core.fetch_links then
-		return
+	if err then
+		vim.list_extend(lines, { "", "> Could not load: " .. err:gsub("%c", " ") })
 	end
-	local current = state.links
-	current.loading = true
-	state.requests.run(function(done)
-		return core.fetch_links(entity, { force_refresh = force_refresh }, done)
-	end, function(items, err)
-		if state.links ~= current then
+	return { title = link.key or title, lines = lines }
+end
+
+---@param link AtlasLink
+---@param done fun(preview: AtlasPickerPreview)
+---@param width integer
+---@return { cancel: fun() }|nil
+local function preview(link, done, width)
+	local target = providers.resolve(link.url)
+	local provider = target
+		and config.provider_options(target.provider) ~= nil
+		and providers.load(target.provider, target.domain)
+	if not target or not provider then
+		done(picker_format.markdown(link_preview(link), width))
+		return nil
+	end
+
+	if target.entity == "pr" and target.id and target.repo_full_name then
+		---@cast provider PullsProvider
+		local core = provider.capabilities.core
+		---@type PullRequestRef
+		local ref = { id = target.id, repo_full_name = target.repo_full_name }
+
+		return core.fetch_by_refs({ ref }, { force_refresh = false }, function(pulls, err)
+			local pr = pulls and pulls[1]
+			if not pr then
+				done(picker_format.markdown(link_preview(link, err or "Pull request not found"), width))
+				return
+			end
+
+			done(picker_format.pullrequest(pr, nil, width))
+		end)
+	end
+
+	---@cast provider IssuesProvider
+	local ref = target.entity == "issue" and provider.issue_ref(target) or nil
+	if not ref then
+		done(picker_format.markdown(link_preview(link), width))
+		return nil
+	end
+
+	local core = provider.capabilities.core
+	return core.fetch_by_refs({ ref }, { force_refresh = false }, function(issues, err)
+		local issue = issues and issues[1]
+		if not issue then
+			done(picker_format.markdown(link_preview(link, err or "Issue not found"), width))
 			return
 		end
-		current.items = items or {}
-		current.error = err
-		current.loading = false
-		refresh()
+
+		done(picker_format.issue(issue, nil, width, {
+			provider = provider.id,
+			fields = { { "Repository", target.repo_full_name } },
+		}))
 	end)
 end
 
----@param state IssuesDetailState|PullsDetailState
----@param kind "issue"|"pr"|nil
----@return AtlasRelatedItem[]
-function M.items(state, kind)
-	local result, seen = {}, {}
-	local source = vim.list_extend({}, state.links and state.links.items or {})
-	local pr = state.current_pr
-	if pr then
-		local jira = require("atlas.providers.jira.links")
-		vim.list_extend(source, jira.resolve(pr.title, pr.source and pr.source.branch))
-	end
-	for _, link in ipairs(source) do
-		local key = tostring(link.url or "") .. "\n" .. tostring(link.relationship or "")
-		if link.url and link.url ~= "" and not seen[key] and (kind == nil or link.kind == kind) then
-			seen[key] = true
-			table.insert(result, link)
-		end
-	end
-	return result
-end
-
----@param link AtlasRelatedItem
----@return string
----@return AtlasPickerChunk[]|nil
-function M.label(link)
-	local icon
-	if link.kind == "pr" then
-		icon = icons.get("pr")
-	elseif link.kind == "issue" then
-		icon = icons.get("issue")
+---@param url string
+---@param back fun()|nil
+function M.open(url, back)
+	local target = providers.resolve(url)
+	if target and config.provider_options(target.provider) then
+		open.open(url, { back = back })
 	else
-		icon = icons.get("open_in_browser", "actions")
+		vim.ui.open(url)
 	end
-	local relationship = clean(link.relationship)
-	local title = clean(link.title)
-	if title == "" then
-		title = clean(link.key or link.url)
-	end
-	local text = icon .. (title ~= "" and " " .. title or "")
-	if relationship == "" then
-		return text
-	end
-	return relationship .. " " .. text,
-		{
-			{ relationship, relationship_highlights[vim.trim(relationship):lower()] or "AtlasTextMuted" },
-			{ " " .. text },
-		}
 end
 
----@param link AtlasRelatedItem
----@param browser boolean|nil
-function M.open(link, browser)
-	if not link or type(link.url) ~= "string" or not link.url:match("^https?://") then
+---@param links AtlasLink[]
+---@param back fun()|nil
+local function pick(links, back)
+	if #links == 0 then
+		notify.info("No links found")
 		return
 	end
-	local target = require("atlas.providers").resolve(link.url)
-	if
-		not browser
-		and link.kind ~= "external"
-		and target
-		and (target.entity == "issue" or target.entity == "pr")
-		and require("atlas.config").provider_options(target.provider) ~= nil
-	then
-		require("atlas.commands.open").open(link.url)
-	else
-		vim.ui.open(link.url)
-	end
-end
 
-local function clean_preview(value)
-	return vim.trim((json.safe_str(value) or ""):gsub("[%c]", " "))
-end
+	local previews = {}
 
-local function first(...)
-	for index = 1, select("#", ...) do
-		local value = clean_preview(select(index, ...))
-		if value ~= "" then
-			return value
-		end
-	end
-	return ""
-end
-
-local function user_name(value)
-	local user = json.safe_table(value)
-	local username = clean_preview(user.username)
-	return first(user.name, username ~= "" and "@" .. username or nil)
-end
-
-local function names(values, format)
-	local result = {}
-	for _, value in ipairs(json.safe_table(values)) do
-		local name = format(value)
-		if name ~= "" then
-			table.insert(result, name)
-		end
-	end
-	return table.concat(result, ", ")
-end
-
----@param link AtlasRelatedItem
----@param target AtlasTarget|nil
----@param values table|nil
----@param errors table|nil
----@return AtlasPickerPreview
-local function render_preview(link, target, values, errors)
-	target, values, errors = target or {}, values or {}, errors or {}
-	local entity = json.safe_table(json.safe_table(values.entity)[1])
-	local details = json.safe_table(values.details)
-	local kind = target.entity or link.kind
-	local key = first(entity.key, link.key, target.issue_key, target.id and "#" .. target.id)
-	local title = first(entity.title, details.title, link.title, key, "Linked item")
-	local lines = { "# " .. title, "" }
-	local function field(label, value)
-		value = clean_preview(value)
-		if value ~= "" then
-			table.insert(lines, "**" .. label .. ":** " .. value)
-		end
-	end
-	field(kind == "pr" and "Pull request" or kind == "issue" and "Issue" or "Link", key)
-	field("Repository", first(entity.repo_full_name, target.repo_full_name, target.project_path))
-	field("Relationship", link.relationship)
-	field("Status", first(entity.status, entity.state, details.status))
-	field(
-		kind == "pr" and "Author" or "Reporter",
-		first(user_name(entity.author), user_name(entity.reporter), user_name(details.reporter))
-	)
-	field("Assignees", first(names(details.assignees, user_name), user_name(entity.assignee)))
-	local source, destination =
-		clean_preview(json.safe_table(entity.source).branch), clean_preview(json.safe_table(entity.destination).branch)
-	if source ~= "" and destination ~= "" then
-		field("Branches", source .. " → " .. destination)
-	end
-	field(
-		"Labels",
-		names(details.labels, function(label)
-			return clean_preview(type(label) == "string" and label or json.safe_table(label).name)
-		end)
-	)
-	field("URL", link.url)
-	for _, entry in ipairs({ { "entity", "Item" }, { "details", "Description" } }) do
-		if errors[entry[1]] then
-			table.insert(lines, "")
-			table.insert(lines, "> " .. entry[2] .. " unavailable: " .. clean_preview(errors[entry[1]]))
-		end
-	end
-	if json.nilify(values.details) ~= nil then
-		local description = utils.normalize_newlines(json.safe_str(details.description) or "")
-		description = vim.trim(description:gsub("[%z\1-\8\11\12\14-\31\127]", ""))
-		vim.list_extend(lines, { "", "## Description", "" })
-		vim.list_extend(lines, vim.split(description ~= "" and description or "No description", "\n", { plain = true }))
-	end
-	return { title = key ~= "" and key or title, lines = lines }
-end
-
----Create a preview loader with a cache that lasts only for this picker.
----@return AtlasPickerPreviewItem
-local function new_preview()
-	local cache = {}
-	return function(link, done)
-		local providers = require("atlas.providers")
-		local target = providers.resolve(link.url)
-		if
-			link.kind == "external"
-			or not target
-			or (target.entity ~= "issue" and target.entity ~= "pr")
-			or require("atlas.config").provider_options(target.provider) == nil
-		then
-			done(render_preview(link, target))
-			return nil
-		end
-		local provider = providers.load(target.provider, target.domain)
-		if not provider then
-			done(render_preview(link, target))
-			return nil
-		end
-		local url = target.url or link.url
-		if cache[url] then
-			done(render_preview(link, target, cache[url]))
-			return nil
-		end
-		local ref
-		if target.entity == "issue" then
-			ref = provider.issue_ref(target)
-		elseif target.id and target.repo_full_name then
-			ref = { id = target.id, repo_full_name = target.repo_full_name }
-		end
-		if not ref then
-			done(render_preview(link, target, nil, { entity = "Could not determine item reference" }))
-			return nil
-		end
-		local core = provider.capabilities.core
-		local fetch_details = target.entity == "issue" and core.fetch_issue or core.fetch_pullrequest
-		local requests = request_scope.new()
-		requests.all({
-			entity = function(callback)
-				return core.fetch_by_refs({ ref }, { force_refresh = false }, callback)
-			end,
-			details = function(callback)
-				return fetch_details(ref, { force_refresh = false }, callback)
-			end,
-		}, function(values, errors)
-			if not json.safe_table(values.entity)[1] and not errors.entity then
-				errors.entity = "Item not found"
-			end
-			if json.nilify(values.details) == nil and not errors.details then
-				errors.details = "No details returned"
-			end
-			if next(errors) == nil then
-				cache[url] = values
-			end
-			done(render_preview(link, target, values, errors))
-		end)
-		return requests
-	end
-end
-
----@param state IssuesDetailState|PullsDetailState
----@param kind "issue"|"pr"|nil
----@param browser boolean|nil
-function M.select(state, kind, browser)
-	local items, seen = {}, {}
-	for _, link in ipairs(M.items(state, kind)) do
-		if not seen[link.url] then
-			seen[link.url] = true
-			table.insert(items, link)
-		end
-	end
-	if #items == 0 then
-		local message = state.links and state.links.loading and "Loading links..."
-			or state.links and state.links.error and ("Links unavailable: " .. state.links.error)
-			or "No matching links"
-		require("atlas.core.notify").info(message)
-	else
-		require("atlas.ui.picker").select_with_preview({
-			title = kind == "pr" and "Linked pull requests" or kind == "issue" and "Linked issues" or "Links",
-			items = items,
-			key = function(link)
-				return link.url
-			end,
-			format_item = M.label,
-			preview_item = new_preview(),
-			on_select = function(link)
-				if link then
-					M.open(link, browser)
-				end
-			end,
-		})
-	end
-end
-
----@param state IssuesDetailState|PullsDetailState
----@return { label: string, icon: string, callback: fun() }
-function M.action(state)
-	return {
-		label = "Open related items",
-		icon = icons.get("link"),
-		callback = function()
-			M.select(state)
+	require("atlas.ui.picker").select_with_preview({
+		title = "Links",
+		items = links,
+		key = function(link)
+			return link.url
 		end,
-	}
+		format_item = function(link)
+			local title = link.title ~= "" and link.title or link.key or link.url
+			local text = icons.get("link") .. " " .. title:gsub("%c", " ")
+			local relationship = link.relationship or ""
+			if relationship == "" then
+				return text
+			end
+
+			local highlight = relationship_highlights[vim.trim(relationship):lower()] or "AtlasTextMuted"
+			return relationship .. " " .. text, { { relationship, highlight }, { " " .. text } }
+		end,
+		preview_item = function(link, done, width)
+			if previews[link.url] then
+				done(previews[link.url])
+				return nil
+			end
+
+			return preview(link, function(result)
+				previews[link.url] = result
+				done(result)
+			end, width)
+		end,
+		on_select = function(link)
+			if link then
+				M.open(link.url, back)
+			end
+		end,
+	})
 end
 
----@param state IssuesDetailState|PullsDetailState
----@return table[]
-function M.keymaps(state)
-	local keys = require("atlas.core.keymaps").resolve("ui.open_references")
-	if not keys then
-		return {}
+---@param provider PullsProvider|IssuesProvider
+---@param entity PullRequest|Issue
+---@param kind "pr"|"issue"
+---@param opts { force_refresh: boolean|nil }|nil
+---@param on_done fun(links: AtlasLink[]|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch(provider, entity, kind, opts, on_done)
+	local fetch_links = provider.shared.fetch_links
+	if not fetch_links then
+		on_done({}, nil)
+		return nil
 	end
-	return {
-		{
-			key = #keys == 1 and keys[1] or keys,
-			desc = "Open references",
-			index = 3,
-			opts = { nowait = true, silent = true },
-			callback = function()
-				M.select(state)
-			end,
-		},
-	}
+
+	return fetch_links(kind, entity, opts, on_done)
 end
 
----@param state IssuesDetailState|PullsDetailState
----@return IssuesDetailChip[]
-function M.chips(state)
-	local items = M.items(state)
-	local counts = { issue = 0, pr = 0, external = 0 }
-	local seen = {}
-	for _, link in ipairs(items) do
-		if not seen[link.url] then
-			seen[link.url] = true
-			counts[link.kind] = (counts[link.kind] or 0) + 1
-		end
+---@param provider PullsProvider|IssuesProvider
+---@param entity PullRequest|Issue
+---@param kind "pr"|"issue"
+---@param items AtlasLink[]|nil Items already loaded, or nil to fetch them.
+---@param back fun()|nil Reopens the panel the link was opened from, when going back.
+function M.select(provider, entity, kind, items, back)
+	if items then
+		pick(items, back)
+		return
 	end
-	local chips = {}
-	local icon = icons.get("link")
-	for _, entry in ipairs({ { "issue", "issue" }, { "pr", "PR" }, { "external", "link" } }) do
-		if counts[entry[1]] > 0 then
-			local count = counts[entry[1]]
-			table.insert(chips, {
-				label = icon .. " " .. count .. " " .. entry[2] .. (count == 1 and "" or "s"),
-				hl = "AtlasRelatedChip",
-			})
+
+	fetch_requests.cancel()
+	fetch_requests = request_scope.new()
+	notify.loading("Loading links...")
+
+	fetch_requests.run(function(done)
+		return M.fetch(provider, entity, kind, nil, done)
+	end, function(fetched, err)
+		notify.clear()
+		if err then
+			notify.error("Links unavailable: " .. err)
+			return
 		end
-	end
-	return chips
+
+		pick(fetched or {}, back)
+	end)
 end
 
 return M

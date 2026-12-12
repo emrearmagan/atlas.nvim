@@ -21,14 +21,27 @@ describe("core.keymaps", function()
 		end)
 
 		it("normalizes string and list mappings", function()
-			assert.are.same({ "p" }, keymaps.resolve("ui.toggle_panel"))
-			assert.are.same({ "]", "<Tab>" }, keymaps.resolve("ui.next_panel_tab"))
+			assert.are.same({ "p" }, assert(keymaps.resolve("ui.toggle_panel")).key)
+			assert.are.same({ "]", "<Tab>" }, assert(keymaps.resolve("ui.next_panel_tab")).key)
+		end)
+
+		it("merges the keys of several ids under the first description", function()
+			local keymap = assert(keymaps.resolve({ "ui.toggle_panel", "ui.next_panel_tab" }))
+			assert.are.same({ "p", "]", "<Tab>" }, keymap.key)
+			assert.are.equal("Toggle detail panel", keymap.desc)
 		end)
 
 		it("returns nil for disabled and missing mappings", function()
 			config.options.keymaps.ui.toggle_panel = false
 			assert.is_nil(keymaps.resolve("ui.toggle_panel"))
-			assert.is_nil(keymaps.resolve("ui.does_not_exist"))
+			assert.is_nil(keymaps.resolve("ui.next_item"))
+		end)
+
+		it("errors for unknown action ids", function()
+			assert.has_error(function()
+				---@diagnostic disable-next-line: param-type-mismatch
+				keymaps.resolve("ui.does_not_exist")
+			end)
 		end)
 	end)
 
@@ -38,21 +51,21 @@ describe("core.keymaps", function()
 		end)
 
 		it("reports no conflicts for the shipped defaults", function()
-			for section, conflicts in pairs(keymaps.validate()) do
-				assert.are.same({}, conflicts, string.format("unexpected conflicts in %s", section))
-			end
+			assert.are.same({}, keymaps.validate())
 		end)
 
-		it("reports unexpected conflicts inside nested groups", function()
-			config.options.keymaps.pulls.review.request_changes = "<leader>gr"
-			local key = config.options.keymaps.pulls.review.request_changes
-			config.options.keymaps.pulls.checkout = key
+		it("reports conflicts inside the same table", function()
+			config.options.keymaps.pulls.review.approve = "<leader>gr"
 
-			local pulls_conflicts = keymaps.validate().pulls
 			assert.are.same({
-				"pulls.checkout",
-				"pulls.review.request_changes",
-			}, pulls_conflicts[key])
+				["<leader>gr"] = { "pulls.review.approve", "pulls.review.request_changes" },
+			}, keymaps.validate()["pulls.review"])
+		end)
+
+		it("does not compare keys across tables", function()
+			config.options.keymaps.pulls.checkout = config.options.keymaps.ui.toggle_panel
+
+			assert.are.same({}, keymaps.validate())
 		end)
 	end)
 end)

@@ -49,16 +49,13 @@ describe("Jira Markdown to ADF", function()
 		end
 	end)
 
-	it("converts emoji inside text and from shortcodes", function()
-		converts("Done  now", {
+	it("converts emoji shortcodes inside text", function()
+		converts("Done :check_mark: now", {
 			paragraph({
 				text("Done "),
 				{ type = "emoji", attrs = { shortName = ":check_mark:", text = ":check_mark:" } },
 				text(" now"),
 			}),
-		})
-		converts(":party_parrot:", {
-			paragraph({ { type = "emoji", attrs = { shortName = ":party_parrot:", text = ":party_parrot:" } } }),
 		})
 	end)
 
@@ -138,6 +135,51 @@ describe("Jira Markdown to ADF", function()
 				content = {
 					{ type = "listItem", content = { paragraph({ text("first") }) } },
 					{ type = "listItem", content = { paragraph({ text("second") }) } },
+				},
+			},
+		})
+	end)
+
+	it("converts nested lists", function()
+		converts("* parent\n  1. child\n* next", {
+			{
+				type = "bulletList",
+				content = {
+					{
+						type = "listItem",
+						content = {
+							paragraph({ text("parent") }),
+							{
+								type = "orderedList",
+								content = { { type = "listItem", content = { paragraph({ text("child") }) } } },
+							},
+						},
+					},
+					{ type = "listItem", content = { paragraph({ text("next") }) } },
+				},
+			},
+		})
+	end)
+
+	it("converts task lists", function()
+		converts("- [ ] todo\n- [x] done\n  - [X] nested", {
+			{
+				type = "taskList",
+				attrs = { localId = "" },
+				content = {
+					{ type = "taskItem", attrs = { localId = "", state = "TODO" }, content = { text("todo") } },
+					{ type = "taskItem", attrs = { localId = "", state = "DONE" }, content = { text("done") } },
+					{
+						type = "taskList",
+						attrs = { localId = "" },
+						content = {
+							{
+								type = "taskItem",
+								attrs = { localId = "", state = "DONE" },
+								content = { text("nested") },
+							},
+						},
+					},
 				},
 			},
 		})

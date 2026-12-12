@@ -2,13 +2,15 @@ local modules = {
 	"atlas.providers.jira.client",
 	"atlas.providers.jira.users",
 	"atlas.providers.jira.completion",
+	"atlas.providers.jira.completion.users",
+	"atlas.providers.jira.completion.issues",
 	"atlas.ui.shared.icons",
 	"atlas.config",
 }
 
 describe("Jira completion", function()
 	local saved, source, calls, response, failure, server
-	local issue_source, request_handle
+	local issue_source
 	local alice = { accountId = "account:alice", name = "alice", displayName = "Alice Smith", active = true }
 
 	local function complete(context, query)
@@ -26,10 +28,9 @@ describe("Jira completion", function()
 			package.loaded[name] = nil
 		end
 		response, failure, server = { alice }, nil, false
-		request_handle = { cancel = function() end }
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
-				return name
+				return name, "hl_" .. name
 			end,
 		}
 		package.loaded["atlas.config"] = {
@@ -44,21 +45,20 @@ describe("Jira completion", function()
 		local cache = {}
 		package.loaded["atlas.providers.jira.client"] = {
 			base_url = function()
-				return "https://jira.example/jira/"
+				return "https://jira.example/jira"
 			end,
 			is_server = function()
 				return server
 			end,
-			get_memory_cache = function(key)
+			get_cache = function(key)
 				return cache[key]
 			end,
-			set_memory_cache = function(key, value)
+			set_cache = function(key, value)
 				cache[key] = value
 			end,
 			request = function(method, endpoint, data, done)
 				calls[#calls + 1] = { method = method, endpoint = endpoint, data = data }
 				done(response, failure)
-				return request_handle
 			end,
 		}
 		source = require("atlas.providers.jira.completion").users
@@ -135,7 +135,6 @@ describe("Jira completion", function()
 	end)
 
 	it("fetches recent project issues with the Cloud and Server search APIs", function()
-		assert.same({ "#" }, issue_source.triggers)
 		for index, case in ipairs({
 			{
 				server = false,
@@ -163,14 +162,13 @@ describe("Jira completion", function()
 					},
 				},
 			}
-			local handle = issue_source.complete(case.context, "Linear", function(items, err)
+			issue_source.complete(case.context, "Linear", function(items, err)
 				assert.is_nil(err)
 				assert.equal(
 					server and key or "[" .. key .. "](https://jira.example/jira/browse/" .. key .. ")",
 					items[1].insert_text
 				)
 			end)
-			assert.equal(request_handle, handle)
 			assert.same({
 				method = "POST",
 				endpoint = case.endpoint,
@@ -202,16 +200,18 @@ describe("Jira completion", function()
 		}
 		local expected = {
 			{
-				label = "todo KAN-7",
+				label = "KAN-7 Linear issue",
+				icon = "todo",
+				icon_hl = "AtlasTextMuted",
 				insert_text = "[KAN-7](https://jira.example/jira/browse/KAN-7)",
 				filter_text = "KAN-7 Linear issue",
-				detail = "Linear issue",
 			},
 			{
-				label = "done KAN-77",
+				label = "KAN-77 Completed issue",
+				icon = "done",
+				icon_hl = "AtlasTextPositive",
 				insert_text = "[KAN-77](https://jira.example/jira/browse/KAN-77)",
 				filter_text = "KAN-77 Completed issue",
-				detail = "Completed issue",
 			},
 		}
 		for _, query in ipairs({ "", "7", "77", "Lin", "Linear" }) do

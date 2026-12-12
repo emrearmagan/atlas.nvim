@@ -6,38 +6,38 @@ local keymaps = require("atlas.pulls.ui.detail.tabs.conversation.keymaps")
 local notify = require("atlas.core.notify")
 local detail = require("atlas.pulls.ui.detail.state")
 
-function M.reset()
-	state.reset()
-	notify.clear()
-end
+M.reset = state.reset
 
 ---@param pr PullRequest
 ---@param refresh fun()
 ---@param opts { force_refresh: boolean|nil }|nil
 function M.on_select(pr, refresh, opts)
-	state.activate(pr)
-	notify.clear()
 	opts = opts or {}
+	if state.conversation ~= nil and not opts.force_refresh then
+		return
+	end
 
 	local provider = detail.provider
 	local comments = provider and provider.capabilities.comments
 	if not comments or not comments.fetch_conversation then
-		state.items = {}
+		state.conversation = { comments = {}, reviews = {}, activities = {} }
 		refresh()
 		return
 	end
 
 	local id = tostring(pr.id or "")
-	state.items = "loading"
-	notify.loading(string.format("Loading conversation for #%s...", id))
+	state.conversation = "loading"
 
 	state.requests.run(function(done)
 		return comments.fetch_conversation(pr, opts, done)
 	end, function(result, err)
-		if not state.is_current(pr) then
-			return
-		end
-		state.items = result or {}
+		state.conversation = result
+			and {
+				description = result.description,
+				comments = vim.list_extend({}, result.comments),
+				reviews = result.reviews,
+				activities = result.activities,
+			}
 
 		state.error = nil
 		if err then
@@ -47,8 +47,6 @@ function M.on_select(pr, refresh, opts)
 			local message = result and "Conversation for #%s partially failed: %s"
 				or "Failed to load conversation for #%s: %s"
 			notify.error(string.format(message, id, tostring(err)))
-		else
-			notify.success(string.format("Conversation loaded for #%s", id), { timeout = 1200 })
 		end
 		refresh()
 	end)
@@ -59,26 +57,17 @@ M.render = renderer.render
 ---@param _lnum integer
 ---@param entry table
 function M.is_selectable_line(_lnum, entry)
-	return entry.conversation_item ~= nil or entry.kind == "activity_gap"
+	return entry.comment ~= nil
+		or entry.review_entry ~= nil
+		or entry.activity_entry ~= nil
+		or entry.kind == "activity_gap"
 end
 
 ---@param _pr PullRequest
----@param entry table
+---@param entry PullsConversationLine|nil
 function M.on_enter(_pr, entry)
-	local item = entry and entry.conversation_item or nil
-	if not item then
-		return
-	end
-	local url
-	if item.kind == "comment" then
-		---@type PullsComment
-		local comment = item.entity
-		url = comment.html_url or comment.url
-	elseif item.kind == "review" then
-		---@type PullsReviewHistoryEntry
-		local review_entry = item.entity
-		url = review_entry.url
-	end
+	local subject = entry and (entry.comment or entry.review_entry)
+	local url = subject and subject.url
 	if url and url ~= "" then
 		vim.ui.open(url)
 		return true
@@ -87,7 +76,7 @@ end
 
 ---@return boolean
 function M.is_loading()
-	return state.items == "loading"
+	return state.conversation == "loading"
 end
 
 ---@param buf integer
@@ -99,8 +88,6 @@ end
 ---@param buf integer
 function M.deactivate(buf)
 	keymaps.teardown(buf)
-	state.deactivate()
-	notify.clear()
 end
 
 return M

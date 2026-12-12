@@ -4,7 +4,6 @@ local MODULE = "atlas.providers.github.links"
 
 local function subject(kind, slug, number)
 	return {
-		__typename = kind == "pr" and "PullRequest" or "Issue",
 		number = number,
 		title = "Linked " .. kind .. " " .. number,
 		url = "https://github.com/" .. slug .. (kind == "pr" and "/pull/" or "/issues/") .. number,
@@ -14,7 +13,7 @@ end
 
 local function response(fields)
 	local item = {
-		url = "https://github.com/octo/repo/issues/1",
+		url = "https://github.com/owner/repo/issues/1",
 		subIssues = { nodes = {} },
 		closedByPullRequestsReferences = { nodes = {} },
 		blockedBy = { nodes = {} },
@@ -63,15 +62,15 @@ describe("GitHub related issues and pull requests", function()
 			assert.matches("includeClosedPrs: true", table.concat(call.args, " "), 1, true)
 			call.callback(response({
 				parent = parent,
-				subIssues = { nodes = { subject("issue", "octo/repo", 3) } },
+				subIssues = { nodes = { subject("issue", "owner/repo", 3) } },
 				closedByPullRequestsReferences = { nodes = { pr } },
-				blockedBy = { nodes = { subject("issue", "octo/repo", 4) } },
-				blocking = { nodes = { subject("issue", "octo/repo", 4) } },
+				blockedBy = { nodes = { subject("issue", "owner/repo", 4) } },
+				blocking = { nodes = { subject("issue", "owner/repo", 4) } },
 				timelineItems = { nodes = { { source = pr }, { source = subject("issue", "elsewhere/repo", 8) } } },
 			}))
 		end
 		local links, err
-		require(MODULE).fetch_issue({ key = "octo/repo#1" }, nil, function(result, error)
+		require(MODULE).fetch("issue", { key = "owner/repo#1" }, nil, function(result, error)
 			links, err = result, error
 		end)
 		assert.is_nil(err)
@@ -79,7 +78,6 @@ describe("GitHub related issues and pull requests", function()
 		assert.equal("other/project#1", links[1].key)
 		assert.equal("parent", links[1].relationship)
 		assert.equal("sub-issue", links[2].relationship)
-		assert.equal("pr", links[3].kind)
 		assert.equal("closed by", links[3].relationship)
 		assert.equal("blocked by", links[4].relationship)
 		assert.equal("blocks", links[5].relationship)
@@ -90,7 +88,7 @@ describe("GitHub related issues and pull requests", function()
 		handler = function(call)
 			local event = { source = subject("issue", "other/repo", 3) }
 			call.callback(response({
-				url = "https://github.com/octo/repo/pull/10",
+				url = "https://github.com/owner/repo/pull/10",
 				closingIssuesReferences = {
 					nodes = { subject("issue", "other/repo", 1), subject("issue", "other/repo", 2) },
 				},
@@ -98,7 +96,7 @@ describe("GitHub related issues and pull requests", function()
 			}))
 		end
 		local links
-		require(MODULE).fetch_pr({ repo_full_name = "octo/repo", id = "10" }, nil, function(result, err)
+		require(MODULE).fetch("pr", { repo_full_name = "owner/repo", id = "10" }, nil, function(result, err)
 			assert.is_nil(err)
 			links = result
 		end)

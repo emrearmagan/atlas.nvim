@@ -29,13 +29,18 @@ query($path: ID!, $iid: String!) {
 
 local ISSUE_DETAILS_GQL = [[
 query($path: ID!, $iid: String!) {
+  currentUser { username }
   project(fullPath: $path) {
     issue(iid: $iid) {
       title
       description
+      subscribed
       assignees(first: 100) { nodes { id username name } }
       labels(first: 100) { nodes { title color } }
       milestone { id title }
+    }
+    workItems(iids: [$iid], first: 1) {
+      nodes { features { awardEmoji { awardEmoji { nodes { name user { name username } } } } } }
     }
   }
 }
@@ -69,13 +74,13 @@ query(
     search: $search
   ) {
     nodes {
+      node_id: id
       iid
       reference(full: true)
       title
       state
       issue_type: type
       confidential
-      subscribed
       author { id username name }
       assignees(first: 1) { nodes { id username name } }
       web_url: webUrl
@@ -90,13 +95,6 @@ query(
   %s
 }
 ]]
-
----@param path string
----@param iid integer
-local function invalidate_issue(path, iid)
-	service.delete_memory_cache(string.format("gitlab:issue-details:%s#%d", path, iid))
-	service.clear_cache(LIST_CACHE_PREFIX)
-end
 
 ---@param view AtlasGitLabIssuesSearchConfig
 ---@param opts { force_refresh?: boolean, pagelen: integer, cursor?: string, iids?: integer[] }
@@ -147,7 +145,7 @@ function M.list_issues(view, opts, on_done)
 		end
 		local cache_key = LIST_CACHE_PREFIX .. query .. vim.inspect(variables)
 		if not opts.force_refresh then
-			local cached, ok = service.get_cache(cache_key)
+			local cached, ok = service.get_persistent_cache(cache_key)
 			if ok then
 				done(cached, nil)
 				return nil
@@ -173,7 +171,7 @@ function M.list_issues(view, opts, on_done)
 				items = normalizer.to_issues_list(items.nodes),
 				next_cursor = items.pageInfo.hasNextPage and items.pageInfo.endCursor or nil,
 			}
-			service.set_cache(cache_key, page)
+			service.set_persistent_cache(cache_key, page)
 			done(page, nil)
 		end, { action = "List issues", project = view.project, scope = scope })
 	end
@@ -271,7 +269,7 @@ function M.fetch_issue(ref, opts, on_done)
 
 	local cache_key = string.format("gitlab:issue-details:%s#%d", path, iid)
 	if not opts.force_refresh then
-		local cached, ok = service.get_memory_cache(cache_key)
+		local cached, ok = service.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -284,10 +282,12 @@ function M.fetch_issue(ref, opts, on_done)
 			return
 		end
 		local project = json.safe_table(data).project
-		local raw = json.safe_table(project).issue
-		local details = normalizer.to_issue_details(raw)
+		local work_items = json.safe_table(json.safe_table(project).workItems).nodes
+		local viewer = json.safe_str(json.safe_table(json.safe_table(data).currentUser).username)
+		local details =
+			normalizer.to_issue_details(json.safe_table(project).issue, json.safe_table(work_items)[1], viewer)
 		if details then
-			service.set_memory_cache(cache_key, details)
+			service.set_cache(cache_key, details)
 			on_done(details, nil)
 			return
 		end
@@ -379,7 +379,6 @@ function M.set_state(key, state_event, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_issue(path, iid)
 		on_done(true, nil)
 	end, {
 		action = "Issue state change",
@@ -418,7 +417,6 @@ function M.update_labels(key, diff, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_issue(path, iid)
 		on_done(true, nil)
 	end, {
 		action = "Update labels",
@@ -490,7 +488,6 @@ function M.set_assignee_ids(key, ids, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_issue(path, iid)
 		on_done(true, nil)
 	end, {
 		action = "Set assignees",
@@ -500,7 +497,7 @@ function M.set_assignee_ids(key, ids, on_done)
 	})
 end
 
----@param opts { project_path: string, title: string, description: string|nil, assignee_ids: integer[]|nil, labels: string[]|nil, milestone_id: integer|nil, due_date: string|nil, confidential: boolean|nil }
+---@param opts { project_path: string, title: string, description: string|nil, assignee_ids: integer[]|nil, labels: string[]|nil, milestone_id: integer|nil }
 ---@param on_done fun(result: GitLabIssueEditorResult|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.create_issue(opts, on_done)
@@ -528,12 +525,6 @@ function M.create_issue(opts, on_done)
 	if opts.milestone_id then
 		payload.milestone_id = opts.milestone_id
 	end
-	if opts.due_date and opts.due_date ~= "" then
-		payload.due_date = opts.due_date
-	end
-	if opts.confidential == true then
-		payload.confidential = true
-	end
 
 	local endpoint = string.format("/projects/%s/issues", service.url_encode(path))
 
@@ -548,7 +539,6 @@ function M.create_issue(opts, on_done)
 			on_done(nil, "GitLab returned an invalid issue")
 			return
 		end
-		service.clear_cache(LIST_CACHE_PREFIX)
 		on_done({
 			key = issue.key,
 			iid = issue.iid,
@@ -586,7 +576,6 @@ function M.update_issue(key, fields, on_done)
 			return
 		end
 
-		invalidate_issue(path, iid)
 		on_done({ key = key, iid = iid, url = json.safe_str(json.safe_table(result).web_url) }, nil)
 	end, {
 		action = "Update issue",

@@ -1,15 +1,27 @@
 local M = {}
 
 local help = require("atlas.ui.popups.help")
-local detail_ui = require("atlas.ui.detail")
+local detail_window = require("atlas.pulls.ui.detail.window")
 local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
 local state = require("atlas.pulls.ui.detail.state")
 local actions = require("atlas.pulls.actions")
-local notify = require("atlas.core.notify")
+local action_runner = require("atlas.core.actions")
 local links = require("atlas.ui.links")
 
 local registrations = {}
+
+local function open_links()
+	local pr, provider = state.current_pr, state.provider
+	if pr == nil or provider == nil then
+		return
+	end
+	local loaded = state.links
+	if loaded and (loaded.loading or loaded.error) then
+		loaded = nil
+	end
+	links.select(provider, pr, "pr", loaded and loaded.items, require("atlas.pulls.ui.detail").way_back())
+end
 
 ---@param lnum integer
 ---@return boolean
@@ -40,48 +52,26 @@ local function action_context(pr, buf)
 		pr = pr,
 		details = state.current_details,
 		buf = buf,
-		notify = function(level, message, duration)
-			notify.show(level, message, { timeout = duration })
-		end,
 	}
-end
-
----@param pr PullRequest
----@param on_update (fun(pr: PullRequest, result: PullsActionResult|nil))|nil
----@param result PullsActionResult|nil
-local function complete_action(pr, on_update, result)
-	if not result or not result.changed_pr then
-		return
-	end
-	if on_update then
-		on_update(pr, result)
-	else
-		require("atlas.pulls.ui.detail").refresh()
-	end
 end
 
 ---@param action_id string
 ---@return boolean
 local function supports_action(action_id)
-	local capability = state.provider and state.provider.capabilities.actions
-	for _, action in ipairs(capability and capability.items or {}) do
-		if action.id == action_id then
-			return true
-		end
-	end
-	return false
+	return state.provider ~= nil and action_runner.find(state.provider.capabilities.actions, action_id) ~= nil
 end
 
----@param action_id AtlasKeymapActionId|string
+---@param action_id AtlasKeymapActionId|AtlasKeymapActionId[]
 ---@param map_item table
 ---@return table|nil
 local function item(action_id, map_item)
-	local keys = resolver.resolve(action_id)
-	if keys == nil then
+	local keymap = resolver.resolve(action_id)
+	if keymap == nil then
 		return nil
 	end
 
-	map_item.key = #keys == 1 and keys[1] or keys
+	map_item.key = keymap.key
+	map_item.desc = keymap.desc
 	return map_item
 end
 
@@ -90,6 +80,12 @@ local function open_current_line()
 	local win = state.win
 	if win == nil or not vim.api.nvim_win_is_valid(win) then
 		return false
+	end
+
+	local url = utils.url_at_cursor(win)
+	if url then
+		links.open(url, require("atlas.pulls.ui.detail").way_back())
+		return true
 	end
 
 	local lnum = vim.api.nvim_win_get_cursor(win)[1]
@@ -119,7 +115,7 @@ function M.register(buf)
 			if current then
 				local on_update = state.on_update
 				actions.run(action_id, current, function(result)
-					complete_action(pr, on_update, result)
+					require("atlas.pulls.ui.detail").apply_action_result(pr, on_update, result)
 				end)
 			end
 		end
@@ -128,29 +124,26 @@ function M.register(buf)
 	utils.insert_if(
 		items,
 		item("ui.next_item", {
-			desc = "Next selectable item",
 			opts = { nowait = true, silent = true },
 			hidden = true,
 			callback = function()
-				detail_ui.move_cursor("down", is_selectable)
+				detail_window.move_cursor("down", is_selectable)
 			end,
 		})
 	)
 	utils.insert_if(
 		items,
 		item("ui.previous_item", {
-			desc = "Previous selectable item",
 			opts = { nowait = true, silent = true },
 			hidden = true,
 			callback = function()
-				detail_ui.move_cursor("up", is_selectable)
+				detail_window.move_cursor("up", is_selectable)
 			end,
 		})
 	)
 	utils.insert_if(
 		items,
 		item("ui.open_in_browser", {
-			desc = "Open in browser",
 			index = 4,
 			opts = { nowait = true, silent = true },
 			callback = function()
@@ -168,26 +161,30 @@ function M.register(buf)
 			end,
 		})
 	)
+	utils.insert_if(
+		items,
+		item("ui.copy_url", {
+			index = 9,
+			opts = { nowait = true, silent = true },
+			callback = run_pr_action("copy_url"),
+		})
+	)
 
-	local refresh_keys = resolver.resolve("ui.refresh") or {}
-	vim.list_extend(refresh_keys, resolver.resolve("ui.refresh_view") or {})
-	if #refresh_keys > 0 then
-		table.insert(items, {
-			key = refresh_keys,
-			desc = "Refresh tab",
+	utils.insert_if(
+		items,
+		item({ "ui.refresh", "ui.refresh_view" }, {
 			index = 80,
 			opts = { nowait = true, silent = true },
 			callback = function()
 				require("atlas.pulls.ui.detail").refresh()
 			end,
 		})
-	end
+	)
 
 	if state.provider and state.provider.capabilities.actions then
 		utils.insert_if(
 			items,
 			item("ui.open_actions", {
-				desc = "Open PR actions",
 				index = 1,
 				callback = function()
 					local pr = state.current_pr
@@ -198,8 +195,14 @@ function M.register(buf)
 					if context then
 						local on_update = state.on_update
 						actions.open(context, function(result)
-							complete_action(pr, on_update, result)
-						end, { links.action(state) })
+							require("atlas.pulls.ui.detail").apply_action_result(pr, on_update, result)
+						end, {
+							{
+								label = "Open related items",
+								icon = require("atlas.ui.shared.icons").get("link"),
+								callback = open_links,
+							},
+						})
 					end
 				end,
 			})
@@ -209,7 +212,6 @@ function M.register(buf)
 	utils.insert_if(
 		items,
 		item("pulls.open_diff", {
-			desc = "Open PR diff",
 			index = 2,
 			opts = { nowait = true },
 			callback = function()
@@ -228,7 +230,6 @@ function M.register(buf)
 	utils.insert_if(
 		items,
 		item("pulls.checkout", {
-			desc = "Checkout PR branch",
 			index = 6,
 			opts = { nowait = true },
 			callback = function()
@@ -244,11 +245,23 @@ function M.register(buf)
 		})
 	)
 
+	local provider_detail = state.provider and state.provider.capabilities.ui and state.provider.capabilities.ui.detail
+	if provider_detail and provider_detail.keymaps then
+		for _, keymap in ipairs(provider_detail.keymaps()) do
+			table.insert(items, {
+				key = keymap.key,
+				desc = keymap.desc,
+				index = 7,
+				opts = { nowait = true, silent = true },
+				callback = keymap.callback,
+			})
+		end
+	end
+
 	if supports_action("edit_pr") then
 		utils.insert_if(
 			items,
 			item("pulls.edit_pr", {
-				desc = "Edit PR",
 				index = 5,
 				opts = { nowait = true, silent = true },
 				callback = run_pr_action("edit_pr"),
@@ -260,7 +273,6 @@ function M.register(buf)
 		utils.insert_if(
 			items,
 			item("ui.toggle_subscription", {
-				desc = "Toggle subscription",
 				index = 30,
 				opts = { nowait = true, silent = true },
 				callback = run_pr_action("toggle_subscription"),
@@ -270,12 +282,18 @@ function M.register(buf)
 
 	M.remove(buf)
 	local general = items
-	vim.list_extend(general, links.keymaps(state))
+	utils.insert_if(
+		general,
+		item("ui.open_references", {
+			index = 3,
+			opts = { nowait = true, silent = true },
+			callback = open_links,
+		})
+	)
 
 	utils.insert_if(
 		general,
 		item("ui.next_panel_tab", {
-			desc = "Next detail tab",
 			index = 11,
 			opts = { nowait = true },
 			callback = function()
@@ -289,7 +307,6 @@ function M.register(buf)
 	utils.insert_if(
 		general,
 		item("ui.previous_panel_tab", {
-			desc = "Previous detail tab",
 			index = 10,
 			opts = { nowait = true },
 			callback = function()
@@ -303,7 +320,6 @@ function M.register(buf)
 	utils.insert_if(
 		general,
 		item("ui.help", {
-			desc = "Toggle help",
 			index = 100,
 			opts = { nowait = true, silent = true },
 			callback = function()
@@ -315,7 +331,6 @@ function M.register(buf)
 	utils.insert_if(
 		general,
 		item("ui.toggle_panel", {
-			desc = "Toggle detail panel",
 			index = 12,
 			callback = function()
 				require("atlas.pulls.ui.detail").close()
@@ -326,14 +341,17 @@ function M.register(buf)
 	utils.insert_if(
 		general,
 		item("ui.close", {
-			desc = "Close detail panel",
 			index = 101,
 			opts = { nowait = true, silent = true },
 			callback = function()
 				if help.is_open() then
 					return
 				end
-				require("atlas.pulls.ui.detail").close()
+				if state.back then
+					state.back()
+				else
+					require("atlas.pulls.ui.detail").close()
+				end
 			end,
 		})
 	)
@@ -347,7 +365,7 @@ function M.register(buf)
 		local on_update = state.on_update
 		if context then
 			return callback(context, function(result)
-				complete_action(pr, on_update, result)
+				require("atlas.pulls.ui.detail").apply_action_result(pr, on_update, result)
 			end)
 		end
 	end)
@@ -369,6 +387,18 @@ function M.remove(buf)
 		end
 		registrations[buf] = nil
 	end
+end
+
+---@return AtlasKeymapActionId[]
+function M.hints()
+	return {
+		"pulls.open_diff",
+		"pulls.checkout",
+		"ui.comments.add",
+		"ui.comments.reply",
+		"ui.open_actions",
+		"ui.next_panel_tab",
+	}
 end
 
 return M

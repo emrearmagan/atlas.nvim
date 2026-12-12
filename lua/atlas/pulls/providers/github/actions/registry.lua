@@ -6,40 +6,20 @@
 ---| "labels"
 ---| "open_repo"
 ---| "toggle_subscription"
-
-local M = {}
+---| "toggle_auto_merge"
 
 local actions = require("atlas.pulls.actions")
-local action_utils = require("atlas.pulls.actions.utils")
 local icons = require("atlas.ui.shared.icons")
+local notify = require("atlas.core.notify")
 local cli = require("atlas.providers.github.client")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local pullrequests = require("atlas.pulls.providers.github.api.pullrequests")
 local users_api = require("atlas.providers.github.users")
-
-local notify = action_utils.notify
-
----@param original table<string, boolean>
----@param selected table<string, boolean>
----@return string[] adds, string[] removes
-local function selection_diff(original, selected)
-	local adds, removes = {}, {}
-	for value in pairs(selected) do
-		if not original[value] then
-			table.insert(adds, value)
-		end
-	end
-	for value in pairs(original) do
-		if not selected[value] then
-			table.insert(removes, value)
-		end
-	end
-	return adds, removes
-end
+local merge_buffer = require("atlas.pulls.ui.merge")
 
 ---@type AtlasPullAction[]
 local ACTIONS = {}
-M.items = ACTIONS
 
 ---@param action AtlasPullAction
 local function register(action)
@@ -48,25 +28,9 @@ end
 
 ---@param ctx AtlasPullActionContext
 ---@return boolean, string|nil
-local function repository_available(ctx)
+local function has_pr(ctx)
 	if ctx.pr == nil then
 		return false, "No PR selected"
-	end
-	if ctx.pr.repo_full_name == "" then
-		return false, "Missing repository info"
-	end
-	return true, nil
-end
-
----@param ctx AtlasPullActionContext
----@return boolean, string|nil
-local function review_available(ctx)
-	local ok, err = repository_available(ctx)
-	if not ok then
-		return ok, err
-	end
-	if ctx.pr.state ~= "open" and ctx.pr.state ~= "draft" then
-		return false, "PR is not open"
 	end
 	return true, nil
 end
@@ -74,7 +38,7 @@ end
 ---@param ctx AtlasPullActionContext
 ---@return boolean, string|nil
 local function merge_available(ctx)
-	local ok, err = repository_available(ctx)
+	local ok, err = has_pr(ctx)
 	if not ok then
 		return ok, err
 	end
@@ -87,11 +51,11 @@ end
 ---@param ctx AtlasPullActionContext
 ---@return boolean, string|nil
 local function reopen_available(ctx)
-	local ok, err = repository_available(ctx)
+	local ok, err = has_pr(ctx)
 	if not ok then
 		return ok, err
 	end
-	if tostring(ctx.pr.state or ""):lower() ~= "declined" then
+	if ctx.pr.state ~= "declined" then
 		return false, "PR is not closed"
 	end
 	return true, nil
@@ -101,16 +65,40 @@ end
 ---@param done fun(result: PullsActionResult|nil, err: string|nil)
 local function reopen(ctx, done)
 	local pr = assert(ctx.pr)
-	notify(ctx, "loading", "Reopening PR...")
+	notify.loading("Reopening PR...")
 	pullrequests.reopen(pr, function(_, err)
 		if err then
-			notify(ctx, "error", string.format("Reopen failed: %s", tostring(err)))
+			notify.error(string.format("Reopen failed: %s", tostring(err)))
 			done(nil, tostring(err))
 			return
 		end
 
-		notify(ctx, "success", "PR reopened", 1200)
-		done({ changed_pr = true, message = "Reopened" }, nil)
+		notify.success("PR reopened", { timeout = 1200 })
+		done({ changed_pr = true }, nil)
+	end)
+end
+
+---@param ctx AtlasPullActionContext
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+---@param callback fun(details: GitHubPullRequestDetails)
+local function resolve_details(ctx, done, callback)
+	if ctx.details then
+		local details = ctx.details
+		---@cast details GitHubPullRequestDetails
+		callback(details)
+		return
+	end
+
+	local pr = assert(ctx.pr)
+	pullrequests.fetch_pullrequest(pr, nil, function(details, fetch_err)
+		if fetch_err or details == nil then
+			local message = tostring(fetch_err or "Failed to load pull request details")
+			notify.error(message)
+			done(nil, message)
+			return
+		end
+		---@cast details GitHubPullRequestDetails
+		callback(details)
 	end)
 end
 
@@ -120,19 +108,19 @@ local function edit_assignees(ctx, done)
 	local pr = assert(ctx.pr)
 
 	local slug = pr.repo_full_name
-	---@param assignees PullsAuthor[]
+	---@param assignees AtlasUser[]
 	local function open_picker(assignees)
 		users_api.get_assignable_users(slug, nil, function(items, err)
 			if err then
-				notify(ctx, "error", string.format("Failed to load assignees: %s", tostring(err)))
+				notify.error(string.format("Failed to load assignees: %s", tostring(err)))
 				done(nil, tostring(err))
 				return
 			end
 
 			items = items or {}
 			if #items == 0 then
-				notify(ctx, "warn", "No assignees available")
-				done({ changed_pr = false, message = "No assignees available" }, nil)
+				notify.warn("No assignees available")
+				done({ changed_pr = false }, nil)
 				return
 			end
 
@@ -145,7 +133,7 @@ local function edit_assignees(ctx, done)
 					table.insert(original, { id = assignee.id, username = login, name = assignee.name })
 				end
 			end
-			notify(ctx, "success", "Assignees loaded", 1200)
+			notify.success("Assignees loaded", { timeout = 1200 })
 
 			picker.multi_select({
 				items = items,
@@ -166,45 +154,28 @@ local function edit_assignees(ctx, done)
 					for _, item in ipairs(selected) do
 						selected_set[item.username] = true
 					end
-
-					local adds, removes = selection_diff(original_set, selected_set)
-
-					if #adds == 0 and #removes == 0 then
-						done({ changed_pr = false, message = "No changes" }, nil)
+					if vim.deep_equal(selected_set, original_set) then
+						done({ changed_pr = false }, nil)
 						return
 					end
 
-					notify(ctx, "loading", string.format("Updating assignees on PR #%s...", tostring(pr.id or "")))
-					pullrequests.update_assignees(pr, adds, removes, function(_, edit_err)
-						if edit_err then
-							notify(ctx, "error", string.format("Update assignees failed: %s", tostring(edit_err)))
+					notify.loading(string.format("Updating assignees on PR #%s...", tostring(pr.id or "")))
+					pullrequests.update_pr(pr, { assignees = selected }, function(ok, edit_err)
+						if not ok then
+							notify.error(string.format("Update assignees failed: %s", tostring(edit_err)))
 							done(nil, tostring(edit_err))
 							return
 						end
-						local message = string.format("+%d / -%d assignee(s)", #adds, #removes)
-						notify(ctx, "success", message, 1200)
-						done({ changed_pr = true, message = message }, nil)
+						notify.success(string.format("%d assignee(s)", #selected), { timeout = 1200 })
+						done({ changed_pr = true }, nil)
 					end)
 				end,
 			})
 		end)
 	end
 
-	notify(ctx, "loading", "Loading assignees...")
-	if ctx.details then
-		local details = ctx.details
-		---@cast details GitHubPullRequestDetails
-		open_picker(details.assignees)
-		return
-	end
-	pullrequests.get_pr(pr.repo.owner, pr.repo.repo_name, pr.id, function(details, err)
-		if err or details == nil then
-			local message = tostring(err or "Failed to load pull request")
-			notify(ctx, "error", "Failed to load assignees: " .. message)
-			done(nil, message)
-			return
-		end
-		---@cast details GitHubPullRequestDetails
+	notify.loading("Loading assignees...")
+	resolve_details(ctx, done, function(details)
 		open_picker(details.assignees)
 	end)
 end
@@ -215,25 +186,18 @@ local function edit_labels(ctx, done)
 	local pr = assert(ctx.pr)
 	local slug = pr.repo_full_name
 
-	notify(ctx, "loading", "Loading labels...")
-	pullrequests.get_pr(pr.repo.owner, pr.repo.repo_name, pr.id, function(current, current_err)
-		if current_err or current == nil then
-			notify(ctx, "error", current_err or "Failed to load PR labels")
-			done(nil, current_err or "Failed to load PR labels")
-			return
-		end
-		---@cast current GitHubPullRequestDetails
-
+	---@param current GitHubPullRequestDetails
+	local function open_picker(current)
 		pullrequests.list_labels(slug, function(labels, err)
 			if err or labels == nil then
-				notify(ctx, "error", err or "Failed to load labels")
+				notify.error(err or "Failed to load labels")
 				done(nil, err or "Failed to load labels")
 				return
 			end
 
 			if #labels == 0 then
-				notify(ctx, "warn", "No labels available")
-				done({ changed_pr = false, message = "No labels available" }, nil)
+				notify.warn("No labels available")
+				done({ changed_pr = false }, nil)
 				return
 			end
 
@@ -243,7 +207,7 @@ local function edit_labels(ctx, done)
 				table.insert(original, label)
 				original_set[label.name] = true
 			end
-			notify(ctx, "success", "Labels loaded", 1200)
+			notify.success("Labels loaded", { timeout = 1200 })
 
 			picker.multi_select({
 				items = labels,
@@ -256,32 +220,35 @@ local function edit_labels(ctx, done)
 				end,
 				title = string.format("Labels for PR #%s", tostring(pr.id or "")),
 				on_done = function(selected)
+					local names = {}
 					local selected_set = {}
 					for _, item in ipairs(selected) do
+						table.insert(names, item.name)
 						selected_set[item.name] = true
 					end
-
-					local adds, removes = selection_diff(original_set, selected_set)
-
-					if #adds == 0 and #removes == 0 then
-						done({ changed_pr = false, message = "No changes" }, nil)
+					if vim.deep_equal(selected_set, original_set) then
+						done({ changed_pr = false }, nil)
 						return
 					end
 
-					notify(ctx, "loading", string.format("Updating labels on #%s...", tostring(pr.id or "")))
-					pullrequests.update_labels(slug, pr.id, { add = adds, remove = removes }, function(ok, set_err)
+					notify.loading(string.format("Updating labels on #%s...", tostring(pr.id or "")))
+					pullrequests.update_pr(pr, { labels = names }, function(ok, set_err)
 						if not ok then
-							notify(ctx, "error", set_err or "Failed")
+							notify.error(set_err or "Failed")
 							done(nil, set_err or "Failed")
 							return
 						end
-						local message = string.format("+%d / -%d label(s)", #adds, #removes)
-						notify(ctx, "success", message, 1200)
-						done({ changed_pr = true, message = message }, nil)
+						notify.success(string.format("%d label(s)", #names), { timeout = 1200 })
+						done({ changed_pr = true }, nil)
 					end)
 				end,
 			})
 		end)
+	end
+
+	notify.loading("Loading labels...")
+	resolve_details(ctx, done, function(details)
+		open_picker(details)
 	end)
 end
 
@@ -292,7 +259,7 @@ local function create_issue(ctx, done)
 	local slug = pr.repo_full_name
 
 	require("atlas.issues.providers.github.ui.editor").open(slug)
-	done({ changed_pr = false, message = "Opened issue editor" }, nil)
+	done({ changed_pr = false }, nil)
 end
 
 ---@param opts {
@@ -340,33 +307,6 @@ local function select_repository(opts)
 	})
 end
 
----@param pr PullRequest
----@param details GitHubPullRequestDetails
----@return string[]
-local function search_preview(pr, details)
-	local assignees = vim.tbl_map(function(user)
-		return "@" .. user.username
-	end, details.assignees)
-	local labels = vim.tbl_map(function(label)
-		return label.name
-	end, details.labels)
-	local lines = {
-		"**Status:** " .. pr.state,
-		"**Author:** @" .. pr.author.username,
-		string.format("**Branches:** %s -> %s", pr.source.branch, pr.destination.branch),
-	}
-	if #assignees > 0 then
-		table.insert(lines, "**Assignees:** " .. table.concat(assignees, ", "))
-	end
-	if #labels > 0 then
-		table.insert(lines, "**Labels:** " .. table.concat(labels, ", "))
-	end
-	vim.list_extend(lines, { "", "## Description", "" })
-	local description = vim.trim(details.description)
-	vim.list_extend(lines, vim.split(description ~= "" and description or "No description", "\n", { plain = true }))
-	return lines
-end
-
 ---@param repo string
 ---@param ctx AtlasPullActionContext
 ---@param done fun(result: PullsActionResult|nil, err: string|nil)
@@ -375,18 +315,17 @@ local function search_results(repo, ctx, done)
 		title = repo ~= "" and "Search " .. repo .. " Pull Requests" or "Search GitHub Pull Requests",
 		fetch_on_open = false,
 		format_item = function(item)
-			return item.label
+			local title = item.value.title .. " - "
+			return title .. item.id, { { title }, { item.id, "AtlasTextMuted" } }
 		end,
-		preview_item = function(item, preview_done)
+		preview_item = function(item, preview_done, width)
 			local pr = item.value
-			return pullrequests.get_pr(pr.repo.owner, pr.repo.repo_name, pr.id, function(details, err)
+			return pullrequests.fetch_pullrequest(pr, nil, function(details, err)
 				if err or details == nil then
-					preview_done({ title = item.label, lines = { err or "Failed to load pull request" } })
+					preview_done({ title = item.id, lines = { err or "Failed to load pull request" } })
 					return
 				end
-				---@cast details GitHubPullRequestDetails
-
-				preview_done({ title = item.label, lines = search_preview(pr, details) })
+				preview_done(picker_format.pullrequest(pr, details, width))
 			end)
 		end,
 		fetch = function(query, fetch_done)
@@ -406,8 +345,7 @@ local function search_results(repo, ctx, done)
 				end
 				local items = {}
 				for _, pr in ipairs(page.items) do
-					local id = string.format("%s#%s", pr.repo_full_name, tostring(pr.id))
-					table.insert(items, { id = id, label = id .. " - " .. pr.title, value = pr })
+					table.insert(items, { id = string.format("%s#%s", pr.repo_full_name, tostring(pr.id)), value = pr })
 				end
 				fetch_done(items, nil)
 			end)
@@ -460,79 +398,113 @@ local function open_repo(_, done)
 end
 
 ---@param ctx AtlasPullActionContext
----@return boolean, string|nil
-local function toggle_subscription_available(ctx)
-	if ctx.pr == nil then
-		return false, "No PR selected"
-	end
-	local pr = ctx.pr
-	---@cast pr GitHubPullRequest
-	if not pr.node_id or pr.node_id == "" then
-		return false, "Missing PR node id"
-	end
-	return true, nil
-end
-
----@param ctx AtlasPullActionContext
 ---@param done fun(result: PullsActionResult|nil, err: string|nil)
 local function toggle_subscription(ctx, done)
-	local pr = assert(ctx.pr)
-	---@cast pr GitHubPullRequest
-	---@param details PullRequestDetails
-	local function update(details)
-		notify(ctx, "loading", details.is_subscribed and "Unsubscribing..." or "Subscribing...")
+	resolve_details(ctx, done, function(details)
+		local pr = assert(ctx.pr)
+		---@cast pr GitHubPullRequest
+		notify.loading(details.is_subscribed and "Unsubscribing..." or "Subscribing...")
 		pullrequests.set_subscription(pr, details.is_subscribed ~= true, function(subscribed, err)
 			if err then
-				notify(ctx, "error", tostring(err))
+				notify.error(tostring(err))
 				done(nil, tostring(err))
 				return
 			end
 			details.is_subscribed = subscribed
-			notify(ctx, "success", details.is_subscribed and "Subscribed" or "Unsubscribed", 1200)
-			done({
-				changed_pr = true,
-				message = details.is_subscribed and "Subscribed" or "Unsubscribed",
-			}, nil)
+			notify.success(details.is_subscribed and "Subscribed" or "Unsubscribed", { timeout = 1200 })
+			if ctx.details then
+				done({ changed_pr = false }, nil)
+				return
+			end
+			done({ changed_pr = true }, nil)
 		end)
-	end
-
-	if ctx.details then
-		update(ctx.details)
-		return
-	end
-	pullrequests.get_pr(pr.repo.owner, pr.repo.repo_name, pr.id, function(details, fetch_err)
-		if fetch_err or details == nil then
-			local message = tostring(fetch_err or "Failed to load pull request details")
-			notify(ctx, "error", message)
-			done(nil, message)
-			return
-		end
-		update(details)
 	end)
 end
 
-register({
-	id = actions.approve.id,
-	label = actions.approve.label,
-	icon = actions.approve.icon,
-	is_available = review_available,
-	run = actions.approve.run,
-})
+---@param pr GitHubPullRequest
+---@param details GitHubPullRequestDetails
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function enable_auto_merge(pr, details, done)
+	local on_cancel = function()
+		done({ changed_pr = false, message = "Auto-merge cancelled" }, nil)
+	end
+
+	local on_submit = function(options, completed)
+		notify.loading("Enabling auto-merge...")
+		pullrequests.enable_auto_merge(pr, options, function(_, err)
+			if err then
+				notify.error("Enable auto-merge failed: " .. tostring(err))
+				completed(false)
+				return
+			end
+			details.can_enable_auto_merge = false
+			details.can_disable_auto_merge = true
+			pr.auto_merge_method = options.method:upper()
+			completed(true)
+			notify.success("Auto-merge enabled", { timeout = 1200 })
+			done({ changed_pr = true, message = "Auto-merge enabled" }, nil)
+		end)
+	end
+
+	merge_buffer.open(pr, {
+		on_cancel = on_cancel,
+		on_submit = on_submit,
+	}, {
+		submit_label = "Enable auto-merge",
+		submitting_label = "enabling auto-merge...",
+		-- GitHub's auto-merge has no per-PR branch deletion; it follows the repo's
+		-- "Automatically delete head branches" setting.
+		hidden_options = { delete_source_branch = true },
+	})
+end
+
+---@param pr GitHubPullRequest
+---@param details GitHubPullRequestDetails
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function disable_auto_merge(pr, details, done)
+	notify.loading("Disabling auto-merge...")
+	pullrequests.disable_auto_merge(pr, function(_, err)
+		if err then
+			notify.error("Disable auto-merge failed: " .. tostring(err))
+			done(nil, tostring(err))
+			return
+		end
+		details.can_disable_auto_merge = false
+		details.can_enable_auto_merge = true
+		pr.auto_merge_method = nil
+		notify.success("Auto-merge disabled", { timeout = 1200 })
+		done({ changed_pr = true, message = "Auto-merge disabled" }, nil)
+	end)
+end
+
+---@param ctx AtlasPullActionContext
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function toggle_auto_merge(ctx, done)
+	resolve_details(ctx, done, function(details)
+		local pr = assert(ctx.pr)
+		---@cast pr GitHubPullRequest
+		if details.can_disable_auto_merge then
+			disable_auto_merge(pr, details, done)
+		elseif details.can_enable_auto_merge then
+			enable_auto_merge(pr, details, done)
+		else
+			notify.warn("Auto-merge is not available for this PR")
+			done({ changed_pr = false, message = "Auto-merge not available" }, nil)
+		end
+	end)
+end
+
+register(actions.approve)
+register(actions.request_changes)
+
+register(actions.merge)
 
 register({
-	id = actions.request_changes.id,
-	label = actions.request_changes.label,
-	icon = actions.request_changes.icon,
-	is_available = review_available,
-	run = actions.request_changes.run,
-})
-
-register({
-	id = "merge",
-	label = "Merge",
-	icon = icons.get("merge", "actions"),
+	id = "toggle_auto_merge",
+	label = "Toggle auto-merge",
+	icon = icons.get("auto_merge", "actions"),
 	is_available = merge_available,
-	run = actions.merge.run,
+	run = toggle_auto_merge,
 })
 
 register(actions.decline)
@@ -554,7 +526,7 @@ register({
 	id = "edit_assignees",
 	label = "Edit assignees",
 	icon = icons.get("user", "actions"),
-	is_available = repository_available,
+	is_available = has_pr,
 	run = edit_assignees,
 })
 
@@ -562,7 +534,7 @@ register({
 	id = "labels",
 	label = "Edit labels",
 	icon = icons.get("label", "actions"),
-	is_available = repository_available,
+	is_available = has_pr,
 	run = edit_labels,
 })
 
@@ -590,7 +562,7 @@ register({
 			title = "Browse Repository",
 			include_all = false,
 			on_select = function(repo)
-				require("atlas.ui.repository").open(repo, ctx.provider)
+				require("atlas.ui.repository").open(repo, ctx.provider, { page = ctx.page })
 				done(nil, nil)
 			end,
 			on_cancel = function()
@@ -633,7 +605,7 @@ register({
 	id = "toggle_subscription",
 	label = "Toggle subscription",
 	icon = icons.get("notification", "actions"),
-	is_available = toggle_subscription_available,
+	is_available = has_pr,
 	run = toggle_subscription,
 })
 
@@ -645,7 +617,7 @@ register({
 	id = "create_issue",
 	label = "Create issue",
 	icon = icons.get("create", "actions"),
-	is_available = repository_available,
+	is_available = has_pr,
 	run = create_issue,
 })
 
@@ -653,15 +625,4 @@ register(actions.copy_id)
 register(actions.copy_url)
 register(actions.open_in_browser)
 
----@param id AtlasGitHubActionId
----@return AtlasPullAction|nil
-function M.find(id)
-	for _, action in ipairs(ACTIONS) do
-		if action.id == id then
-			return action
-		end
-	end
-	return nil
-end
-
-return M
+return ACTIONS

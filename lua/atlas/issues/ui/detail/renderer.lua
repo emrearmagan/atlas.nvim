@@ -6,30 +6,11 @@ local header = require("atlas.issues.ui.detail.components.header")
 local chips = require("atlas.ui.components.chips")
 local tabs = require("atlas.ui.components.tabs")
 local state = require("atlas.issues.ui.detail.state")
-local links = require("atlas.ui.links")
+local icons = require("atlas.ui.shared.icons")
 
 local ns = vim.api.nvim_create_namespace("atlas.issues.provider_detail")
 
 local PADDING_X = 1
-
----@param buf integer
----@param spans table[]
-local function apply_spans(buf, spans)
-	vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-	for _, span in ipairs(spans) do
-		if span.line ~= nil and span.line_hl_group ~= nil then
-			vim.api.nvim_buf_set_extmark(buf, ns, span.line, 0, {
-				line_hl_group = span.line_hl_group,
-			})
-		elseif span.line ~= nil and span.start_col ~= nil and span.end_col ~= nil and span.hl_group ~= nil then
-			vim.api.nvim_buf_set_extmark(buf, ns, span.line, span.start_col, {
-				end_row = span.line,
-				end_col = span.end_col,
-				hl_group = span.hl_group,
-			})
-		end
-	end
-end
 
 function M.render()
 	local buf = state.buf
@@ -44,12 +25,24 @@ function M.render()
 	local issue = state.current_issue
 	local details = state.current_details
 	local width = vim.api.nvim_win_get_width(win)
+	local winbar = " "
+	if issue ~= nil and details ~= nil and details.is_subscribed ~= nil then
+		local bell, bell_hl = icons.get(details.is_subscribed and "bell" or "bell_no")
+		if details.is_subscribed then
+			bell_hl = "AtlasLogInfo"
+		end
+		winbar = string.format("%%=%%#%s#%s%%* ", bell_hl, bell)
+	end
+	vim.api.nvim_set_option_value("winbar", winbar, { win = win })
+
 	local lines = {}
 	local spans = {}
 
 	if issue == nil then
 		if state.issue_loading then
 			utils.push(lines, spans, spinner.with_text("Loading issue..."), "AtlasTextMuted", PADDING_X)
+		elseif state.issue_error then
+			utils.push(lines, spans, state.issue_error, "AtlasLogError", PADDING_X)
 		else
 			lines = { "", "  Nothing selected..." }
 		end
@@ -64,7 +57,14 @@ function M.render()
 				and provider_detail.chips
 				and provider_detail.chips(issue, details, state.details_loading)
 			or {}
-		vim.list_extend(extra_chips, links.chips(state))
+
+		local link_count = #(state.links and state.links.items or {})
+		if link_count > 0 then
+			table.insert(extra_chips, {
+				label = icons.get("link") .. " " .. link_count .. " link" .. (link_count == 1 and "" or "s"),
+				hl = "AtlasRelatedChip",
+			})
+		end
 
 		local header_lines, header_spans = header.render(issue, width, extra_fields)
 		utils.append_block(lines, spans, { lines = header_lines, highlights = header_spans })
@@ -117,7 +117,7 @@ function M.render()
 
 	vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-	apply_spans(buf, spans)
+	utils.apply_spans(buf, ns, spans)
 	vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 end
 

@@ -3,57 +3,44 @@ local diff = require("atlas.pulls.diff")
 local git = require("atlas.core.git")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local providers = require("atlas.providers")
-local ui_utils = require("atlas.ui.shared.utils")
 local request_scope = require("atlas.core.requests")
 
 local M = {}
 
 local requests = request_scope.new()
 
-local function no_repository()
-	notify.error("No supported Git repository found", { vim_notify = true })
-end
-
----@param pr PullRequest
----@param details PullRequestDetails|nil
----@return AtlasPickerPreview
-local function format_preview(pr, details)
-	local author = pr.author.username ~= "" and "@" .. pr.author.username or pr.author.name
-	local status = pr.state .. "   updated " .. ui_utils.relative_time(pr.updated_on)
-	if pr.lines_added ~= nil and pr.lines_removed ~= nil then
-		status = status .. string.format("   +%d -%d", pr.lines_added, pr.lines_removed)
-	end
-	local description = ui_utils.strip_markup(details and details.description or "")
-	local lines = {
-		author,
-		pr.source.branch .. " → " .. pr.destination.branch,
-		status,
-		"",
-	}
-	vim.list_extend(lines, vim.split(description ~= "" and description or "No description", "\n", { plain = true }))
-	return {
-		title = "#" .. tostring(pr.id),
-		lines = lines,
-	}
-end
-
----@param info AtlasTarget|nil
-local function open_repository(info)
-	if not info then
-		no_repository()
+---@param pr PullRequest|nil
+local function open_diff(pr)
+	if not pr then
 		return
 	end
-	if not providers.domain(info.provider, "pulls") or not config.provider_options(info.provider) then
-		no_repository()
+	diff.open_pr(pr, function(err)
+		if err then
+			notify.error("Unable to open diff: " .. tostring(err), { vim_notify = true })
+		end
+	end)
+end
+
+---@param repository AtlasTarget|nil
+---@param branch string|nil
+local function open_repository(repository, branch)
+	if
+		not repository
+		or not providers.domain(repository.provider, "pulls")
+		or not config.provider_options(repository.provider)
+	then
+		notify.error("No supported Git repository found", { vim_notify = true })
 		return
 	end
 
-	local provider = assert(providers.load(info.provider, "pulls"))
+	local provider = assert(providers.load(repository.provider, "pulls"))
 	---@cast provider PullsProvider
-	local repo_full_name = assert(info.repo_full_name, "Repository target missing repo_full_name")
-	local view = provider.view_for_target(info)
-	notify.info("Fetching pull requests for " .. repo_full_name .. "...", { vim_notify = true })
+	local repo_full_name = assert(repository.repo_full_name, "Repository target missing repo_full_name")
+	local view = provider.repository_view(repository, branch)
+	local label = branch and (branch .. " in " .. repo_full_name) or repo_full_name
+	notify.info("Fetching pull requests for " .. label .. "...", { vim_notify = true })
 	requests.run(function(done)
 		return provider.capabilities.core.fetch_pullrequests(view, { force_refresh = true, pagelen = 50 }, done)
 	end, function(page, errors)
@@ -70,7 +57,11 @@ local function open_repository(info)
 			end
 		end
 		if #pull_requests == 0 then
-			notify.info("No open pull requests found for " .. repo_full_name, { vim_notify = true })
+			notify.info("No open pull requests found for " .. label, { vim_notify = true })
+			return
+		end
+		if branch and #pull_requests == 1 then
+			open_diff(pull_requests[1])
 			return
 		end
 
@@ -81,9 +72,11 @@ local function open_repository(info)
 				return tostring(pr.id)
 			end,
 			format_item = function(pr)
-				return string.format("#%s %s", tostring(pr.id), pr.title)
+				local title = pr.title .. " - "
+				local id = "#" .. tostring(pr.id)
+				return title .. id, { { title }, { id, "AtlasTextMuted" } }
 			end,
-			preview_item = function(pr, done)
+			preview_item = function(pr, done, width)
 				return provider.capabilities.core.fetch_pullrequest(
 					pr,
 					{ force_refresh = false },
@@ -92,44 +85,69 @@ local function open_repository(info)
 							done({ title = "#" .. tostring(pr.id), lines = { err } })
 							return
 						end
-						done(format_preview(pr, details))
+						done(picker_format.pullrequest(pr, details, width))
 					end
 				)
 			end,
-			on_select = function(pr)
-				if not pr then
-					return
-				end
-				diff.open_pr(pr, function(err)
-					if err then
-						notify.error("Unable to open diff: " .. tostring(err), { vim_notify = true })
-					end
-				end)
-			end,
+			on_select = open_diff,
 		})
 	end)
 end
 
----@param url string|nil
-function M.open(url)
+---@param target string|nil A pull request URL, a number in the current repository, "." for the current branch's pull request, or nil to pick one.
+function M.open(target)
 	requests.cancel()
 	requests = request_scope.new()
-	if url then
-		local target, err = providers.resolve(url)
-		if not target or target.domain ~= "pulls" or target.entity ~= "pr" then
-			notify.error(err or "Expected a pull request URL", { vim_notify = true })
+	if not target then
+		requests.run(function(done)
+			return git.local_repository(nil, done)
+		end, open_repository)
+		return
+	end
+	if target == "." then
+		local cwd = git.default_cwd()
+		requests.all({
+			repository = function(done)
+				return git.local_repository(cwd, done)
+			end,
+			branch = function(done)
+				return git.current_branch(cwd, done)
+			end,
+		}, function(values, errors)
+			if values.repository and not values.branch then
+				notify.warn(errors.branch, { vim_notify = true })
+			end
+			open_repository(values.repository, values.branch)
+		end)
+		return
+	end
+
+	local function open_reference(repository)
+		local pr, err = providers.resolve(target, { repository = repository, domain = "pulls" })
+		if not pr or pr.domain ~= "pulls" or pr.entity ~= "pr" then
+			notify.error(err or "Expected a pull request URL or number", { vim_notify = true })
 			return
 		end
-		diff.open_pr(target, function(open_err)
+
+		if not config.provider_options(pr.provider) then
+			notify.error(providers[pr.provider].name .. " is not configured", { vim_notify = true })
+			return
+		end
+
+		diff.open_pr(pr, function(open_err)
 			if open_err then
 				notify.error(open_err, { vim_notify = true })
 			end
 		end)
-		return
 	end
-	requests.run(function(done)
-		return git.local_repository(nil, done)
-	end, open_repository)
+
+	if target:match("^[#!]?%d+$") then
+		requests.run(function(done)
+			return git.local_repository(nil, done)
+		end, open_reference)
+	else
+		open_reference(nil)
+	end
 end
 
 return M

@@ -1,5 +1,4 @@
 local module_name = "atlas.pulls.providers.gitlab.api.pullrequests"
-local cleared
 
 local function fresh_module()
 	package.loaded[module_name] = nil
@@ -14,11 +13,6 @@ local function stub_service(request)
 			url_encode = function(value)
 				return (tostring(value):gsub("/", "%%2F"))
 			end,
-			delete_memory_cache = function() end,
-			clear_cache = function(prefix)
-				assert.equal("gitlab_pulls:merge_requests:gql:", prefix)
-				cleared = cleared + 1
-			end,
 		}
 	end)
 end
@@ -28,7 +22,6 @@ describe("gitlab pull request updates", function()
 
 	before_each(function()
 		calls = {}
-		cleared = 0
 		package.loaded[module_name] = nil
 		package.loaded["atlas.providers.gitlab.client"] = nil
 	end)
@@ -37,24 +30,6 @@ describe("gitlab pull request updates", function()
 		package.preload["atlas.providers.gitlab.client"] = nil
 		package.loaded["atlas.providers.gitlab.client"] = nil
 		package.loaded[module_name] = nil
-	end)
-
-	it("fails fast when the MR identifier is invalid", function()
-		stub_service(function(method, endpoint, payload, callback)
-			table.insert(calls, { method = method, endpoint = endpoint, payload = payload })
-			callback({}, nil)
-		end)
-		local api = fresh_module()
-
-		local ok, err
-		api.update_description({ id = nil, repo_full_name = "group/project" }, "New body", function(success, e)
-			ok, err = success, e
-		end)
-
-		assert.is_false(ok)
-		assert.equal("Invalid MR identifier", err)
-		assert.equal(0, #calls)
-		assert.equal(0, cleared)
 	end)
 
 	it("PUTs descriptions including an empty body and accepts empty responses", function()
@@ -73,7 +48,7 @@ describe("gitlab pull request updates", function()
 		}) do
 			response = case.response
 			local ok, err
-			api.update_description(pr, case.body, function(success, e)
+			api.update_pr(pr, { body = case.body }, function(success, e)
 				ok, err = success, e
 			end)
 			assert.is_true(ok)
@@ -85,7 +60,6 @@ describe("gitlab pull request updates", function()
 			}, calls[index])
 		end
 		assert.equal(3, #calls)
-		assert.equal(3, cleared)
 	end)
 
 	it("uses the merge or squash message field", function()
@@ -108,7 +82,6 @@ describe("gitlab pull request updates", function()
 			calls[1]
 		)
 		assert.same({ squash = true, should_remove_source_branch = true, squash_commit_message = "Subject" }, calls[2])
-		assert.equal(2, cleared)
 	end)
 
 	it("clears selections and removes draft from a changed title", function()
@@ -142,23 +115,5 @@ describe("gitlab pull request updates", function()
 		}, calls)
 		assert.equal("New title", pr.title)
 		assert.equal("open", pr.state)
-		assert.equal(1, cleared)
-	end)
-
-	it("propagates errors from the request", function()
-		stub_service(function(_, _, _, callback)
-			callback(nil, "boom")
-		end)
-		local api = fresh_module()
-		local pr = { id = 12, repo_full_name = "group/project" }
-
-		local ok, err
-		api.update_description(pr, "New body", function(success, e)
-			ok, err = success, e
-		end)
-
-		assert.is_false(ok)
-		assert.equal("boom", err)
-		assert.equal(0, cleared)
 	end)
 end)

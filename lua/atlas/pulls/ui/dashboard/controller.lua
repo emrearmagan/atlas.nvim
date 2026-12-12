@@ -3,11 +3,14 @@ local M = {}
 local notify = require("atlas.core.notify")
 local spinner = require("atlas.ui.components.spinner")
 local state = require("atlas.pulls.state")
-local dashboard_host = require("atlas.ui.dashboard")
-local navigation = require("atlas.ui.navigation")
+local layouts = require("atlas.pulls.ui.layouts")
+local navigation = require("atlas.pulls.ui.dashboard.navigation")
+local window = require("atlas.pulls.ui.dashboard.window")
 local info_popup = require("atlas.ui.popups.info")
 local requests = require("atlas.core.requests")
 local starred = require("atlas.core.starred")
+local detail = require("atlas.pulls.ui.detail")
+local detail_state = require("atlas.pulls.ui.detail.state")
 
 local active_requests = requests.new()
 local pr_reload_requests = requests.new()
@@ -28,10 +31,19 @@ end
 
 local function render_if_active()
 	local provider = state.provider
-	if provider == nil or not dashboard_host.is_active("pulls", provider.id) then
+	if provider == nil or not window.is_active() then
 		return
 	end
 	require("atlas.pulls.ui.dashboard").render()
+end
+
+---@param left PullRequest|nil
+---@param right PullRequest
+---@return boolean
+local function same_pr(left, right)
+	return left ~= nil
+		and tostring(left.id) == tostring(right.id)
+		and tostring(left.repo_full_name) == tostring(right.repo_full_name)
 end
 
 ---@param updated PullRequest
@@ -40,10 +52,7 @@ local function replace_pr(updated)
 	local pulls = state.pulls
 	local replaced = false
 	for index, current in ipairs(pulls) do
-		if
-			tostring(current.id) == tostring(updated.id)
-			and tostring(current.repo_full_name) == tostring(updated.repo_full_name)
-		then
+		if same_pr(current, updated) then
 			pulls[index] = updated
 			replaced = true
 			break
@@ -191,7 +200,7 @@ local function get_current_user(scope, on_done)
 		on_done("no provider")
 		return
 	end
-	local users = provider.capabilities.users
+	local users = provider.shared.users
 	if not users then
 		on_done(nil)
 		return
@@ -367,23 +376,31 @@ function M.previous_page()
 	show_cached_page(state.current_page - 1)
 end
 
-function M.refresh_view()
+function M.cycle_layout()
+	local view = state.search_view()
+	if view == nil and #state.pulls == 0 then
+		return
+	end
+
+	state.layout = layouts.next(state.layout or (view and view.layout) or "compact")
+	render_if_active()
+	navigation.focus_first_item()
+end
+
+---@param force_refresh boolean
+local function reload_view(force_refresh)
 	if state.view == nil then
 		return
 	end
 
 	local selected_item = navigation.current_item()
 	local selected_bookmark = selected_item and (selected_item.kind == "bookmark" or selected_item.kind == "starred")
-	local selected_pr = type(selected_item) == "table"
-			and (selected_item.kind == "pr" or selected_item.kind == "pr_meta")
-			and type(selected_item.pr) == "table"
-			and selected_item.pr
-		or nil
+	local selected_pr = selected_item and selected_item.pr
 	local function finish()
 		local focused = false
 		if selected_pr ~= nil then
 			focused = navigation.focus_item(function(item)
-				return item.kind == "pr"
+				return item.pr ~= nil
 					and tostring(item.pr.id) == tostring(selected_pr.id)
 					and item.pr.repo_full_name == selected_pr.repo_full_name
 			end)
@@ -392,14 +409,8 @@ function M.refresh_view()
 			navigation.focus_first_item()
 		end
 
-		local detail = require("atlas.pulls.ui.detail")
 		local item = navigation.current_item()
-		if
-			(selected_pr ~= nil and not focused)
-			or type(item) ~= "table"
-			or item.kind ~= "pr"
-			or type(item.pr) ~= "table"
-		then
+		if (selected_pr ~= nil and not focused) or not (item and item.pr) then
 			if detail.is_open() then
 				detail.close()
 			end
@@ -407,11 +418,15 @@ function M.refresh_view()
 		end
 
 		if detail.is_open() then
-			detail.select(item.pr, { force_refresh = true })
+			detail.select(item.pr, { force_refresh = force_refresh })
 		end
 	end
 
-	load_view(true, finish)
+	load_view(force_refresh, finish)
+end
+
+function M.refresh_view()
+	reload_view(true)
 end
 
 ---@param pr PullRequest
@@ -430,10 +445,6 @@ function M.refresh_pr(pr)
 
 	notify.loading(string.format("Reloading PR #%s...", tostring(pr_id)))
 	begin_pr_reload(repo_id, pr_id)
-	local detail = require("atlas.pulls.ui.detail")
-	if detail.is_open() then
-		detail.refresh(pr)
-	end
 
 	pr_reload_requests.run(function(done)
 		return core.fetch_by_refs({ pr }, { force_refresh = true }, done)
@@ -447,6 +458,9 @@ function M.refresh_pr(pr)
 
 		replace_pr(fetched_pr)
 		end_pr_reload(repo_id, pr_id)
+		if detail.is_open() and same_pr(detail_state.current_pr, fetched_pr) then
+			detail.select(fetched_pr, { force_refresh = true })
+		end
 
 		notify.success(string.format("Reloaded PR #%s", tostring(pr_id)), { timeout = 1200 })
 	end)
@@ -455,12 +469,12 @@ end
 ---@param source_buf integer|nil
 function M.show_pr_details(source_buf)
 	local node = navigation.current_item()
-	if type(node) ~= "table" or (node.kind ~= "pr" and node.kind ~= "pr_meta") or type(node.pr) ~= "table" then
+	local pr = node and node.pr
+	if not pr then
 		notify.warn("No PR selected")
 		return
 	end
 
-	local pr = node.pr
 	local lines, highlights = require("atlas.pulls.ui.dashboard.popup").content(pr)
 	info_popup.show({
 		lines = lines,
@@ -496,6 +510,7 @@ end
 ---@param view AtlasPullsViewConfig|nil
 function M.switch_view(view)
 	state.view = view
+	state.layout = nil
 	state.bookmarks.selection = nil
 	load_view(false, function()
 		navigation.focus_first_item()
@@ -505,6 +520,7 @@ end
 ---@param bookmark AtlasBookmarkSelection
 function M.select_bookmark(bookmark)
 	state.bookmarks.selection = bookmark
+	state.layout = nil
 	load_view(false)
 end
 
@@ -531,7 +547,7 @@ function M.toggle_status_filter(status)
 			table.insert(view._states, value)
 		end
 	end
-	M.refresh_view()
+	reload_view(false)
 end
 
 function M.dispose()

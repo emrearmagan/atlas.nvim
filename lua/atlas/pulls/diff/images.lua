@@ -30,14 +30,12 @@ local function supports(document)
 		or (document.contents.new.binary_content ~= nil and M.supports_file(file.path))
 end
 
----@param root string
----@param revision string
 ---@param file string
 ---@param content string
 ---@return string|nil
-local function image_file(root, revision, file, content)
+local function image_file(file, content)
 	directory = directory or vim.fn.tempname()
-	local key = vim.fn.sha256(root .. ":" .. revision .. ":" .. file)
+	local key = vim.fn.sha256(content)
 	local path = directory .. "/" .. key .. "." .. vim.fn.fnamemodify(file, ":e")
 	if vim.fn.filereadable(path) == 0 then
 		vim.fn.mkdir(directory, "p")
@@ -68,7 +66,7 @@ function M.configure_window(document, win)
 	options.statuscolumn = ""
 end
 
----@param view AtlasDiffNativeView
+---@param view AtlasDiffNativeRenderer
 function M.clear(view)
 	local state = states[view]
 	states[view] = nil
@@ -92,7 +90,7 @@ local function clear_buffer(buf)
 	vim.bo[buf].readonly = true
 end
 
----@param view AtlasDiffNativeView
+---@param view AtlasDiffNativeRenderer
 function M.attach(view)
 	M.clear(view)
 	local image = image_module()
@@ -108,7 +106,7 @@ function M.attach(view)
 		return states[view] == state and view.document == document
 	end
 
-	local function attach_image(pane, revision, file, content)
+	local function attach_image(pane, file, content)
 		local buf, win = pane.buf, pane.win
 		if
 			content.binary_content == nil
@@ -120,7 +118,7 @@ function M.attach(view)
 		then
 			return
 		end
-		local path = image_file(view.result.root, revision, file, content.binary_content)
+		local path = image_file(file, content.binary_content)
 		if not path then
 			return
 		end
@@ -152,12 +150,12 @@ function M.attach(view)
 		local file = document.file
 		local old_path = file.old_path or file.path
 		if file.status == "deleted" then
-			attach_image(view.right, view.result.base_revision, old_path, document.contents.old)
+			attach_image(view.right, old_path, document.contents.old)
 		else
 			if file.status ~= "added" then
-				attach_image(view.left, view.result.base_revision, old_path, document.contents.old)
+				attach_image(view.left, old_path, document.contents.old)
 			end
-			attach_image(view.right, view.result.head_revision, file.path, document.contents.new)
+			attach_image(view.right, file.path, document.contents.new)
 		end
 	end)
 end

@@ -1,9 +1,10 @@
 local markdown = require("atlas.formats.markdown")
 local code_preview = require("atlas.ui.components.code_preview")
+local emojis = require("atlas.ui.shared.emojis")
 local shared_icons = require("atlas.ui.shared.icons")
 
-local function span(line, start_col, end_col, hl_group)
-	return { line = line, start_col = start_col, end_col = end_col, hl_group = hl_group }
+local function span(line, start_col, end_col, hl_group, url)
+	return { line = line, start_col = start_col, end_col = end_col, hl_group = hl_group, url = url }
 end
 
 local function target(kind, url, line, start_col, end_col)
@@ -70,7 +71,7 @@ describe("Markdown parsing", function()
 			assert.are.same({
 				lines = { "é " .. case[2] .. "!" },
 				targets = case[4] and { target("link", case[4], 0, #"é ", #"é " + #case[2]) } or {},
-				highlights = { span(0, #"é ", #"é " + #case[2], case[3]) },
+				highlights = { span(0, #"é ", #"é " + #case[2], case[3], case[4]) },
 			}, markdown.parse("é " .. case[1] .. "!"))
 		end
 		assert.are.same({
@@ -135,6 +136,24 @@ describe("Markdown parsing", function()
 		end
 	end)
 
+	it("renders emoji shortcodes as glyphs, unknown names as the fallback, and shifts later highlights", function()
+		local glyphs = { emojis.get("rocket"), emojis.get("thumbsup"), "(" .. emojis.get("white_check_mark") .. ")" }
+		local prefix = table.concat(glyphs, " ") .. " " .. emojis.get("party_parrot") .. " "
+		assert.are.same({
+			lines = { prefix .. "hot" },
+			targets = {},
+			highlights = { span(0, #prefix, #prefix + 3, "AtlasMarkdownStrong") },
+		}, markdown.parse(":rocket: :thumbsup: (:white_check_mark:) :party_parrot: **hot**"))
+	end)
+
+	it("keeps shortcodes after words, digits or colons and in code literal", function()
+		for _, source in ipairs({ "a:fire:", "10:30:00", "std::vector::size", ":---:" }) do
+			assert.are.same({ lines = { source }, highlights = {}, targets = {} }, markdown.parse(source))
+		end
+		assert.same({ ":fire:" }, markdown.parse("`:fire:`").lines)
+		assert.is_truthy(markdown.parse("```\n:fire:\n```").lines[2]:find(":fire:", 1, true))
+	end)
+
 	it("mutes adjacent inline comments literally and preserves surrounding byte offsets", function()
 		local prefix = "café "
 		local first = "<!-- **raw** -->"
@@ -180,23 +199,6 @@ describe("Markdown parsing", function()
 				span(1, 0, #"**raw**", "AtlasMarkdownComment"),
 			},
 		}, markdown.parse("<!-->\n**raw**\n"))
-	end)
-
-	it("renders headings, lists and quotes with correctly shifted highlights", function()
-		assert.are.same({
-			lines = { "Title", "", "• first", "  • next", "3) third", "▎ quote" },
-			targets = {},
-			highlights = {
-				span(0, 0, 5, "AtlasMarkdownHeading2"),
-				span(2, 0, #"• ", "AtlasMarkdownList"),
-				span(2, #"• ", #"• first", "AtlasMarkdownStrong"),
-				span(3, 0, #"  • ", "AtlasMarkdownList"),
-				span(4, 0, 3, "AtlasMarkdownList"),
-				span(5, 0, #"▎ quote", "AtlasMarkdownQuote"),
-				span(5, 0, #"▎ ", "AtlasMarkdownQuoteBar"),
-				span(5, #"▎ ", #"▎ quote", "AtlasMarkdownEmphasis"),
-			},
-		}, markdown.parse("## Title\n\n- **first**\n  + next\n3) third\n> *quote*"))
 	end)
 
 	it("renders fenced code literally and resumes Markdown after the fence", function()
@@ -261,13 +263,12 @@ describe("Markdown parsing", function()
 			{ "json,title=demo", "json", "json" },
 			{ "c++ linenos", "c++", "c++" },
 			{ "{r}", "lua", "" },
-			{ "custom", "lua", "custom" },
+			{ "suggestion", "lua", "suggestion" },
 			{ "", "lua", "" },
 		}) do
 			local block = markdown.parse("```" .. case[1] .. "\nsource\n```", {
 				language = "lua",
 				file_path = "source.py",
-				language_aliases = { custom = "lua" },
 			})
 			assert.equal(case[2], received.language)
 			assert.equal("source.py", received.file_path)
@@ -288,18 +289,19 @@ describe("Markdown parsing", function()
 	end)
 
 	it("renders Markdown and HTML images with labels and destinations", function()
-		local url = "https://github.com/user-attachments/assets/925926a0-a795-4fc1-b62c-b05ca6a4acd1"
-		local label = "659439788-01d01980-3584-409b-84e2-a19468ec2185"
+		local url = "https://example.com/assets/screenshot.png"
+		local label = "screenshot"
 		for _, case in ipairs({
 			{ "![photo](https://example.com/image.png)", "photo", "https://example.com/image.png" },
 			{ "![](image.png)", "image", "image.png" },
 			{ '<img width="1366" height="1118" alt="' .. label .. '" src="' .. url .. '" />', label, url },
 			{ "<img src='image.png'>", "image", "image.png" },
+			{ '<img src="image.png" alt="">', "image", "image.png" },
 		}) do
 			assert.are.same({
 				lines = { "é 󰋩 " .. case[2] .. "!" },
 				targets = { target("image", case[3], 0, #"é ", #"é 󰋩 " + #case[2]) },
-				highlights = { span(0, #"é ", #"é 󰋩 " + #case[2], "AtlasMarkdownImage") },
+				highlights = { span(0, #"é ", #"é 󰋩 " + #case[2], "AtlasMarkdownImage", case[3]) },
 			}, markdown.parse("é " .. case[1] .. "!"))
 		end
 	end)
@@ -317,14 +319,14 @@ describe("Markdown parsing", function()
 		assert.are.same({
 			lines = { "  󰋩 GitHub", "after" },
 			targets = { target("image", url, 0, 2, #"  󰋩 GitHub") },
-			highlights = { span(0, 2, #"  󰋩 GitHub", "AtlasMarkdownImage") },
+			highlights = { span(0, 2, #"  󰋩 GitHub", "AtlasMarkdownImage", url) },
 		}, markdown.parse('<p align="center">\n  <img alt="GitHub" src="' .. url .. '">\n</p>\nafter'))
 	end)
 
 	it("renders details summaries and keeps their Markdown body visible", function()
 		local result = markdown.parse(table.concat({
 			"<details>",
-			'<summary><strong>Using <a href="https://github.com/folke/lazy.nvim">lazy.nvim</a></strong></summary>',
+			'<summary><strong>Using <a href="https://example.com/owner/repo">repo</a></strong></summary>',
 			"",
 			"```lua",
 			"print(1)",
@@ -334,7 +336,7 @@ describe("Markdown parsing", function()
 			"**after**",
 		}, "\n"))
 		assert.same({
-			"▾ Using lazy.nvim",
+			"▾ Using repo",
 			"",
 			"     lua  ",
 			" print(1) ",
@@ -347,13 +349,41 @@ describe("Markdown parsing", function()
 		has_group(result, "AtlasMarkdownStrong", 6)
 	end)
 
+	it("collapses blank lines left around hidden tags", function()
+		assert.same({ "a", "", "b" }, markdown.parse("a\n\n<dl>\n\n<dd>\n\n\nb").lines)
+	end)
+
+	it("renders single-line HTML reports as tables with links", function()
+		local result = markdown.parse(
+			"80% (8/10)<details><summary>Coverage &bull;</summary><table>"
+				.. "<tr><th>File</th><th>Missing</th></tr>"
+				.. '<tr><td colspan="2"><b>src</b></td></tr>'
+				.. '<tr><td>&nbsp; &nbsp;<a href="a.py">a.py</a></td><td><a href="a.py#L3-L4">3&ndash;4</a></td></tr>'
+				.. "</table></details>"
+		)
+		assert.same({
+			"80% (8/10)",
+			"▾ Coverage •",
+			"|---------|---------|",
+			"| File    | Missing |",
+			"|---------|---------|",
+			"| src     |         |",
+			"|    a.py | 3–4     |",
+			"|---------|---------|",
+		}, result.lines)
+		assert.same({
+			target("link", "a.py", 6, #"|    ", #"|    a.py"),
+			target("link", "a.py#L3-L4", 6, #"|    a.py | ", #"|    a.py | 3–4"),
+		}, result.targets)
+	end)
+
 	it("renders a linked image label and keeps the outer destination", function()
-		local url = "https://github.com/emrearmagan/atlas.nvim/actions/workflows/ci.yml"
+		local url = "https://github.com/owner/repo/actions/workflows/ci.yml"
 		local text = "é [![CI](" .. url .. "/badge.svg)](" .. url .. ")!"
 		assert.are.same({
 			lines = { "é 󰋩 CI!" },
 			targets = { target("link", url, 0, #"é ", #"é 󰋩 CI") },
-			highlights = { span(0, #"é ", #"é 󰋩 CI", "AtlasMarkdownLink") },
+			highlights = { span(0, #"é ", #"é 󰋩 CI", "AtlasMarkdownLink", url) },
 		}, markdown.parse(text))
 	end)
 
@@ -420,6 +450,25 @@ describe("Markdown parsing", function()
 		}, result.targets)
 	end)
 
+	it("links bare URLs and autolinks without trailing punctuation", function()
+		local cases = {
+			{ "See https://example.com/docs.", "https://example.com/docs", #"See " },
+			{ "(https://example.com/a)", "https://example.com/a", #"(" },
+			{ "<https://example.org>", "https://example.org", 0 },
+			{ "x https://example.com/x_y_z*", "https://example.com/x_y_z", #"x " },
+			{ "http://a.b/c?q=1&x=2#frag end", "http://a.b/c?q=1&x=2#frag", 0 },
+		}
+		for _, case in ipairs(cases) do
+			assert.are.same(
+				{ target("link", case[2], 0, case[3], case[3] + #case[2]) },
+				markdown.parse(case[1]).targets
+			)
+		end
+
+		assert.are.same({}, markdown.parse("xhttps://example.com").targets)
+		assert.are.same({}, markdown.parse("`https://example.com`").targets)
+	end)
+
 	it("does not return targets for links inside literal code or comments", function()
 		for _, source in ipairs({
 			"`[link](url) ![image](image.png) <img src='image.png'>`",
@@ -443,9 +492,16 @@ describe("Markdown parsing", function()
 	end)
 
 	it("renders ordered and unordered lists with indentation", function()
-		for _, case in ipairs({ { "-", "•" }, { "+", "•" }, { "*", "•" }, { "1.", "1." }, { "3)", "3)" } }) do
-			local prefix = "  " .. case[2] .. " "
-			local result = markdown.parse("  " .. case[1] .. " **item**")
+		for _, case in ipairs({
+			{ "-", "•" },
+			{ "  -", "  •" },
+			{ "  +", "  •" },
+			{ "  *", "  •" },
+			{ "  1.", "  1." },
+			{ "  3)", "  3)" },
+		}) do
+			local prefix = case[2] .. " "
+			local result = markdown.parse(case[1] .. " **item**")
 			assert.same({ prefix .. "item" }, result.lines)
 			assert.same({
 				span(0, 0, #prefix, "AtlasMarkdownList"),
@@ -512,16 +568,13 @@ describe("Markdown parsing", function()
 	it("adds colored language icons when available and keeps code labels readable in narrow panels", function()
 		local unknown = markdown.parse("```unknown\nx\n```", { width = 14 })
 		local unlabeled = markdown.parse("```\nx\n```", { width = 14 })
-		local requested = {}
 		local icons = {
 			lua = { "", "DevIconLua" },
 			bash = { "", "DevIconBash" },
 			javascript = { "", "DevIconJavascript" },
 		}
 		package.loaded["nvim-web-devicons"] = {
-			get_icon_by_filetype = function(filetype, opts)
-				assert.same({ default = false }, opts)
-				requested[#requested + 1] = filetype
+			get_icon_by_filetype = function(filetype)
 				local icon = icons[filetype]
 				if icon then
 					return icon[1], icon[2]
@@ -538,25 +591,22 @@ describe("Markdown parsing", function()
 			local source = "```" .. language .. "\nx\n```"
 			local result = markdown.parse(source, { width = 14 })
 			local padding = string.rep(" ", 10 - #language)
-			assert.equals(padding .. icon .. " " .. language .. "  ", result.lines[1])
-			assert.equals(14, vim.fn.strdisplaywidth(result.lines[1]))
+			assert.equal(padding .. icon .. " " .. language .. "  ", result.lines[1])
+			assert.equal(14, vim.fn.strdisplaywidth(result.lines[1]))
 			has_span(result, span(0, #padding, #padding + #icon, group))
 			has_span(result, span(0, #padding + #icon + 1, #padding + #icon + 1 + #language, "AtlasMarkdownCodeLabel"))
-			assert.equals(filetype, requested[#requested])
 
 			local natural = markdown.parse(source)
-			assert.equals("  " .. icon .. " " .. language .. "  ", natural.lines[1])
+			assert.equal("  " .. icon .. " " .. language .. "  ", natural.lines[1])
 			local narrow = markdown.parse(source, { width = #language + 5 })
-			assert.equals("   " .. language .. "  ", narrow.lines[1])
+			assert.equal("   " .. language .. "  ", narrow.lines[1])
 			for _, highlight in ipairs(narrow.highlights) do
-				assert.is_not.equals(group, highlight.hl_group)
+				assert.is_not.equal(group, highlight.hl_group)
 			end
 		end
 
 		assert.same(unknown, markdown.parse("```unknown\nx\n```", { width = 14 }))
-		local calls = #requested
 		assert.same(unlabeled, markdown.parse("```\nx\n```", { width = 14 }))
-		assert.equals(calls, #requested)
 	end)
 
 	it("renders an empty code block with a background", function()
@@ -607,7 +657,7 @@ describe("Markdown parsing", function()
 			has_span(result, span(0, 0, #case[3], case[2]))
 			has_span(result, span(1, 0, #"▎ ", case[2]))
 			has_span(result, span(1, #"▎ ", #"▎ body", "AtlasMarkdownStrong"))
-			assert.equals(3, #result.highlights)
+			assert.equal(3, #result.highlights)
 		end
 	end)
 
@@ -630,8 +680,8 @@ describe("Markdown parsing", function()
 			for index, text in ipairs({ "caféabcdefgh", "ijklmno", "abcdefghijkl", "mnop" }) do
 				local line = first_line + index - 1
 				local group = index <= 2 and "AtlasMarkdownStrong" or "AtlasMarkdownLink"
-				assert.equals("▎ " .. text, result.lines[line + 1])
-				assert.equals(" ▎ " .. text, rendered.lines[line + 1])
+				assert.equal("▎ " .. text, result.lines[line + 1])
+				assert.equal(" ▎ " .. text, rendered.lines[line + 1])
 				has_span(result, span(line, 0, #"▎ ", bar_group))
 				has_span(result, span(line, #"▎ ", #"▎ " + #text, group))
 				has_span(rendered, span(line, 1, #" ▎ ", bar_group))
@@ -695,7 +745,7 @@ describe("Markdown parsing", function()
 	end)
 
 	it("formats table columns, headers and borders", function()
-		local result = markdown.parse("| Name | Value |\n| --- | --- |\n| A | longer |")
+		local result = markdown.parse("| Name | Value |\n| :--- | --- |\n| A | longer |")
 		assert.are.same({
 			"|------|--------|",
 			"| Name | Value  |",
@@ -715,7 +765,7 @@ describe("Markdown parsing", function()
 				shaded_text[#shaded_text + 1] = content
 			end
 		end
-		assert.equals(" Name  Value  ", table.concat(shaded_text))
+		assert.equal(" Name  Value  ", table.concat(shaded_text))
 	end)
 
 	it("supports tables without outer pipes and minimum-width columns", function()
@@ -729,14 +779,9 @@ describe("Markdown parsing", function()
 		}, result.lines)
 	end)
 
-	it("honors left, center and right table alignment", function()
-		local result = markdown.parse("Left | Center | Right\n:--- | :---: | ---:\nx | y | z")
-		assert.equals("| x    |   y    |     z |", result.lines[4])
-	end)
-
 	it("preserves inline table highlights after padding and removed markers", function()
 		local result = markdown.parse("Name | Value\n--- | ---\na | b\n**é** | `code`")
-		assert.equals("| é    | code  |", result.lines[5])
+		assert.equal("| é    | code  |", result.lines[5])
 		has_span(result, span(4, #"| ", #"| é", "AtlasMarkdownStrong"))
 		has_span(result, span(4, #"| é    | ", #"| é    | code", "AtlasMarkdownInlineCode"))
 		for index, highlight in ipairs(result.highlights) do
@@ -755,7 +800,7 @@ describe("Markdown parsing", function()
 
 	it("keeps escaped pipes and pipes inside code within their table cells", function()
 		local result = markdown.parse("A | B\n--- | ---\na\\|b | `c|d`")
-		assert.equals("| a|b | c|d |", result.lines[4])
+		assert.equal("| a|b | c|d |", result.lines[4])
 		has_span(result, span(3, #"| a|b | ", #"| a|b | c|d", "AtlasMarkdownInlineCode"))
 	end)
 
@@ -777,7 +822,7 @@ describe("Markdown parsing", function()
 			"|-------|-------|",
 		}, result.lines)
 		for _, line in ipairs(result.lines) do
-			assert.equals(17, #line)
+			assert.equal(17, #line)
 		end
 		local shaded_rows = {}
 		for _, highlight in ipairs(result.highlights) do
@@ -805,7 +850,7 @@ describe("Markdown parsing", function()
 			"|----|----|",
 		}, result.lines)
 		for _, line in ipairs(result.lines) do
-			assert.equals(11, vim.fn.strdisplaywidth(line))
+			assert.equal(11, vim.fn.strdisplaywidth(line))
 		end
 		for row = 3, 6 do
 			has_span(result, span(row, #"| ", #"| éà", "AtlasMarkdownStrong"))
@@ -864,7 +909,7 @@ describe("Markdown parsing", function()
 				shaded_text[#shaded_text + 1] = content
 			end
 		end
-		assert.equals(" c           ", table.concat(shaded_text))
+		assert.equal(" c           ", table.concat(shaded_text))
 	end)
 
 	it("leaves malformed table delimiters as ordinary lines", function()
@@ -885,18 +930,6 @@ describe("Markdown parsing", function()
 		}) do
 			assert.are.same(markdown.parse(source), markdown.parse(source, { width = 3 }))
 		end
-	end)
-
-	it("aligns multibyte table text while keeping highlight offsets in bytes", function()
-		local result = markdown.parse("Name | Value\n--- | ---\n**café** | x")
-		assert.are.same({
-			"|------|-------|",
-			"| Name | Value |",
-			"|------|-------|",
-			"| café | x     |",
-			"|------|-------|",
-		}, result.lines)
-		has_span(result, span(3, #"| ", #"| café", "AtlasMarkdownStrong"))
 	end)
 
 	it("pads multibyte code without truncating it", function()

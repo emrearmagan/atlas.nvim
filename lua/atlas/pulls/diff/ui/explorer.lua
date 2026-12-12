@@ -1,20 +1,7 @@
+local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local info = require("atlas.ui.popups.info")
 local utils = require("atlas.ui.shared.utils")
-local has_devicons, devicons = pcall(require, "nvim-web-devicons")
-
-local M = {}
-local namespace = vim.api.nvim_create_namespace("atlas.diff.explorer")
-local selection_namespace = vim.api.nvim_create_namespace("atlas.diff.explorer.selection")
-
-local statuses = {
-	added = { "A", "DiagnosticOk" },
-	modified = { "M", "DiagnosticWarn" },
-	deleted = { "D", "DiagnosticError" },
-	renamed = { "R", "DiagnosticInfo" },
-	copied = { "C", "DiagnosticInfo" },
-	type_changed = { "T", "DiagnosticWarn" },
-}
 
 ---@class AtlasDiffExplorer
 ---@field buf integer
@@ -23,19 +10,46 @@ local statuses = {
 ---@field files AtlasDiffFile[] All files in navigation order, including collapsed descendants.
 ---@field source AtlasDiffFile[]
 ---@field options AtlasPullsDiffExplorerConfig
----@field rows { file?: AtlasDiffFile, path?: string, section?: string, header?: boolean, label?: string, prefix?: string }[]
+---@field rows { file?: AtlasDiffFile, files?: AtlasDiffFile[], path?: string, section?: string, header?: boolean, label?: string, prefix?: string }[]
 ---@field collapsed table<string, table<string, boolean>>
 ---@field flatten_dirs boolean
 ---@field reviewed_files table<string, boolean>|nil
+---@field outdated_files table<string, string|true>|nil
 ---@field annotated_paths table<string, { comments?: boolean, notes?: boolean }>
+---@field editing boolean|nil Edit mode, see `atlas.pulls.diff.edit`.
 ---@field selected AtlasDiffFile|nil
 ---@field cursor_row integer|nil
 ---@field on_select fun(file: AtlasDiffFile, focus?: boolean)
+local Explorer = {}
+Explorer.__index = Explorer
+
+local namespace = vim.api.nvim_create_namespace("atlas.diff.explorer")
+local selection_namespace = vim.api.nvim_create_namespace("atlas.diff.explorer.selection")
+
+local status_highlights = {
+	added = "AtlasDiffAdded",
+	modified = "AtlasDiffModified",
+	deleted = "AtlasDiffDeleted",
+	renamed = "AtlasDiffRenamed",
+	copied = "AtlasDiffCopied",
+	type_changed = "AtlasDiffTypeChanged",
+	conflicted = "AtlasDiffConflicted",
+}
+
+---@param status string|nil
+---@return string[]
+local function status_marker(status)
+	local sign = status_highlights[status] and config.options.pulls.diff.signs[status]
+	if not sign then
+		return { "?", "AtlasTextMuted" }
+	end
+	return { sign, status_highlights[status] }
+end
 
 ---@param files AtlasDiffFile[]
 ---@param ignore_patterns string[]|nil
 ---@return AtlasDiffFile[]
-local function filter(files, ignore_patterns)
+local function visible_files(files, ignore_patterns)
 	local patterns = {}
 	for _, pattern in ipairs(ignore_patterns or {}) do
 		patterns[#patterns + 1] = vim.regex(vim.fn.glob2regpat(pattern))
@@ -56,6 +70,9 @@ local function filter(files, ignore_patterns)
 		end
 	end
 
+	table.sort(filtered, function(a, b)
+		return a.path < b.path
+	end)
 	return filtered
 end
 
@@ -91,10 +108,29 @@ local function tree(files)
 end
 
 ---@param state AtlasDiffExplorer
+---@param file AtlasDiffFile
+---@return "files"|"staged"|"edited"|"reviewed"
+local function section_of(state, file)
+	if file.staged then
+		return "staged"
+	end
+	if state.editing then
+		---@cast file AtlasDiffEditFile
+		if file.edited then
+			return "edited"
+		end
+	end
+	if state.reviewed_files and state.reviewed_files[file.path] then
+		return "reviewed"
+	end
+	return "files"
+end
+
+---@param state AtlasDiffExplorer
 local function build_rows(state)
-	local sections = { files = {}, reviewed = {} }
+	local sections = { files = {}, staged = {}, edited = {}, reviewed = {} }
 	for _, file in ipairs(state.source) do
-		local section = state.reviewed_files and state.reviewed_files[file.path] and sections.reviewed or sections.files
+		local section = sections[section_of(state, file)]
 		section[#section + 1] = file
 	end
 
@@ -144,7 +180,8 @@ local function build_rows(state)
 
 	local function append_section(section, title)
 		local files = sections[section]
-		rows[#rows + 1] = { header = true, section = section, label = " " .. title .. " (" .. #files .. ")" }
+		rows[#rows + 1] =
+			{ header = true, section = section, files = files, label = " " .. title .. " (" .. #files .. ")" }
 		if state.options.grouped then
 			visit(tree(files), section, "", true)
 		else
@@ -155,6 +192,14 @@ local function build_rows(state)
 	append_section("files", "Files")
 	if #state.source == 0 then
 		rows[#rows + 1] = { label = " No changed files" }
+	end
+	if #sections.staged > 0 then
+		rows[#rows + 1] = { label = "" }
+		append_section("staged", "Staged")
+	end
+	if #sections.edited > 0 then
+		rows[#rows + 1] = { label = "" }
+		append_section("edited", "Changes")
 	end
 	if state.reviewed_files then
 		rows[#rows + 1] = { label = "" }
@@ -167,13 +212,9 @@ end
 ---@param file AtlasDiffFile
 local function file_chunks(state, file, prefix, available)
 	local name = file.path:match("[^/]+$") or file.path
-	local icon, icon_hl = icons.get("file")
-	if has_devicons then
-		local glyph, highlight = devicons.get_icon(name, nil, { default = true })
-		icon, icon_hl = glyph or icon, highlight or icon_hl
-	end
+	local icon, icon_hl = icons.file(name)
 
-	local marker = statuses[file.status] or { "?", "AtlasTextMuted" }
+	local marker = status_marker(file.status)
 	local suffix = {}
 	if file.binary then
 		suffix[#suffix + 1] = { "bin ", "AtlasTextMuted" }
@@ -210,13 +251,25 @@ local function file_chunks(state, file, prefix, available)
 		remaining = remaining - vim.fn.strdisplaywidth(chunk[1])
 	end
 
+	local marked = state.outdated_files and state.outdated_files[file.path]
+	if state.editing then
+		---@cast file AtlasDiffEditFile
+		marked = file.changed
+	end
+	local label_hl = marked and "AtlasLogWarn" or "Normal"
+	local mark = marked and " ~" or ""
+	remaining = remaining - #mark
+
 	local label = vim.fn.strtrans(name)
 	if vim.fn.strdisplaywidth(label) + suffix_width + 1 > remaining then
-		suffix, suffix_width = { marker }, 1
+		suffix, suffix_width = { marker }, vim.fn.strdisplaywidth(marker[1])
 	end
 
 	label = utils.truncate(label, math.max(1, remaining - suffix_width - 1))
-	chunks[#chunks + 1] = { label, "Normal" }
+	chunks[#chunks + 1] = { label, label_hl }
+	if marked then
+		chunks[#chunks + 1] = { mark, label_hl }
+	end
 	remaining = remaining - vim.fn.strdisplaywidth(label)
 
 	local parent = not state.options.grouped and file.path:match("^(.*)/[^/]+$")
@@ -240,7 +293,7 @@ local function row_chunks(state, row, available)
 
 	if row.path then
 		local collapsed = state.collapsed[row.section][row.path]
-		local icon, highlight = icons.get(collapsed and "folder_closed" or "folder_open")
+		local icon, highlight = icons.directory(row.label, collapsed)
 		local label = utils.truncate(
 			vim.fn.strtrans(row.label),
 			math.max(1, available - vim.fn.strdisplaywidth(row.prefix .. icon) - 2)
@@ -249,22 +302,28 @@ local function row_chunks(state, row, available)
 	end
 
 	local chunks = { { row.label, row.header and "AtlasLogInfo" or "AtlasTextMuted" } }
-	if row.header and row.section == "files" then
+	if row.header then
 		local additions, deletions = 0, 0
-		for _, file in ipairs(state.source) do
+		for _, file in ipairs(row.files) do
 			additions = additions + (file.additions or 0)
 			deletions = deletions + (file.deletions or 0)
 		end
 
-		local added, removed = "+" .. additions, "-" .. deletions
-		local padding = available - #row.label - #added - #removed - 2
-		if padding > 0 then
-			vim.list_extend(chunks, {
-				{ string.rep(" ", padding), "Normal" },
-				{ added, "AtlasTextPositive" },
-				{ " ", "Normal" },
-				{ removed, "AtlasLogError" },
-			})
+		local stats = {}
+		if additions > 0 then
+			stats[#stats + 1] = { "+" .. additions .. " ", "AtlasTextPositive" }
+		end
+		if deletions > 0 then
+			stats[#stats + 1] = { "-" .. deletions .. " ", "AtlasLogError" }
+		end
+
+		local padding = available - #row.label
+		for _, part in ipairs(stats) do
+			padding = padding - #part[1]
+		end
+		if #stats > 0 and padding > 0 then
+			chunks[#chunks + 1] = { string.rep(" ", padding), "Normal" }
+			vim.list_extend(chunks, stats)
 		end
 	end
 
@@ -336,7 +395,7 @@ end
 
 ---@param file AtlasDiffFile
 local function expand_parents(state, file)
-	local section = state.reviewed_files and state.reviewed_files[file.path] and "reviewed" or "files"
+	local section = section_of(state, file)
 	for parent in pairs(state.collapsed[section]) do
 		if file.path:sub(1, #parent) == parent then
 			state.collapsed[section][parent] = nil
@@ -367,57 +426,61 @@ local function collect_annotations(review_data, notes)
 	return annotations
 end
 
----@param state AtlasDiffExplorer
----@param reviewed_files table<string, boolean>|nil
+---@param review_context PullsReviewContext|nil
 ---@param review_data PullsReviewData|nil
 ---@param notes AtlasNote[]|nil
-function M.update(state, reviewed_files, review_data, notes)
-	state.reviewed_files = reviewed_files
-	state.annotated_paths = collect_annotations(review_data, notes)
-	render(state)
+function Explorer:update(review_context, review_data, notes)
+	self.reviewed_files = review_context and review_context.reviewed_files
+	self.outdated_files = review_context and review_context.outdated_files
+	self.annotated_paths = collect_annotations(review_data, notes)
+	render(self)
 end
 
----@param state AtlasDiffExplorer
+---@param files AtlasDiffFile[]
+function Explorer:set_files(files)
+	self.source = visible_files(files, self.options.ignore)
+	self.selected = nil
+	render(self)
+end
+
 ---@return AtlasDiffFile|nil
-function M.current_file(state)
-	local row = state.rows[current_row(state)]
+function Explorer:current_file()
+	local row = self.rows[current_row(self)]
 	return row and row.file
 end
 
----@param state AtlasDiffExplorer
 ---@return integer|nil
-function M.current_index(state)
-	local current = state.selected
-	if vim.api.nvim_get_current_win() == state.win then
-		current = M.current_file(state) or current
+function Explorer:current_index()
+	local current = self.selected
+	if vim.api.nvim_get_current_win() == self.win then
+		current = self:current_file() or current
 	end
 
-	for index, file in ipairs(state.files) do
+	for index, file in ipairs(self.files) do
 		if file == current then
 			return index
 		end
 	end
 end
 
----@param state AtlasDiffExplorer
 ---@param file AtlasDiffFile|nil
-function M.reveal(state, file)
-	file = vim.tbl_contains(state.files, file) and file or nil
-	state.selected = file
-	local row = highlight_selection(state)
+function Explorer:reveal(file)
+	file = vim.tbl_contains(self.files, file) and file or nil
+	self.selected = file
+	local row = highlight_selection(self)
 	if not file then
 		return
 	end
 
 	if not row then
-		expand_parents(state, file)
-		render(state, { file = file })
+		expand_parents(self, file)
+		render(self, { file = file })
 		return
 	end
 
-	state.cursor_row = row
-	if state.win then
-		vim.api.nvim_win_call(state.win, function()
+	self.cursor_row = row
+	if self.win then
+		vim.api.nvim_win_call(self.win, function()
 			local view = vim.fn.winsaveview()
 			view.lnum = row
 			vim.fn.winrestview(view)
@@ -425,12 +488,11 @@ function M.reveal(state, file)
 	end
 end
 
----@param state AtlasDiffExplorer
-function M.show_details(state)
+function Explorer:show_details()
 	info.toggle({
-		source_win = state.win,
+		source_win = self.win,
 		content = function(line)
-			local row = state.rows[line]
+			local row = self.rows[line]
 			local path = row and (row.path or row.file and row.file.path)
 			if not path then
 				return
@@ -461,39 +523,49 @@ local function current_folder(state)
 	return row and row.path and row
 end
 
----@param state AtlasDiffExplorer
+---@return AtlasDiffFile[]
+function Explorer:files_under_cursor()
+	local row = self.rows[current_row(self)]
+	if not row or not (row.path or row.header) then
+		return {}
+	end
+
+	local prefix = row.path or ""
+	return vim.tbl_filter(function(file)
+		return section_of(self, file) == row.section and file.path:sub(1, #prefix) == prefix
+	end, self.source)
+end
+
 ---@param collapsed boolean
-function M.set_folder_collapsed(state, collapsed)
-	local row = current_folder(state)
+function Explorer:set_folder_collapsed(collapsed)
+	local row = current_folder(self)
 	if row then
-		state.collapsed[row.section][row.path] = collapsed or nil
-		render(state, row)
+		self.collapsed[row.section][row.path] = collapsed or nil
+		render(self, row)
 	end
 end
 
----@param state AtlasDiffExplorer
-function M.toggle_folder(state)
-	local row = current_folder(state)
+function Explorer:toggle_folder()
+	local row = current_folder(self)
 	if row then
-		M.set_folder_collapsed(state, not state.collapsed[row.section][row.path])
+		self:set_folder_collapsed(not self.collapsed[row.section][row.path])
 	end
 end
 
----@param state AtlasDiffExplorer
 ---@param collapsed boolean
-function M.set_all_folders_collapsed(state, collapsed)
-	if not state.options.grouped then
+function Explorer:set_all_folders_collapsed(collapsed)
+	if not self.options.grouped then
 		return
 	end
 
-	local before = state.rows[current_row(state)]
-	state.collapsed = { files = {}, reviewed = {} }
+	local before = self.rows[current_row(self)]
+	self.collapsed = { files = {}, staged = {}, edited = {}, reviewed = {} }
 	if collapsed then
 		local path = before and (before.path or before.file and before.file.path)
-		local rows = build_rows(state)
+		local rows = build_rows(self)
 		for _, row in ipairs(rows) do
 			if row.path then
-				state.collapsed[row.section][row.path] = true
+				self.collapsed[row.section][row.path] = true
 				if path and row.section == before.section and path:sub(1, #row.path) == row.path then
 					before = row
 					path = nil
@@ -502,60 +574,57 @@ function M.set_all_folders_collapsed(state, collapsed)
 		end
 	end
 
-	render(state, before)
+	render(self, before)
 end
 
----@param state AtlasDiffExplorer
-function M.toggle_all_folders(state)
-	local collapse = vim.iter(state.rows):any(function(row)
-		return row.path ~= nil and not state.collapsed[row.section][row.path]
+function Explorer:toggle_all_folders()
+	local collapse = vim.iter(self.rows):any(function(row)
+		return row.path ~= nil and not self.collapsed[row.section][row.path]
 	end)
-	M.set_all_folders_collapsed(state, collapse)
+	self:set_all_folders_collapsed(collapse)
 end
 
----@param state AtlasDiffExplorer
-function M.toggle_flatten_dirs(state)
-	state.flatten_dirs = not state.flatten_dirs
-	render(state)
+function Explorer:toggle_flatten_dirs()
+	self.flatten_dirs = not self.flatten_dirs
+	render(self)
 end
 
-function M.activate(state)
-	local row = state.rows[current_row(state)]
+function Explorer:activate()
+	local row = self.rows[current_row(self)]
 	if row and row.file then
-		state.on_select(row.file, state.options.focus_on_select)
+		self.on_select(row.file, self.options.focus_on_select)
 	else
-		M.toggle_folder(state)
+		self:toggle_folder()
 	end
 end
 
-function M.toggle_view_mode(state)
-	local file = M.current_file(state) or state.selected
-	state.options.grouped = not state.options.grouped
+function Explorer:toggle_view_mode()
+	local file = self:current_file() or self.selected
+	self.options.grouped = not self.options.grouped
 
 	if file then
-		expand_parents(state, file)
+		expand_parents(self, file)
 	end
 
-	render(state, file and { file = file })
+	render(self, file and { file = file })
 end
 
----@param state AtlasDiffExplorer
 ---@return integer|nil
-function M.toggle(state)
-	if state.win then
-		state.cursor_row = current_row(state)
-		vim.api.nvim_win_close(state.win, true)
+function Explorer:toggle()
+	if self.win then
+		self.cursor_row = current_row(self)
+		vim.api.nvim_win_close(self.win, true)
 		return
 	end
 
-	local selected_row = state.rows[state.cursor_row]
-	state.win = vim.api.nvim_open_win(state.buf, false, {
+	local selected_row = self.rows[self.cursor_row]
+	self.win = vim.api.nvim_open_win(self.buf, false, {
 		split = "left",
 		win = -1,
-		width = width(state),
+		width = width(self),
 	})
 
-	local options = vim.wo[state.win][0]
+	local options = vim.wo[self.win][0]
 	options.winfixwidth = true
 	options.number = false
 	options.relativenumber = false
@@ -576,49 +645,48 @@ function M.toggle(state)
 	options.list = false
 	options.spell = false
 
-	render(state, selected_row)
-	return state.win
+	render(self, selected_row)
+	return self.win
 end
 
----@param state AtlasDiffExplorer
-function M.resize(state)
-	if state.win then
-		vim.api.nvim_win_set_width(state.win, width(state))
+function Explorer:resize()
+	if self.win then
+		vim.api.nvim_win_set_width(self.win, width(self))
 	end
 end
 
 ---@param opts {
 --- files: AtlasDiffFile[],
 --- options: AtlasPullsDiffExplorerConfig,
---- reviewed_files?: table<string, boolean>,
+--- review_context?: PullsReviewContext,
 --- review_data?: PullsReviewData,
 --- notes?: AtlasNote[],
+--- editing?: boolean,
 --- on_select: fun(file: AtlasDiffFile, focus?: boolean),
 ---}
 ---@return AtlasDiffExplorer
-function M.create(opts)
+function Explorer.new(opts)
 	local options = opts.options
-	local source = filter(opts.files, options.ignore)
-	table.sort(source, function(a, b)
-		return a.path < b.path
-	end)
+	local source = visible_files(opts.files, options.ignore)
 	local annotations = collect_annotations(opts.review_data, opts.notes)
 
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.api.nvim_buf_set_name(buf, string.format("Explorer [%d]", vim.api.nvim_get_current_tabpage()))
-	local state = {
+	local state = setmetatable({
 		buf = buf,
 		source = source,
 		files = source,
 		options = vim.deepcopy(options),
 		rows = {},
-		collapsed = { files = {}, reviewed = {} },
+		collapsed = { files = {}, staged = {}, edited = {}, reviewed = {} },
 		flatten_dirs = true,
-		reviewed_files = opts.reviewed_files,
+		reviewed_files = opts.review_context and opts.review_context.reviewed_files,
+		outdated_files = opts.review_context and opts.review_context.outdated_files,
 		annotated_paths = annotations,
+		editing = opts.editing,
 		on_select = opts.on_select,
 		group = vim.api.nvim_create_augroup("AtlasDiffExplorer" .. buf, { clear = true }),
-	}
+	}, Explorer)
 
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].filetype = "atlas-ui.diff-files"
@@ -637,7 +705,7 @@ function M.create(opts)
 			end
 
 			state.cursor_row = row
-			local file = M.current_file(state)
+			local file = state:current_file()
 			if state.options.preview and file and file ~= state.selected then
 				state.on_select(file)
 			end
@@ -667,27 +735,27 @@ function M.create(opts)
 		if options.hidden then
 			render(state)
 		else
-			M.toggle(state)
+			state:toggle()
 		end
 	end)
 	if not opened then
-		M.dispose(state)
+		state:dispose()
 		error(err, 0)
 	end
 
 	return state
 end
 
-function M.dispose(state)
-	if state.win then
-		info.close(state.win)
+function Explorer:dispose()
+	if self.win then
+		info.close(self.win)
 	end
 
-	vim.api.nvim_del_augroup_by_id(state.group)
-	if vim.api.nvim_buf_is_valid(state.buf) then
-		vim.api.nvim_buf_delete(state.buf, { force = true })
+	vim.api.nvim_del_augroup_by_id(self.group)
+	if vim.api.nvim_buf_is_valid(self.buf) then
+		vim.api.nvim_buf_delete(self.buf, { force = true })
 	end
-	state.win = nil
+	self.win = nil
 end
 
-return M
+return Explorer

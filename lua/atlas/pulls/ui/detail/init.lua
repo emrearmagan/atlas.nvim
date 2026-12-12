@@ -1,8 +1,7 @@
 local M = {}
 
-local detail_ui = require("atlas.ui.detail")
+local detail_window = require("atlas.pulls.ui.detail.window")
 local providers = require("atlas.providers")
-local pipelines = require("atlas.pulls.pipelines")
 local state = require("atlas.pulls.ui.detail.state")
 local renderer = require("atlas.pulls.ui.detail.renderer")
 local detail_keymaps = require("atlas.pulls.ui.detail.keymaps")
@@ -10,6 +9,7 @@ local icons = require("atlas.ui.shared.icons")
 local notify = require("atlas.core.notify")
 local request_scope = require("atlas.core.requests")
 local links = require("atlas.ui.links")
+local spinner = require("atlas.ui.components.spinner")
 
 local SPINNER_INTERVAL_MS = 100
 
@@ -30,19 +30,7 @@ local function reset_tabs()
 	end
 end
 
-local function render()
-	renderer.render(state.tabs)
-end
-
 -- Loading spinner
-
-local function stop_spinner()
-	if state.spinner_timer ~= nil then
-		state.spinner_timer:stop()
-		state.spinner_timer:close()
-		state.spinner_timer = nil
-	end
-end
 
 local function is_loading()
 	if
@@ -50,7 +38,6 @@ local function is_loading()
 		or state.details_loading
 		or state.diffstat == "loading"
 		or state.merge_checks == "loading"
-		or state.pipelines == "loading"
 		or (state.links and state.links.loading)
 	then
 		return true
@@ -62,38 +49,27 @@ local function is_loading()
 	return tab ~= nil and tab.is_loading ~= nil and tab.is_loading()
 end
 
-local function start_spinner()
-	if state.spinner_timer ~= nil then
+local loading_spinner = spinner.create({ interval_ms = SPINNER_INTERVAL_MS })
+
+loading_spinner.on_tick = function()
+	if not detail_window.is_open() or not is_loading() then
+		loading_spinner:stop()
 		return
 	end
-	state.spinner_timer = vim.loop.new_timer()
-	if state.spinner_timer == nil then
-		return
-	end
-	state.spinner_timer:start(
-		SPINNER_INTERVAL_MS,
-		SPINNER_INTERVAL_MS,
-		vim.schedule_wrap(function()
-			if not detail_ui.is_showing("pulls") or not is_loading() then
-				stop_spinner()
-				return
-			end
-			render()
-		end)
-	)
+	renderer.render()
 end
 
 local function update_spinner()
 	if is_loading() then
-		start_spinner()
+		loading_spinner:start()
 	else
-		stop_spinner()
+		loading_spinner:stop()
 	end
 end
 
 local function render_if_open()
-	if detail_ui.is_showing("pulls") then
-		render()
+	if detail_window.is_open() then
+		renderer.render()
 	end
 end
 
@@ -138,16 +114,29 @@ end
 ---@type PullRequestRef|nil
 local pending_ref = nil
 
+local function refresh_view()
+	update_spinner()
+	render_if_open()
+end
+
 ---@param pr PullRequest
----@return fun()
-local function refresh_callback(pr)
-	return function()
-		if not same_ref(state.current_pr, pr) then
-			return
-		end
-		update_spinner()
-		render_if_open()
+---@param force_refresh boolean
+local function load_links(pr, force_refresh)
+	local provider = state.provider
+	local current = { items = {}, loading = provider ~= nil }
+	state.links = current
+	if provider == nil then
+		return
 	end
+
+	state.requests.run(function(done)
+		return links.fetch(provider, pr, "pr", { force_refresh = force_refresh }, done)
+	end, function(items, err)
+		current.items = items or {}
+		current.error = err
+		current.loading = false
+		refresh_view()
+	end)
 end
 
 ---@param pr PullRequest
@@ -155,7 +144,7 @@ end
 local function load_active_tab(pr, opts)
 	local tab_mod = state.tab_module(state.current_tab)
 	if tab_mod and tab_mod.on_select then
-		tab_mod.on_select(pr, refresh_callback(pr), opts)
+		tab_mod.on_select(pr, refresh_view, opts)
 	end
 end
 
@@ -176,9 +165,6 @@ local function load_details(ref, force_refresh)
 	state.requests.run(function(done)
 		return core.fetch_pullrequest(ref, { force_refresh = force_refresh }, done)
 	end, function(details, err)
-		if state.current_pr == nil and not same_ref(pending_ref, ref) then
-			return
-		end
 		state.current_details = details
 		state.details_loading = false
 		if details == nil then
@@ -197,38 +183,17 @@ local function load_pr(pr, force_refresh)
 		return
 	end
 
-	local tab_refresh = refresh_callback(pr)
 	local core = provider.capabilities.core
-	local backend = pipelines.get(provider)
 	state.merge_checks = core.fetch_merge_checks and "loading" or nil
-	state.pipelines = backend and "loading" or nil
+	state.pipelines = nil
 	load_active_tab(pr, { force_refresh = force_refresh })
-
-	if backend then
-		state.requests.run(function(done)
-			return backend.fetch(
-				{ provider = pr.provider, repo_full_name = pr.repo_full_name, target = pr },
-				{ force_refresh = force_refresh },
-				done
-			)
-		end, function(items, err)
-			if not same_ref(state.current_pr, pr) then
-				return
-			end
-			state.pipelines = err or items or {}
-			tab_refresh()
-		end)
-	end
 
 	if core.fetch_merge_checks then
 		state.requests.run(function(done)
 			return core.fetch_merge_checks(pr, { force_refresh = force_refresh }, done)
 		end, function(checks, err)
-			if not same_ref(state.current_pr, pr) then
-				return
-			end
 			state.merge_checks = err or checks or {}
-			tab_refresh()
+			refresh_view()
 		end)
 	end
 
@@ -237,18 +202,15 @@ local function load_pr(pr, force_refresh)
 		state.requests.run(function(done)
 			return core.fetch_diffstat(pr, { force_refresh = force_refresh }, done)
 		end, function(entries, err)
-			if not same_ref(state.current_pr, pr) then
-				return
-			end
 			state.diffstat = err or entries or {}
-			tab_refresh()
+			refresh_view()
 		end)
 	end
 end
 
 local function clear_pr()
 	cancel_requests()
-	stop_spinner()
+	loading_spinner:stop()
 	reset_tabs()
 	pending_ref = nil
 	state.current_pr = nil
@@ -259,7 +221,7 @@ local function clear_pr()
 	state.pr_loading = false
 	state.details_loading = false
 	state.line_map = {}
-	links.reset(state)
+	state.links = { items = {}, loading = false }
 end
 
 ---@param pr PullRequest
@@ -268,10 +230,10 @@ local function show_pr(pr, force_refresh)
 	state.current_pr = pr
 	pending_ref = nil
 	state.pr_loading = false
-	links.load(state, pr, force_refresh, refresh_callback(pr))
+	load_links(pr, force_refresh)
 	load_pr(pr, force_refresh)
 	update_spinner()
-	render()
+	renderer.render()
 end
 
 ---@param provider PullsProvider
@@ -300,7 +262,7 @@ local function cleanup()
 	if buf and vim.api.nvim_buf_is_valid(buf) then
 		detail_keymaps.remove(buf)
 	end
-	stop_spinner()
+	loading_spinner:stop()
 	reset_tabs()
 	pending_ref = nil
 	state.reset()
@@ -344,7 +306,7 @@ end
 
 ---@return boolean
 function M.is_open()
-	return detail_ui.is_showing("pulls")
+	return detail_window.is_open()
 end
 
 ---@param pr PullRequest
@@ -358,7 +320,7 @@ function M.select(pr, opts)
 	local same_pr = same_ref(state.current_pr, pr)
 	if same_pr and opts.force_refresh ~= true and (state.details_loading or state.current_details) then
 		state.current_pr = pr
-		render()
+		renderer.render()
 		return
 	end
 
@@ -369,7 +331,7 @@ function M.select(pr, opts)
 end
 
 ---@param input PullRequest|PullRequestRef
----@param opts { provider: PullsProvider|nil, force_refresh: boolean|nil, on_update: fun(pr: PullRequest, result: PullsActionResult|nil)|nil }|nil
+---@param opts { provider: PullsProvider|nil, force_refresh: boolean|nil, on_update: fun(pr: PullRequest, result: PullsActionResult|nil)|nil, back: fun()|nil }|nil
 function M.open(input, opts)
 	opts = opts or {}
 
@@ -385,9 +347,10 @@ function M.open(input, opts)
 		notify.error("Pull request provider unavailable")
 		return
 	end
-	state.win, state.buf = detail_ui.open("pulls", cleanup, render)
+	state.win, state.buf = detail_window.open(cleanup, renderer.render)
 	set_provider(provider)
 	state.on_update = opts.on_update
+	state.back = opts.back
 
 	if pr then
 		M.select(pr, { force_refresh = opts.force_refresh })
@@ -400,7 +363,7 @@ function M.open(input, opts)
 		and same_ref(state.current_pr or pending_ref, ref)
 		and (state.pr_loading or state.details_loading or state.current_details)
 	then
-		render()
+		renderer.render()
 		return
 	end
 
@@ -409,14 +372,11 @@ function M.open(input, opts)
 	state.pr_loading = true
 	state.details_loading = true
 	update_spinner()
-	render()
+	renderer.render()
 	load_details(ref, opts.force_refresh == true)
 	state.requests.run(function(done)
 		return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = opts.force_refresh == true }, done)
 	end, function(pulls, err)
-		if state.provider ~= provider or not same_ref(pending_ref, ref) then
-			return
-		end
 		local loaded_pr = pulls and pulls[1] or nil
 		if loaded_pr == nil then
 			pending_ref = nil
@@ -424,7 +384,7 @@ function M.open(input, opts)
 			state.current_details = nil
 			state.details_loading = false
 			update_spinner()
-			render()
+			renderer.render()
 			notify.error(tostring(err or "Failed to load pull request"))
 			return
 		end
@@ -445,13 +405,10 @@ function M.refresh(ref)
 	state.pr_loading = true
 	state.details_loading = true
 	update_spinner()
-	render()
+	renderer.render()
 	state.requests.run(function(done)
 		return provider.capabilities.core.fetch_by_refs({ pr }, { force_refresh = true }, done)
 	end, function(pulls, err)
-		if state.provider ~= provider or not same_ref(state.current_pr, pr) then
-			return
-		end
 		state.pr_loading = false
 		state.details_loading = false
 		local refreshed_pr = pulls and pulls[1] or nil
@@ -491,7 +448,7 @@ local function change_tab(step)
 		update_spinner()
 	end
 
-	render()
+	renderer.render()
 	if state.win and vim.api.nvim_win_is_valid(state.win) then
 		vim.api.nvim_win_set_cursor(state.win, { 1, 0 })
 	end
@@ -505,9 +462,39 @@ function M.prev_tab()
 	change_tab(-1)
 end
 
+-- This just reopens the same pull request again. For example when opening something back and wanting to come back to this pull request, like when opening a reference
+---@return fun()|nil
+function M.way_back()
+	if state.back then
+		return state.back
+	end
+	local pr, provider, on_update = state.current_pr, state.provider, state.on_update
+	if pr == nil or provider == nil then
+		return nil
+	end
+	return function()
+		M.open(pr, { provider = provider, on_update = on_update })
+	end
+end
+
 function M.close()
 	if M.is_open() then
-		detail_ui.close()
+		detail_window.close()
+	end
+end
+
+---@param pr PullRequest
+---@param on_update (fun(pr: PullRequest, result: PullsActionResult|nil))|nil
+---@param result PullsActionResult|nil
+function M.apply_action_result(pr, on_update, result)
+	if not result or not result.changed_pr then
+		render_if_open()
+		return
+	end
+	if on_update then
+		on_update(pr, result)
+	else
+		M.refresh()
 	end
 end
 

@@ -1,21 +1,10 @@
 local M = {}
+---@cast M AtlasRepositoryCapability
 
 local request_scope = require("atlas.core.requests")
 local cli = require("atlas.providers.github.client")
 local json = require("atlas.core.json")
 local utils = require("atlas.core.utils")
-
-local ISSUE_SUMMARY_QUERY = [[
-query($owner: String!, $repo: String!) {
-  repository(owner: $owner, name: $repo) {
-    open: issues(states: OPEN) { totalCount }
-    closed: issues(states: CLOSED) { totalCount }
-    unassigned: issues(states: OPEN, filterBy: {assignee: null}) { totalCount }
-    labels { totalCount }
-    milestones(states: OPEN) { totalCount }
-  }
-}
-]]
 
 local BRANCHES_QUERY = [[
 query($owner: String!, $repo: String!, $endCursor: String, $search: String) {
@@ -87,14 +76,6 @@ query($owner: String!, $repo: String!, $endCursor: String) {
 function M.fetch_details(repo, on_done)
 	local owner = repo.owner
 	local repo_name = repo.repo_name
-
-	if owner == "" or repo_name == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
-
 	local slug = owner .. "/" .. repo_name
 
 	local requests = request_scope.new()
@@ -116,7 +97,7 @@ function M.fetch_details(repo, on_done)
 			)
 		end,
 		readme = function(done)
-			return cli.gh(
+			return cli.gh_text(
 				{
 					"api",
 					string.format("repos/%s/readme", slug),
@@ -179,10 +160,6 @@ end
 ---@return { cancel: fun() }|nil
 local function fetch_refs(slug, query, opts, on_done)
 	local owner, name = slug:match("^([^/]+)/([^/]+)$")
-	if not owner then
-		on_done(nil, "Missing repository info", nil)
-		return nil
-	end
 	local args = { "api", "graphql", "-f", "query=" .. query, "-f", "owner=" .. owner, "-f", "repo=" .. name }
 	if opts.cursor then
 		vim.list_extend(args, { "-f", "endCursor=" .. opts.cursor })
@@ -278,14 +255,7 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch_releases(repo, on_done)
 	local slug = repo.full_name
-	local owner, name = slug:match("^([^/]+)/([^/]+)$")
-	if not owner then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
-
+	local owner, name = repo.owner, repo.repo_name
 	return cli.gh({
 		"api",
 		"graphql",
@@ -337,19 +307,13 @@ function M.fetch_releases(repo, on_done)
 end
 
 ---@param repo AtlasRepository
----@param opts { id?: string }
+---@param opts { id?: string, tag?: string }
 ---@param on_done fun(release: AtlasRepositoryReleaseDetails|nil, err: string|nil, status?: integer)
 ---@return { cancel: fun() }|nil
 function M.fetch_release(repo, opts, on_done)
 	local slug = repo.full_name
-	if not slug:match("^[^/]+/[^/]+$") then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
-
-	local endpoint = string.format("repos/%s/releases/%s", slug, opts.id or "latest")
+	local release = opts.id or (opts.tag and "tags/" .. utils.url_encode(opts.tag)) or "latest"
+	local endpoint = string.format("repos/%s/releases/%s", slug, release)
 	return cli.gh({ "api", endpoint, "--include" }, function(result, err, status)
 		if err or type(result) ~= "table" then
 			on_done(nil, err or "Failed to fetch release", status)
@@ -398,74 +362,15 @@ function M.fetch_release(repo, opts, on_done)
 end
 
 ---@param repo AtlasRepository
----@param on_done fun(summary: AtlasRepositoryIssueSummary|nil, err: string|nil)
----@return { cancel: fun() }|nil
-function M.fetch_issue_summary(repo, on_done)
-	local slug = repo.full_name
-	local owner, repo_name = slug:match("^([^/]+)/([^/]+)$")
-	if owner == nil then
-		on_done(nil, "Missing repository info")
-		return nil
-	end
-
-	return cli.gh({
-		"api",
-		"graphql",
-		"-f",
-		"query=" .. vim.trim(ISSUE_SUMMARY_QUERY),
-		"-f",
-		"owner=" .. owner,
-		"-f",
-		"repo=" .. repo_name,
-	}, function(result, err)
-		if err or type(result) ~= "table" then
-			on_done(nil, err or "Failed to fetch repository issue summary")
-			return
-		end
-
-		local repository = json.safe_table(json.safe_table(result.data).repository)
-		local open_count = tonumber(json.safe_table(repository.open).totalCount)
-		local closed_count = tonumber(json.safe_table(repository.closed).totalCount)
-		if open_count == nil or closed_count == nil then
-			on_done(nil, "Invalid repository issue summary")
-			return
-		end
-
-		local items = {}
-		for _, item in ipairs({
-			{ field = "unassigned", label = "Open unassigned" },
-			{ field = "labels", label = "Labels" },
-			{ field = "milestones", label = "Open milestones" },
-		}) do
-			local count = tonumber(json.safe_table(repository[item.field]).totalCount)
-			if count ~= nil then
-				table.insert(items, { label = item.label, value = count })
-			end
-		end
-
-		on_done({ open = open_count, closed = closed_count, items = items }, nil)
-	end, {
-		action = "Fetch repository issue summary",
-		repo = slug,
-	})
-end
-
----@param repo AtlasRepository
 ---@param branch AtlasRepositoryBranch
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.delete_branch(repo, branch, on_done)
 	local slug = repo.full_name
 	local name = branch.name
-	if not slug:match("^[^/]+/[^/]+$") or name == "" then
-		vim.schedule(function()
-			on_done(false, "Missing branch info")
-		end)
-		return nil
-	end
 
 	local endpoint = string.format("repos/%s/git/refs/heads/%s", slug, utils.url_encode(name))
-	return cli.api("DELETE", endpoint, nil, function(_, err)
+	return cli.api("DELETE", endpoint, function(_, err)
 		if err then
 			on_done(false, err)
 			return

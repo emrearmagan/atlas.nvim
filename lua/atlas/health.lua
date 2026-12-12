@@ -57,10 +57,10 @@ local function check_provider_views(id)
 			local options = config.domain_options(id, domain) or {}
 			local views = options.views or {}
 			local label = string.format("%s %s", provider.name, domain)
-			if #views == 0 then
-				vim.health.ok(string.format("%s: using default views", label))
-			elseif type(views) ~= "table" then
+			if type(views) ~= "table" then
 				vim.health.warn(string.format("%s: no views configured", label))
+			elseif #views == 0 then
+				vim.health.ok(string.format("%s: using default views", label))
 			else
 				vim.health.ok(string.format("%s: %d view(s) configured", label, #views))
 			end
@@ -92,11 +92,13 @@ local function check_pulls()
 		)
 	end
 
+	local worktree_ok, worktree_err = require("atlas.core.git.worktree").validate(pulls.worktree)
+	if not worktree_ok then
+		vim.health.error(string.format("pulls.worktree is invalid: %s", tostring(worktree_err)))
+	end
+
 	local lsp = pulls.diff.lsp
-	local lsp_ok, lsp_err = require("atlas.core.git.worktree").validate(lsp)
-	if not lsp_ok then
-		vim.health.error(string.format("pulls.diff.lsp is invalid: %s", tostring(lsp_err)))
-	elseif not lsp.enabled then
+	if not lsp.enabled then
 		vim.health.info("pulls.diff.lsp.enabled is off (diff buffers have no language server)")
 	elseif diff_cmd ~= "AtlasDiff" and diff_cmd ~= "CodeDiff" then
 		vim.health.warn(
@@ -155,6 +157,29 @@ local function check_gitlab()
 	check_provider_views("gitlab")
 end
 
+local function check_azure()
+	local provider = config.provider_options("azure")
+	if provider == nil then
+		vim.health.info("Azure DevOps not configured")
+		return
+	end
+	check_https_url(provider.base_url, "providers.azure.base_url")
+	check_provider_views("azure")
+
+	if provider.token and provider.token ~= "" then
+		vim.health.ok("Azure DevOps token configured")
+		return
+	end
+	if vim.fn.executable("az") ~= 1 then
+		vim.health.warn(
+			"Azure DevOps token missing and Azure CLI not found",
+			{ "Set providers.azure.token or install the Azure CLI and run: az login" }
+		)
+		return
+	end
+	vim.health.ok("No Azure DevOps token set, using the Azure CLI")
+end
+
 local function check_jira()
 	local provider = config.provider_options("jira")
 	if provider == nil then
@@ -192,7 +217,8 @@ local function check_codediff_keymaps()
 		end
 
 		for _, action in ipairs(actions) do
-			add(action, keymaps.resolve(action))
+			local keymap = keymaps.resolve(action)
+			add(action, keymap and keymap.key)
 		end
 		for index, mapping in ipairs(config.options.keymaps.pulls.custom or {}) do
 			add(string.format("pulls.custom[%d]", index), mapping.key)
@@ -206,10 +232,12 @@ local function check_codediff_keymaps()
 				for _, key in ipairs(keys) do
 					local normalized = vim.api.nvim_replace_termcodes(key, true, true, true)
 					for _, atlas_action in ipairs(atlas_keys[normalized] or {}) do
-						local help_override = atlas_action.action == "ui.help"
-							and group == "view"
-							and action == "show_help"
-						if not help_override then
+						local replaced = group == "view"
+							and (
+								atlas_action.action == "ui.help" and action == "show_help"
+								or atlas_action.action == "ui.close" and action == "quit"
+							)
+						if not replaced then
 							local message = string.format(
 								"CodeDiff: Atlas %s overlaps %s.%s (%s)",
 								atlas_action.label,
@@ -339,6 +367,9 @@ function M.check()
 
 	vim.health.start("GitLab")
 	check_gitlab()
+
+	vim.health.start("Azure DevOps")
+	check_azure()
 
 	vim.health.start("Jira")
 	check_jira()

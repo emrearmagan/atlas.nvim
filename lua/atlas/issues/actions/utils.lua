@@ -2,39 +2,9 @@ local M = {}
 
 local config = require("atlas.config")
 local console = require("atlas.ui.console")
+local icons = require("atlas.ui.shared.icons")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
-
----@param issue Issue
----@param details IssueDetails
----@return { title: string, lines: string[] }
-function M.issue_preview(issue, details)
-	local assignees = vim.tbl_map(function(user)
-		return "@" .. (user.username or user.name)
-	end, details.assignees)
-	local label_names = vim.tbl_map(function(label)
-		return label.name
-	end, details.labels)
-	local author = issue.reporter and issue.reporter.name or "Unknown"
-	local lines = {
-		"**Status:** " .. tostring(issue.status or "Open"),
-		"**Author:** " .. author,
-		"**Assignees:** " .. (#assignees > 0 and table.concat(assignees, ", ") or "Unassigned"),
-	}
-	if #label_names > 0 then
-		table.insert(lines, "**Labels:** " .. table.concat(label_names, ", "))
-	end
-	if details.milestone then
-		table.insert(lines, "**Milestone:** " .. details.milestone.title)
-	end
-	vim.list_extend(lines, { "", "## Description", "" })
-	local description = vim.trim(details.description)
-	vim.list_extend(lines, vim.split(description ~= "" and description or "No description", "\n", { plain = true }))
-	return {
-		title = string.format("%s - %s", issue.key, issue.title),
-		lines = lines,
-	}
-end
 
 ---@param original table<string, boolean>
 ---@param selected table<string, boolean>
@@ -57,7 +27,7 @@ end
 ---@param context AtlasIssueActionContext
 ---@return boolean, string|nil
 local function has_issue(context)
-	if not context.issue or tostring(context.issue.key or "") == "" then
+	if not context.issue then
 		return false, "No issue selected"
 	end
 	return true
@@ -66,11 +36,14 @@ end
 ---@param item AtlasIssuesCustomAction
 ---@return AtlasIssueAction
 local function custom_action(item)
+	local confirm = item.confirm
 	return {
 		id = item.id,
 		label = item.label,
 		icon = item.icon,
-		confirmation = item.confirmation,
+		confirm = type(confirm) == "function" and function(context)
+			return confirm(assert(context.issue))
+		end or confirm,
 		is_available = has_issue,
 		run = function(context, done)
 			notify.loading(string.format("Running %s...", item.label))
@@ -118,6 +91,7 @@ local function custom_action(item)
 						return
 					end
 					if not output then
+						console.clear()
 						output = console.start(item.label)
 						console.open()
 					end
@@ -150,16 +124,6 @@ function M.custom_actions()
 		end
 	end
 	return actions
-end
-
----@param id string
----@return AtlasIssueAction|nil
-function M.find_custom_action(id)
-	for _, action in ipairs(M.custom_actions()) do
-		if action.id == id then
-			return action
-		end
-	end
 end
 
 M.browse_issue = {
@@ -197,7 +161,7 @@ M.copy_issue_key = {
 M.copy_issue_url = {
 	id = "copy_issue_url",
 	label = "Copy Issue URL",
-	hidden = true,
+	icon = icons.get("link"),
 	is_available = has_issue,
 	run = function(context, done)
 		local url = tostring(context.issue and context.issue.url or "")
@@ -208,7 +172,7 @@ M.copy_issue_url = {
 		end
 		vim.fn.setreg("+", url)
 		vim.fn.setreg('"', url)
-		notify.success("Copied issue URL", { timeout = 1200 })
+		notify.success("Copied URL", { timeout = 1200 })
 		done(nil, nil)
 	end,
 }

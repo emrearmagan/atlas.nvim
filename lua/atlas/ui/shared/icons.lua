@@ -1,6 +1,9 @@
 local M = {}
 
-local providers = require("atlas.providers")
+---@alias AtlasIconProvider fun(category: "file"|"directory", name: string): string|nil, string|nil
+
+---@type AtlasIconProvider|false|nil
+local icon_provider
 
 ---@class AtlasIconStyle
 ---@field icon string
@@ -33,12 +36,14 @@ local ICONS = {
 	draft_pr = { icon = "", hl_group = "AtlasPRDraft" },
 	merged_pr = { icon = "", hl_group = "AtlasPRMerged" },
 	declined_pr = { icon = "", hl_group = "AtlasPRDeclined" },
+	stack = { icon = "󰌨", hl_group = "AtlasTextMuted" },
 	lsp = { icon = "", hl_group = "AtlasTextMuted" },
 	issue = { icon = "", hl_group = "AtlasTextPositive" },
 	tasks = { icon = "󰘽", hl_group = "AtlasTextWarning" },
 
 	user = { icon = "", hl_group = "AtlasTextMuted" },
 	comment = { icon = "", hl_group = "AtlasTextMuted" },
+	upvote = { icon = "", hl_group = "AtlasTextMuted" },
 	conversation = { icon = "", hl_group = "AtlasTextMuted" },
 	review = { icon = "", hl_group = "AtlasTextMuted" },
 
@@ -55,6 +60,7 @@ local ICONS = {
 	pending = { icon = "○", hl_group = "AtlasTextMuted" },
 	progress = { icon = "󰦖", hl_group = "AtlasTextWarning" },
 	success = { icon = "", hl_group = "AtlasTextPositive" },
+	check_circle = { icon = "", hl_group = "AtlasTextPositive" },
 	info = { icon = "", hl_group = "AtlasTextMuted" },
 	warning = { icon = "", hl_group = "AtlasTextMuted" },
 	error = { icon = "", hl_group = "AtlasLogError" },
@@ -112,12 +118,14 @@ local SECTIONS = {
 		success = ICONS.success,
 		changes = ICONS.changes,
 		merge = ICONS.merged_pr,
+		auto_merge = { icon = "", hl_group = "AtlasTextPositive" },
 		edit = ICONS.edit,
 		close = ICONS.error,
 		reopen = { icon = "", hl_group = "AtlasTextMuted" },
 		review = ICONS.review,
 		user = ICONS.user,
 		label = ICONS.tag,
+		issue_type = { icon = ICONS.issue.icon, hl_group = "AtlasTextMuted" },
 		create = ICONS.issue,
 		search = ICONS.search,
 		notification = ICONS.bell,
@@ -143,11 +151,66 @@ function M.get(name, section)
 	return style.icon, style.hl_group
 end
 
+---@return AtlasIconProvider|false
+local function resolve_icon_provider()
+	-- selene: allow(global_usage)
+	local mini_icons = _G.MiniIcons
+	if mini_icons then
+		return function(category, name)
+			return mini_icons.get(category, name)
+		end
+	end
+
+	local has_devicons, devicons = pcall(require, "nvim-web-devicons")
+	if has_devicons then
+		return function(category, name)
+			if category == "file" then
+				return devicons.get_icon(name, nil, { default = true })
+			end
+		end
+	end
+
+	return false
+end
+
+---@param category "file"|"directory"
+---@param name string
+---@return string|nil, string|nil
+local function provider_icon(category, name)
+	if icon_provider == nil then
+		icon_provider = resolve_icon_provider()
+	end
+	if icon_provider then
+		return icon_provider(category, name)
+	end
+end
+
+---@param name string File name
+---@return string icon, string|nil hl_group
+function M.file(name)
+	local icon, hl_group = provider_icon("file", name)
+	if icon then
+		return icon, hl_group
+	end
+	return M.get("file")
+end
+
+---@param name string Directory name
+---@param collapsed boolean|nil
+---@return string icon, string|nil hl_group
+function M.directory(name, collapsed)
+	local icon, hl_group = provider_icon("directory", name)
+	if icon then
+		return icon, hl_group
+	end
+	return M.get(collapsed and "folder_closed" or "folder_open")
+end
+
 ---@param provider_id AtlasProviderId
 ---@param domain AtlasDomain
 ---@return string, string
 function M.provider_icon(provider_id, domain)
-	local provider_domain = providers.domain(provider_id, domain)
+	local provider_domain = require("atlas.providers").domain(provider_id, domain)
 	local style = provider_domain and provider_domain.icon or ICONS.fallback
 	return style.icon, style.hl_group
 end

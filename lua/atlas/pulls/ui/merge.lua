@@ -12,11 +12,14 @@ local namespace = vim.api.nvim_create_namespace("atlas.pulls.merge")
 ---@field pr PullRequest
 ---@field callbacks { on_submit: fun(options: PullsMergeOpts, completed: fun(ok: boolean)), on_cancel: fun() }
 ---@field options PullsMergeOpts
----@field drafts { merge: string, squash?: string }
+---@field drafts { merge?: string, squash?: string }
 ---@field status "editing"|"loading"|"submitting"|"finished"
 ---@field buf integer
 ---@field footer string[]
 ---@field hints table<string, "method"|"delete_source_branch">
+---@field submit_label string|nil
+---@field submitting_label string
+---@field hidden_options table<string, boolean>
 
 ---@param pr PullRequest
 ---@return PullsMergeOpts
@@ -32,26 +35,6 @@ local function defaults(pr)
 		method = (settings.merge_method or pulls.default_merge_method) == "squash" and "squash" or "merge",
 		delete_source_branch = delete_source_branch == true,
 	}
-end
-
----@param pr PullRequest
----@param commits PullsCommit[]
----@return string
-local function squash_message(pr, commits)
-	if #commits == 0 then
-		return pr.title
-	end
-	if #commits == 1 then
-		local message = vim.trim(commits[1].message):gsub("\r\n", "\n")
-		return message
-	end
-	local messages = {}
-	-- Provider commit lists are newest first; compose the message oldest first.
-	for i = #commits, 1, -1 do
-		local text = vim.trim(commits[i].message):gsub("\r\n", "\n")
-		messages[#messages + 1] = "* " .. text:gsub("\n([^\n])", "\n  %1")
-	end
-	return pr.title .. "\n\n" .. table.concat(messages, "\n")
 end
 
 ---@param state PullsMergeState
@@ -86,7 +69,7 @@ local function render(state, message)
 		delete_source_branch = state.options.delete_source_branch and "Yes" or "No",
 	}
 	if state.status == "submitting" then
-		values.method = values.method .. " (merging...)"
+		values.method = values.method .. " (" .. state.submitting_label .. ")"
 	end
 	vim.api.nvim_buf_clear_namespace(state.buf, namespace, 0, -1)
 	for row, line in ipairs(vim.api.nvim_buf_get_lines(state.buf, 0, -1, false)) do
@@ -102,25 +85,43 @@ end
 
 ---@param state PullsMergeState
 local function load_message(state)
-	local draft = state.drafts[state.options.method]
+	local method = state.options.method
+	local draft = state.drafts[method]
 	if draft then
 		state.status = "editing"
 		render(state, draft)
 		return
 	end
 
-	state.status = "loading"
-	render(state, "Loading commit messages...")
 	local core = providers.load(state.pr.provider, "pulls").capabilities.core
-	core.fetch_commits(state.pr, { force_refresh = true }, function(commits, err)
+
+	local function finish(message, err)
 		if not vim.api.nvim_buf_is_valid(state.buf) then
 			return
 		end
-		state.drafts.squash = squash_message(state.pr, commits or {})
+		state.drafts[method] = message
 		state.status = "editing"
-		render(state, state.drafts.squash)
+		render(state, message)
 		if err then
 			notify.error("Could not load commit messages: " .. err .. ". Enter a message manually.")
+		end
+	end
+
+	if not core.fetch_merge_message then
+		finish(state.pr.title)
+		return
+	end
+
+	state.status = "loading"
+	render(state, "Loading commit messages...")
+
+	core.fetch_merge_message(state.pr, method, function(message, err)
+		if not message then
+			finish(state.pr.title, err)
+		elseif message.body == "" then
+			finish(message.title)
+		else
+			finish(message.title .. "\n\n" .. message.body)
 		end
 	end)
 end
@@ -157,7 +158,13 @@ local function submit(state)
 		subject = subject,
 		body = table.concat(lines, "\n"),
 	}
-	local prompt = string.format("%s %s #%s?", labels[options.method], state.pr.repo_full_name, state.pr.id)
+	local target = string.format("%s #%s", state.pr.repo_full_name, state.pr.id)
+	local prompt = ""
+	if state.submit_label then
+		prompt = string.format("%s (%s) for %s?", state.submit_label, labels[options.method], target)
+	else
+		prompt = string.format("%s %s?", labels[options.method], target)
+	end
 	if vim.fn.confirm(prompt, "&Yes\n&No", 2) ~= 1 then
 		return
 	end
@@ -216,12 +223,13 @@ local function setup_buffer(state)
 	vim.bo[state.buf].swapfile = false
 	vim.bo[state.buf].modeline = false
 	vim.bo[state.buf].filetype = "gitcommit"
-	vim.cmd("botright " .. math.max(14, math.floor(vim.o.lines * 0.5)) .. "split")
+	vim.cmd("botright " .. math.max(14, math.floor(vim.o.lines * 0.35)) .. "split")
 	local win = vim.api.nvim_get_current_win()
 	vim.api.nvim_win_set_buf(win, state.buf)
 	for key, value in pairs({
 		number = false,
 		relativenumber = false,
+		list = false,
 		signcolumn = "no",
 		diff = false,
 		scrollbind = false,
@@ -249,26 +257,33 @@ end
 
 ---@param state PullsMergeState
 local function setup_keymaps(state)
-	local bindings = {
+	local bindings = {}
+	for _, binding in ipairs({
 		{
-			keys = { "gm" },
+			action = "pulls.merge.method",
 			mode = "n",
 			callback = change_method,
-			desc = "Change merge method",
 			label = "Method:",
 			option = "method",
 		},
 		{
-			keys = { "gd" },
+			action = "pulls.merge.delete_branch",
 			mode = "n",
 			callback = toggle_delete,
-			desc = "Toggle source branch deletion",
 			label = "Delete source branch:",
 			option = "delete_source_branch",
 		},
-		{ keys = keymaps.resolve("ui.submit") or {}, mode = { "n", "i" }, callback = submit, desc = "Merge" },
-		{ keys = keymaps.resolve("ui.close") or {}, mode = "n", callback = cancel, desc = "Cancel" },
-	}
+		{ action = "ui.submit", mode = { "n", "i" }, callback = submit, desc = state.submit_label },
+		{ action = "ui.close", mode = "n", callback = cancel },
+	}) do
+		local keymap = keymaps.resolve(binding.action)
+		local hidden = state.hidden_options[binding.option]
+		if keymap and not hidden then
+			binding.keys = keymap.key
+			binding.desc = binding.desc or keymap.desc
+			bindings[#bindings + 1] = binding
+		end
+	end
 	state.footer = {
 		"",
 		"",
@@ -301,16 +316,26 @@ local function setup_keymaps(state)
 	vim.list_extend(state.footer, { "#", "# Lines starting with '#' will be ignored." })
 end
 
+---@class PullsMergeBufferOpts
+---@field submit_label string|nil
+---@field submitting_label string|nil
+---@field hidden_options table<string, boolean>|nil
+
 ---@param pr PullRequest
 ---@param callbacks { on_submit: fun(options: PullsMergeOpts, completed: fun(ok: boolean)), on_cancel: fun() }
+---@param opts PullsMergeBufferOpts|nil
 ---@return integer buf, integer win
-function M.open(pr, callbacks)
+function M.open(pr, callbacks, opts)
+	opts = opts or {}
 	local state = {
 		pr = pr,
 		callbacks = callbacks,
 		options = defaults(pr),
-		drafts = { merge = pr.title },
+		drafts = {},
 		status = "editing",
+		submit_label = opts.submit_label,
+		submitting_label = opts.submitting_label or "merging...",
+		hidden_options = opts.hidden_options or {},
 	}
 	local win = setup_buffer(state)
 	setup_keymaps(state)

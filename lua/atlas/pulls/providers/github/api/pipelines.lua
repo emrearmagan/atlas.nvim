@@ -153,11 +153,7 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 local function post_pipeline_action(context, endpoint, action, on_done)
-	local repo_slug = tostring(context.repo_full_name or "")
-	if repo_slug == "" then
-		on_done(false, "Missing repo")
-		return nil
-	end
+	local repo_slug = context.repo_full_name
 	return cli.gh({ "api", "-X", "POST", string.format("repos/%s/%s", repo_slug, endpoint) }, function(_, err)
 		on_done(err == nil, err)
 	end, {
@@ -354,11 +350,37 @@ local function map_job(check, pipeline_id, job_id, index)
 end
 
 ---@param checks table[]
+---@return string|nil started_at
+---@return number|nil duration
+local function run_times(checks)
+	local first, last, finished = nil, nil, true
+	for _, check in ipairs(checks) do
+		local started = json.safe_str(check.startedAt)
+		local completed = json.safe_str(check.completedAt)
+		if started and (not first or started < first) then
+			first = started
+		end
+		if completed and (not last or completed > last) then
+			last = completed
+		end
+		finished = finished and completed ~= nil
+	end
+	return first, finished and pipeline_utils.duration(first, last) or nil
+end
+
+---@param event string|nil
+---@return string|nil
+local function trigger(event)
+	return event and (event:gsub("_", " "))
+end
+
+---@param checks table[]
 ---@param metadata table|nil
 ---@return PullsPipeline[]
 local function map_pipelines(checks, metadata)
 	local pipelines = {}
 	local pipelines_by_id = {}
+	local checks_by_id = {}
 	for index, check in ipairs(checks) do
 		local run = json.safe_table(json.safe_table(check.checkSuite).workflowRun)
 		local url = json.safe_str(check.detailsUrl or check.targetUrl)
@@ -372,29 +394,32 @@ local function map_pipelines(checks, metadata)
 				id = pipeline_id,
 				node_id = json.safe_str(run.id),
 				workflow_id = json.safe_str(json.safe_table(run.workflow).databaseId),
-				event = json.safe_str(run.event),
 				name = run_id and (name ~= "External checks" and name or "GitHub Actions") or name,
 				number = tonumber(json.nilify(run.runNumber)),
+				trigger = trigger(json.safe_str(run.event)),
 				started_at = json.safe_str(run.createdAt),
 				state = "UNKNOWN",
 				url = json.safe_str(run.url) or run_url or url,
 				workflow_file = json.nilify(run.file),
-				job_count = 0,
 				stages = { { state = "UNKNOWN", jobs = {} } },
 			})
 			pipelines_by_id[pipeline_id] = pipeline
+			checks_by_id[pipeline_id] = {}
 			table.insert(pipelines, pipeline)
 		end
 
 		table.insert(pipeline.stages[1].jobs, map_job(check, pipeline_id, run_id and job_id or nil, index))
+		table.insert(checks_by_id[pipeline_id], check)
 	end
 
 	for _, pipeline in ipairs(pipelines) do
 		local stage = pipeline.stages[1]
 		local state = pipeline_utils.aggregate_state(stage.jobs)
+		local started_at, duration = run_times(checks_by_id[pipeline.id])
 		stage.state = state
 		pipeline.state = state
-		pipeline.job_count = #stage.jobs
+		pipeline.started_at = started_at or pipeline.started_at
+		pipeline.duration = duration
 	end
 
 	return pipelines
@@ -407,12 +432,12 @@ local function map_run(run)
 		id = tostring(run.id),
 		node_id = json.safe_str(run.node_id),
 		workflow_id = json.safe_str(run.workflow_id),
-		event = json.safe_str(run.event),
 		source_repository = json.safe_str(json.safe_table(run.head_repository).full_name),
 		name = json.safe_str(run.name) or "GitHub Actions",
 		number = tonumber(json.nilify(run.run_number)),
 		commit = json.safe_str(run.head_sha),
 		branch = json.safe_str(run.head_branch),
+		trigger = trigger(json.safe_str(run.event)),
 		started_at = json.safe_str(run.run_started_at) or json.safe_str(run.created_at),
 		title = json.safe_str(run.display_title),
 		state = check_state(run.status, run.conclusion),
@@ -423,14 +448,14 @@ end
 
 ---@param context PullsPipelineContext
 ---@param pipeline PullsPipeline
----@param on_done fun(pipelines: PullsPipeline[]|nil, err: string|nil)
+---@param on_done fun(pipeline: PullsPipeline|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
-local function fetch_run(context, pipeline, on_done)
+function M.fetch_pipeline(context, pipeline, on_done)
 	---@cast pipeline GitHubPipeline
 	if not pipeline.node_id then
 		local run_id = tonumber(pipeline.id)
 		if not run_id then
-			on_done(nil, "Missing workflow run ID")
+			on_done(pipeline, nil)
 			return nil
 		end
 		local scope = requests.new()
@@ -452,7 +477,7 @@ local function fetch_run(context, pipeline, on_done)
 				return
 			end
 			scope.run(function(done)
-				return fetch_run(context, result, done)
+				return M.fetch_pipeline(context, result, done)
 			end, on_done)
 		end)
 		return scope
@@ -474,7 +499,7 @@ local function fetch_run(context, pipeline, on_done)
 		end
 
 		local result = vim.deepcopy(pipeline)
-		local jobs = {}
+		local jobs, checks = {}, {}
 		for _, page in ipairs(pages) do
 			local run = json.safe_table(json.safe_table(page.data).node)
 			if not json.nilify(run.checkSuite) then
@@ -487,32 +512,25 @@ local function fetch_run(context, pipeline, on_done)
 			for _, check in ipairs(json.safe_table(json.safe_table(suite.checkRuns).nodes)) do
 				local _, job_id = action_ids(json.safe_str(check.detailsUrl))
 				jobs[#jobs + 1] = map_job(check, pipeline.id, job_id or json.safe_str(check.databaseId), #jobs + 1)
+				checks[#checks + 1] = check
 			end
 		end
-		result.job_count = #jobs
+		local started_at, duration = run_times(checks)
+		result.started_at = started_at or result.started_at
+		result.duration = duration
 		result.stages = { { state = result.state, jobs = jobs } }
-		on_done({ result }, nil)
+		on_done(result, nil)
 	end, { action = "Fetch workflow run", repo = context.repo_full_name, pipeline_id = pipeline.id })
 end
 
 ---@param context PullsPipelineContext
----@param opts { force_refresh?: boolean|nil, pipeline?: PullsPipeline }|nil
+---@param opts { force_refresh?: boolean|nil }|nil
 ---@param on_done fun(pipelines: PullsPipeline[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch(context, opts, on_done)
 	opts = opts or {}
-	local owner, repo = (context.repo_full_name or ""):match("^([^/]+)/([^/]+)$")
-	if not owner then
-		on_done(nil, "Missing repo")
-		return nil
-	end
-
+	local owner, repo = context.repo_full_name:match("^([^/]+)/([^/]+)$")
 	local target = context.target
-	local pipeline = opts.pipeline or (type(target) == "table" and target.stages and target or nil)
-	if pipeline then
-		---@cast pipeline PullsPipeline
-		return fetch_run(context, pipeline, on_done)
-	end
 	local pr = type(target) == "table" and target.source and target or nil
 	local branch = type(target) == "string" and target or nil
 	if not pr and (not branch or branch == "") then
@@ -523,7 +541,7 @@ function M.fetch(context, opts, on_done)
 	local selector = pr and ("pr:" .. tostring(pr.id)) or ("branch:" .. branch)
 	local cache_key = string.format("github:pipelines:%s:%s", context.repo_full_name, selector)
 	if not opts.force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -560,7 +578,7 @@ function M.fetch(context, opts, on_done)
 		end
 
 		local pipelines = map_pipelines(latest_checks(checks), metadata)
-		cli.set_mem(cache_key, pipelines)
+		cli.set_cache(cache_key, pipelines)
 		on_done(pipelines, nil)
 	end, {
 		action = pr and "Fetch PR pipelines" or "Fetch branch pipelines",
@@ -595,6 +613,7 @@ function M.fetch_history(context, on_done)
 	local target = context.target
 	local is_branch = type(target) == "string"
 	local pr = not is_branch and target.source and target or nil
+	---@cast pr PullRequest|nil
 	local repo = context.repo_full_name
 	local scope = requests.new()
 	local request_context = { action = "Fetch workflow history", repo = repo }
@@ -622,28 +641,31 @@ function M.fetch_history(context, on_done)
 	if is_branch then
 		fetch_runs(target, repo)
 	elseif pr then
-		scope.run(function(done)
-			return cli.gh({ "api", string.format("repos/%s/pulls/%s", repo, pr.id) }, done, request_context)
-		end, function(pull, err)
-			if err then
-				on_done(nil, err)
-				return
-			end
-			local head = pull.head
-			fetch_runs(head.ref, json.safe_str(json.safe_table(head.repo).full_name))
-		end)
-	elseif target.workflow_id then
-		fetch_runs(target.branch, target.source_repository, target.workflow_id)
+		---@cast pr GitHubPullRequest
+		fetch_runs(pr.source.branch, pr.head_repository)
 	else
-		scope.run(function(done)
-			return cli.gh({ "api", string.format("repos/%s/actions/runs/%s", repo, target.id) }, done, request_context)
-		end, function(run, err)
-			if err then
-				on_done(nil, err)
-				return
-			end
-			fetch_runs(run.head_branch, json.safe_str(json.safe_table(run.head_repository).full_name), run.workflow_id)
-		end)
+		---@cast target GitHubPipeline
+		if target.workflow_id then
+			fetch_runs(target.branch, target.source_repository, target.workflow_id)
+		else
+			scope.run(function(done)
+				return cli.gh(
+					{ "api", string.format("repos/%s/actions/runs/%s", repo, target.id) },
+					done,
+					request_context
+				)
+			end, function(run, err)
+				if err then
+					on_done(nil, err)
+					return
+				end
+				fetch_runs(
+					run.head_branch,
+					json.safe_str(json.safe_table(run.head_repository).full_name),
+					run.workflow_id
+				)
+			end)
+		end
 	end
 	return scope
 end
@@ -678,12 +700,8 @@ end
 ---@param on_done fun(job: PullsPipelineJob|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_job(context, _pipeline, job, on_done)
-	local repo_slug = tostring(context.repo_full_name or "")
+	local repo_slug = context.repo_full_name
 	local job_id = tonumber(job.id)
-	if repo_slug == "" then
-		on_done(nil, "Missing repo")
-		return nil
-	end
 	if not job_id then
 		on_done(job, nil)
 		return nil
@@ -713,11 +731,18 @@ end
 ---@param on_done fun(log: PullsLog|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_job_log(context, _pipeline, job, on_done)
-	local repo_slug = tostring(context.repo_full_name or "")
+	local repo_slug = context.repo_full_name
 	local job_id = tonumber(job.id)
-	if repo_slug == "" or job_id == nil then
+	if job_id == nil then
 		vim.schedule(function()
-			on_done(nil, repo_slug == "" and "Missing repo" or "Missing workflow job ID")
+			on_done(nil, "Missing workflow job ID")
+		end)
+		return nil
+	end
+
+	if job.state == "INPROGRESS" or job.state == "QUEUED" or job.state == "PENDING" then
+		vim.schedule(function()
+			on_done(nil, "GitHub logs are available after the job finishes.")
 		end)
 		return nil
 	end
@@ -741,7 +766,7 @@ function M.fetch_commit_status(commit, opts, on_done)
 
 	local cache_key = string.format("github:commit:statuses:%s:%s", commit.repo_full_name, commit.hash)
 	if not (opts or {}).force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			---@cast cached { status: string, url?: string }
 			on_done(cached.status, cached.url, nil)
@@ -773,7 +798,7 @@ function M.fetch_commit_status(commit, opts, on_done)
 		local context = json.safe_table(json.safe_table(contexts.nodes)[1])
 		local status = COMMIT_STATUS_STATES[rollup.state] or "unknown"
 		local url = json.safe_str(context.url)
-		cli.set_mem(cache_key, { status = status, url = url })
+		cli.set_cache(cache_key, { status = status, url = url })
 		on_done(status, url, nil)
 	end, {
 		action = "Fetch commit status",

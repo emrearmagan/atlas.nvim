@@ -71,7 +71,9 @@ function M.fetch_commits(pr, opts, on_done)
 
 	local force = (opts or {}).force_refresh == true
 	local sep = commits_url:find("?") and "&" or "?"
-	local url = string.format("%s%spagelen=%d", commits_url, sep, 50)
+	local fields = "values.hash,values.message,values.date,values.author.user.display_name,values.author.user.nickname"
+		.. ",values.links.html.href,values.links.statuses.href,next"
+	local url = string.format("%s%spagelen=%d&fields=%s", commits_url, sep, 50, fields)
 	local key = "bitbucket:pr:commits:" .. url
 	if not force then
 		local cached, ok = service.get_cache(key)
@@ -90,6 +92,37 @@ function M.fetch_commits(pr, opts, on_done)
 		service.set_cache(key, commits)
 		on_done(commits, nil)
 	end, { action = "Fetch PR commits", repo = pr.repo_full_name, id = pr.id })
+end
+
+---@param pr PullRequest
+---@param method AtlasMergeMethod
+---@param on_done fun(message: { title: string, body: string }|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_merge_message(pr, method, on_done)
+	if method == "merge" then
+		on_done({ title = pr.title, body = "" }, nil)
+		return nil
+	end
+
+	return M.fetch_commits(pr, { force_refresh = true }, function(commits, err)
+		if not commits then
+			on_done(nil, err)
+			return
+		end
+		if #commits == 1 then
+			local message = vim.trim(commits[1].message):gsub("\r\n", "\n")
+			local title, body = message:match("^([^\n]*)\n*(.*)$")
+			on_done({ title = title, body = body }, nil)
+			return
+		end
+
+		local messages = {}
+		for i = #commits, 1, -1 do
+			local text = vim.trim(commits[i].message):gsub("\r\n", "\n")
+			messages[#messages + 1] = "* " .. text:gsub("\n([^\n])", "\n  %1")
+		end
+		on_done({ title = pr.title, body = table.concat(messages, "\n") }, nil)
+	end)
 end
 
 return M

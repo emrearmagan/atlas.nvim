@@ -1,6 +1,7 @@
 local code_preview = require("atlas.ui.components.code_preview")
 local highlight_groups = require("atlas.formats.markdown.highlights").groups
 local html = require("atlas.formats.markdown.html")
+local emojis = require("atlas.ui.shared.emojis")
 local highlights = require("atlas.ui.highlights")
 local icons = require("atlas.ui.shared.icons")
 local utils = require("atlas.ui.shared.utils")
@@ -59,6 +60,31 @@ end
 -- { text = "docs", style = "link", url = "https://example.com" }.
 function M.inline.link(text)
 	return parse_link(text, false)
+end
+
+-- See https://example.com/docs. / <https://example.com/docs>
+-- { text = "https://example.com/docs", style = "link", url = "https://example.com/docs" }.
+function M.inline.url(text, previous_character)
+	local bracketed = text:match("^<(https?://[^%s<>]+)>")
+	if bracketed then
+		return { text = bracketed, style = "link", url = bracketed }, #bracketed + 2
+	end
+
+	if previous_character:match("%w") then
+		return
+	end
+
+	local url = text:match("^https?://[^%s<>]+")
+	if not url then
+		return
+	end
+
+	url = url:gsub("[.,;:!?*_~]+$", "")
+	if url:sub(-1) == ")" and not url:find("(", 1, true) then
+		url = url:sub(1, -2)
+	end
+
+	return { text = url, style = "link", url = url }, #url
 end
 
 -- ![logo](https://example.com/logo.png)
@@ -143,14 +169,31 @@ function M.inline.mention(text, previous_character)
 	end
 end
 
+-- :tada:
+-- { text = "󱁖" }
+function M.inline.emoji(text, previous_character)
+	if previous_character:match("[%w:]") then
+		return
+	end
+
+	local name = text:match("^:([%w_+-]+):")
+	if name and name:find("%w") then
+		return { text = emojis.get(name) }, #name + 2
+	end
+end
+
 ---@type (fun(text: string, previous_character: string): table?, integer?)[]
 local inline_handlers = {
 	M.inline.escape,
+	M.inline.url,
 	M.inline.image,
 	html.inline.image,
 	M.inline.link,
 	M.inline.code,
 	html.inline.comment,
+	html.inline.tag,
+	html.inline.entity,
+	M.inline.emoji,
 	M.inline.emphasis,
 	M.inline.mention,
 }
@@ -174,9 +217,14 @@ function M.parse_inline(text)
 		end
 
 		if not fragment then
-			local plain_text = remaining_text:match("^[^\\%[!`*_~<@]+")
+			local plain_text = remaining_text:match("^[^\\%[!`*_~<@:&]+")
 			if not plain_text then
 				plain_text = remaining_text:sub(1, 1)
+			end
+
+			local url_start = remaining_text:find("%f[%w]https?://")
+			if url_start and url_start > 1 and url_start <= #plain_text then
+				plain_text = plain_text:sub(1, url_start - 1)
 			end
 
 			fragment = { text = plain_text }
@@ -263,11 +311,12 @@ function M.block.code(lines, index, opts)
 		body[1] = ""
 	end
 
-	local code_language = opts.language_aliases and opts.language_aliases[language] or language
+	-- A suggestion is usually code of the commented file, so use its language.
+	local code_language = language ~= "suggestion" and language ~= "" and language or opts.language
 
 	local preview = code_preview.render({
 		lines = body,
-		language = code_language ~= "" and code_language or opts.language,
+		language = code_language,
 		file_path = opts.file_path,
 		show_line_numbers = false,
 		width = opts.width,

@@ -4,7 +4,7 @@ local cli = require("atlas.providers.github.client")
 local json = require("atlas.core.json")
 local diff_parser = require("atlas.core.git.diff_parser")
 local mapper = require("atlas.pulls.providers.github.api.mapper")
-local github_mapping = require("atlas.providers.github.mapping")
+local github_mapper = require("atlas.providers.github.mapper")
 local request_scope = require("atlas.core.requests")
 
 local REVIEW_QUERY = [[
@@ -33,15 +33,14 @@ query($owner:String!,$name:String!,$number:Int!,$endCursor:String,$includeHunks:
           comments(first:100){
             nodes{
               id
-              databaseId
               body
               diffHunk @include(if:$includeHunks)
               url
               createdAt
-              author{login ... on User{databaseId} ... on Bot{databaseId}}
-              replyTo{databaseId}
+              authorAssociation author{__typename login ... on User{databaseId} ... on Bot{databaseId}}
+              replyTo{id}
               pullRequestReview{id state}
-              reactionGroups{content users{totalCount}}
+              reactionGroups{content viewerHasReacted reactors(first:10){totalCount nodes{...on User{login name} ...on Bot{login}}}}
             }
           }
         }
@@ -56,6 +55,7 @@ query($owner:String!,$repo:String!,$number:Int!,$endCursor:String){
   repository(owner:$owner,name:$repo){
     pullRequest(number:$number){
       id
+      viewerLatestReview{state commit{oid}}
       files(first:100,after:$endCursor){
         pageInfo{hasNextPage endCursor}
         nodes{path viewerViewedState}
@@ -154,19 +154,6 @@ local function reviewer_query(query)
 	return query
 end
 
-local SET_FILE_REVIEWED_MUTATIONS = {
-	[true] = [[
-mutation($pullRequestId:ID!,$path:String!){
-  markFileAsViewed(input:{pullRequestId:$pullRequestId,path:$path}){clientMutationId}
-}
-]],
-	[false] = [[
-mutation($pullRequestId:ID!,$path:String!){
-  unmarkFileAsViewed(input:{pullRequestId:$pullRequestId,path:$path}){clientMutationId}
-}
-]],
-}
-
 ---@param node table|nil
 ---@return PullsReview
 local function from_node(node)
@@ -181,47 +168,17 @@ local function from_node(node)
 end
 
 ---@param raw table|nil
----@return PullsAuthor|nil
+---@return AtlasUser|nil
 local function review_author(raw)
-	raw = json.nilify(raw)
-	if type(raw) ~= "table" then
-		return nil
-	end
-	local user = github_mapping.identity(raw) or { id = "", login = "", name = "" }
-	local slug = json.safe_str(raw.slug) or ""
-	local organization = json.safe_table(raw.organization)
-	local organization_login = json.safe_str(organization.login) or ""
-	local team = json.safe_str(raw.combinedSlug)
-		or (organization_login ~= "" and slug ~= "" and organization_login .. "/" .. slug or slug)
-	local login = user.login ~= "" and user.login or team
-	if not login or login == "" then
+	local user = github_mapper.identity(raw)
+	if not user or user.login == "" then
 		return nil
 	end
 	return {
-		id = user.id ~= "" and user.id or login,
-		name = user.name ~= "" and user.name or (json.safe_str(raw.teamName) or login),
-		username = login,
-		nickname = login,
+		id = user.id ~= "" and user.id or user.login,
+		name = user.name,
+		username = user.login,
 	}
-end
-
----@param pr PullRequest
----@return string
-local function review_details_cache_key(pr)
-	return string.format("github:review-details:%s:%s", pr.repo_full_name, tostring(pr.id))
-end
-
----@param pr PullRequest
----@return string
-local function reviewers_cache_key(pr)
-	return string.format("github:reviewers:%s:%s", pr.repo_full_name, tostring(pr.id))
-end
-
----@param pr PullRequest
-local function clear_review_caches(pr)
-	cli.delete_mem(review_details_cache_key(pr))
-	cli.delete_mem(reviewers_cache_key(pr))
-	cli.delete_mem(string.format("github:merge-checks:%s:%s", pr.repo_full_name, tostring(pr.id)))
 end
 
 ---@param review PullsReview|nil
@@ -342,10 +299,6 @@ query($owner:String!,$name:String!,$number:Int!){
 ---@return { cancel: fun() }|nil
 local function find_pending(pr, on_done)
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		on_done(nil, nil, "Missing repo")
-		return nil
-	end
 	return cli.gh({
 		"api",
 		"graphql",
@@ -387,7 +340,6 @@ local function finish(pr, review, event, body, on_done)
 	local function done(ok, err)
 		if ok then
 			M.update(review, nil)
-			clear_review_caches(pr)
 		end
 		on_done(ok, err)
 	end
@@ -396,12 +348,7 @@ local function finish(pr, review, event, body, on_done)
 		return submit_pending(pr, review.id, event, body, done)
 	end
 	if review and not review.pending then
-		local pull_request_id = pr.node_id or ""
-		if pull_request_id == "" then
-			done(false, "Missing pull request node id")
-			return nil
-		end
-		return create(pr, pull_request_id, event, body, done)
+		return create(pr, pr.node_id, event, body, done)
 	end
 
 	local requests = request_scope.new()
@@ -469,7 +416,6 @@ function M.discard(pr, review, on_done)
 			return
 		end
 		M.update(review, nil)
-		clear_review_caches(pr)
 		on_done(true, nil)
 	end, {
 		action = "Discard review",
@@ -529,7 +475,6 @@ function M.edit_review(pr, review_id, body, on_done)
 			on_done(false, err)
 			return
 		end
-		clear_review_caches(pr)
 		on_done(true, nil)
 	end, {
 		action = "Edit review",
@@ -556,8 +501,8 @@ local function review_details(pages)
 		for _, node in ipairs(((current.reviews or {}).nodes or {})) do
 			table.insert(review_nodes, node)
 			local state = HISTORY_STATES[tostring(node.state or "")]
-			local body = json.safe_str(node.body) or ""
-			if vim.trim(body) == "" then
+			local body = json.safe_str(node.body)
+			if body and vim.trim(body) == "" then
 				body = nil
 			end
 			if state then
@@ -619,16 +564,9 @@ end
 ---@return { cancel: fun() }|nil
 local function fetch_review_details(pr, opts, on_done)
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
-	local cache_key = review_details_cache_key(pr)
+	local cache_key = string.format("github:review-details:%s:%s", pr.repo_full_name, tostring(pr.id))
 	if not (opts or {}).force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -658,7 +596,7 @@ local function fetch_review_details(pr, opts, on_done)
 			on_done(nil, "Missing pull request review history")
 			return
 		end
-		cli.set_mem(cache_key, details, cli.cache_ttl())
+		cli.set_cache(cache_key, details)
 		on_done(details, nil)
 	end, {
 		action = "Fetch PR review history",
@@ -673,16 +611,9 @@ end
 ---@return { cancel: fun() }|nil
 function M.fetch_reviewers(pr, opts, on_done)
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
-	local cache_key = reviewers_cache_key(pr)
+	local cache_key = string.format("github:reviewers:%s:%s", pr.repo_full_name, tostring(pr.id))
 	if not (opts or {}).force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -731,7 +662,7 @@ function M.fetch_reviewers(pr, opts, on_done)
 			reviewRequests = pull_request.reviewRequests,
 			reviewRequestEvents = pull_request.reviewRequestEvents,
 		}) or {}
-		cli.set_mem(cache_key, reviewers, cli.cache_ttl())
+		cli.set_cache(cache_key, reviewers)
 		on_done(reviewers, nil)
 	end, {
 		action = "Fetch PR reviewers",
@@ -747,13 +678,6 @@ end
 local function fetch_comments(pr, include_hunks, on_done)
 	---@cast pr GitHubPullRequest
 	local owner, name = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or name == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
 	return cli.gh({
 		"api",
 		"graphql",
@@ -796,13 +720,12 @@ local function fetch_comments(pr, include_hunks, on_done)
 			return
 		end
 
-		pr.node_id = tostring(pull_request.id or "")
 		local comments = {}
 		for _, thread in ipairs(threads) do
 			local nodes = thread.comments and thread.comments.nodes or {}
 			for index, node in ipairs(nodes) do
-				local root_id = index > 1 and nodes[1] and nodes[1].databaseId or nil
-				local comment = mapper.to_review_comment(node, thread, root_id)
+				local root_id = index > 1 and nodes[1] and nodes[1].id or nil
+				local comment = mapper.to_review_comment(node, thread, root_id, pr.author.username)
 				table.insert(comments, comment)
 				if include_hunks then
 					comment.hunk = diff_parser.parse_hunk(json.safe_str(node.diffHunk) or "")
@@ -810,8 +733,8 @@ local function fetch_comments(pr, include_hunks, on_done)
 			end
 		end
 		table.sort(comments, function(a, b)
-			local left = tostring(a.created_on or "")
-			local right = tostring(b.created_on or "")
+			local left = tostring(a.created_at or "")
+			local right = tostring(b.created_at or "")
 			return left == right and tostring(a.id) < tostring(b.id) or left < right
 		end)
 		on_done({
@@ -826,59 +749,14 @@ local function fetch_comments(pr, include_hunks, on_done)
 end
 
 ---@param pr PullRequest
----@param on_done fun(tasks: PullsComment[]|nil, err: string|nil)
----@return { cancel: fun() }|nil
-local function fetch_tasks(pr, on_done)
-	local repo_slug = pr.repo_full_name or ""
-	if repo_slug == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
-	return cli.gh({
-		"api",
-		"--paginate",
-		"--slurp",
-		string.format("repos/%s/issues/%s/comments?per_page=100", repo_slug, tostring(pr.id)),
-	}, function(result, err)
-		if err or type(result) ~= "table" then
-			on_done(nil, err or "Missing pull request checklist data")
-			return
-		end
-		local tasks = {}
-		for _, page in ipairs(result) do
-			for _, raw in ipairs(page) do
-				vim.list_extend(tasks, mapper.to_tasks(raw))
-			end
-		end
-		table.sort(tasks, function(a, b)
-			local left = tostring(a.created_on or "")
-			local right = tostring(b.created_on or "")
-			return left == right and tostring(a.id) < tostring(b.id) or left < right
-		end)
-		on_done(tasks, nil)
-	end, {
-		action = "Fetch checklists",
-		repo = pr.repo_full_name,
-		number = pr.id,
-	})
-end
-
----@param pr PullRequest
 ---@param opts { force_refresh: boolean|nil }|nil
----@param include_hunks boolean
 ---@param on_done fun(data: PullsReviewData|nil, err: string|nil)
 ---@return { cancel: fun() }
-local function fetch_review(pr, opts, include_hunks, on_done)
+function M.fetch(pr, opts, on_done)
 	local requests = request_scope.new()
 	requests.all({
 		comments = function(done)
-			return fetch_comments(pr, include_hunks, done)
-		end,
-		tasks = function(done)
-			return fetch_tasks(pr, done)
+			return fetch_comments(pr, false, done)
 		end,
 		details = function(done)
 			return fetch_review_details(pr, opts, done)
@@ -891,7 +769,7 @@ local function fetch_review(pr, opts, include_hunks, on_done)
 		on_done({
 			review = results.comments.review,
 			comments = results.comments.comments,
-			tasks = results.tasks or {},
+			tasks = {},
 			reviewers = results.details.reviewers,
 			history = results.details.history,
 		}, nil)
@@ -899,53 +777,60 @@ local function fetch_review(pr, opts, include_hunks, on_done)
 	return requests
 end
 
+-- Reviewers and history are only shown in the diff review panel.
 ---@param pr PullRequest
----@param opts { force_refresh: boolean|nil }|nil
+---@param _opts { force_refresh: boolean|nil }|nil
 ---@param on_done fun(data: PullsReviewData|nil, err: string|nil)
----@return { cancel: fun() }
-function M.fetch(pr, opts, on_done)
-	return fetch_review(pr, opts, false, on_done)
+---@return { cancel: fun() }|nil
+function M.fetch_threads(pr, _opts, on_done)
+	return fetch_comments(pr, true, function(result, err)
+		if result == nil then
+			on_done(nil, err)
+			return
+		end
+		on_done({
+			review = result.review,
+			comments = result.comments,
+			tasks = {},
+			reviewers = {},
+			history = {},
+		}, nil)
+	end)
 end
 
 ---@param pr PullRequest
----@param opts { force_refresh: boolean|nil }|nil
----@param on_done fun(data: PullsReviewData|nil, err: string|nil)
----@return { cancel: fun() }
-function M.fetch_threads(pr, opts, on_done)
-	return fetch_review(pr, opts, true, on_done)
-end
-
----@param pr PullRequest
----@param path string
+---@param paths string[]
 ---@param reviewed boolean
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
-function M.set_file_reviewed(pr, path, reviewed, on_done)
+function M.set_files_reviewed(pr, paths, reviewed, on_done)
 	---@cast pr GitHubPullRequest
 	local pull_request_id = pr.node_id
-	if not pull_request_id then
-		on_done(false, "Missing pull request node id")
-		return nil
+	local mutation = reviewed and "markFileAsViewed" or "unmarkFileAsViewed"
+	local variables, fields = { "$pullRequestId:ID!" }, {}
+	local args = { "api", "graphql", "-f", "pullRequestId=" .. pull_request_id }
+	for index, path in ipairs(paths) do
+		variables[#variables + 1] = string.format("$path%d:String!", index)
+		fields[#fields + 1] = string.format(
+			"  file%d: %s(input:{pullRequestId:$pullRequestId,path:$path%d}){clientMutationId}",
+			index,
+			mutation,
+			index
+		)
+		vim.list_extend(args, { "-f", string.format("path%d=%s", index, path) })
 	end
-	return cli.gh({
-		"api",
-		"graphql",
+	vim.list_extend(args, {
 		"-f",
-		"query=" .. SET_FILE_REVIEWED_MUTATIONS[reviewed],
-		"-f",
-		"pullRequestId=" .. pull_request_id,
-		"-f",
-		"path=" .. path,
-	}, function(_, err)
-		if err == nil then
-			cli.delete_mem(string.format("github:review-context:%s:%s", pr.repo_full_name, tostring(pr.id)))
-		end
+		string.format("query=mutation(%s){\n%s\n}", table.concat(variables, ","), table.concat(fields, "\n")),
+	})
+
+	return cli.gh(args, function(_, err)
 		on_done(err == nil, err)
 	end, {
-		action = reviewed and "Mark file reviewed" or "Mark file unreviewed",
+		action = reviewed and "Mark files reviewed" or "Mark files unreviewed",
 		repo = pr.repo_full_name,
 		number = pr.id,
-		path = path,
+		files = #paths,
 	})
 end
 
@@ -1009,12 +894,7 @@ function M.create_pending(pr, review, commit_oid, on_done)
 		on_done(nil, "Submit the pending review first")
 		return nil
 	end
-	local pull_request_id = pr.node_id or ""
-	if pull_request_id == "" then
-		on_done(nil, "Missing pull request node id")
-		return nil
-	end
-	return create_pending(pr, pull_request_id, review, commit_oid, on_done)
+	return create_pending(pr, pr.node_id, review, commit_oid, on_done)
 end
 
 ---@param pr PullRequest
@@ -1055,13 +935,8 @@ function M.with_pending(pr, review, commit_oid, use_review, on_done)
 		end)
 	end
 
-	local pull_request_id = pr.node_id or ""
 	if review and not review.pending then
-		if pull_request_id == "" then
-			on_done(nil, "Missing pull request node id")
-			return nil
-		end
-		create_review(pull_request_id)
+		create_review(pr.node_id)
 	else
 		requests.run(function(done)
 			return find_pending(pr, done)
@@ -1103,17 +978,10 @@ function M.fetch_context(pr, opts, on_done)
 	---@cast pr GitHubPullRequest
 	local repo_slug = pr.repo_full_name
 	local owner, repo = pr.repo.owner, pr.repo.repo_name
-	if owner == "" or repo == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
-
 	local cache_key = string.format("github:review-context:%s:%s", repo_slug, tostring(pr.id))
 	opts = opts or {}
 	if not opts.force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -1141,6 +1009,7 @@ function M.fetch_context(pr, opts, on_done)
 		end
 		local pull_request
 		local reviewed_files = {}
+		local outdated_files = {}
 		for _, page in ipairs(pages) do
 			local data = json.safe_table(json.safe_table(page).data)
 			local current = json.nilify(json.safe_table(data.repository).pullRequest)
@@ -1152,6 +1021,8 @@ function M.fetch_context(pr, opts, on_done)
 			for _, file in ipairs(((current.files or {}).nodes or {})) do
 				if file.viewerViewedState == "VIEWED" then
 					reviewed_files[tostring(file.path)] = true
+				elseif file.viewerViewedState == "DISMISSED" then
+					outdated_files[tostring(file.path)] = true
 				end
 			end
 		end
@@ -1159,9 +1030,16 @@ function M.fetch_context(pr, opts, on_done)
 			on_done(nil, "Failed to fetch reviewed files")
 			return
 		end
-		pr.node_id = tostring(pull_request.id or "")
-		local context = { reviewed_files = reviewed_files }
-		cli.set_mem(cache_key, context, cli.cache_ttl())
+		-- Outdated files are compared from the commit of your last submitted review, if there is one.
+		local latest = json.safe_table(pull_request.viewerLatestReview)
+		local review_commit = json.safe_str(json.safe_table(latest.commit).oid)
+		if review_commit and latest.state ~= "PENDING" then
+			for path in pairs(outdated_files) do
+				outdated_files[path] = review_commit .. ":" .. path
+			end
+		end
+		local context = { reviewed_files = reviewed_files, outdated_files = outdated_files }
+		cli.set_cache(cache_key, context)
 		on_done(context, nil)
 	end, { action = "Fetch PR reviewed files", repo = repo_slug, number = pr.id })
 end

@@ -2,15 +2,17 @@
 [![Version](https://img.shields.io/github/v/tag/emrearmagan/atlas.nvim.svg)](https://github.com/emrearmagan/atlas.nvim/tags)
 [![CI](https://github.com/emrearmagan/atlas.nvim/actions/workflows/ci.yml/badge.svg)](https://github.com/emrearmagan/atlas.nvim/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/emrearmagan/atlas.nvim?style=flat-square&color=blue)](LICENSE)
+[![Playground](https://img.shields.io/badge/Playground-try_it-blue.svg)](https://playground.atlasnvim.dev)
 
-# Atlas.nvim
+# atlas.nvim
 
-Review pull requests and manage issues across GitHub, GitLab, Bitbucket and Jira without leaving your editor.
+Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure DevOps and Jira without leaving your editor.
 
 <p>
   <img alt="GitHub" src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white">
   <img alt="Bitbucket" src="https://img.shields.io/badge/Bitbucket-0052CC?style=flat-square&logo=bitbucket&logoColor=white">
   <img alt="GitLab" src="https://img.shields.io/badge/GitLab-FC6D26?style=flat-square&logo=gitlab&logoColor=white">
+  <img alt="Azure DevOps" src="https://img.shields.io/badge/Azure_DevOps-0078D7?style=flat-square">
   <img alt="Jira" src="https://img.shields.io/badge/Jira-0052CC?style=flat-square&logo=jira&logoColor=white">
 </p>
 
@@ -22,11 +24,17 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket and Jira
 **Quick links**
 
 - [Configuration](#configuration)
+- [Pull requests](#pulls)
+  - [GitHub](#github)
+  - [GitLab](#gitlab)
+  - [Bitbucket](#bitbucket)
+  - [Azure DevOps](#azure)
+- [Issues](#issues)
+  - [GitHub](#github-issues)
+  - [GitLab](#gitlab-issues)
+  - [Jira](#jira)
+  - [Azure DevOps](#azure-issues)
 - [Commands](#commands)
-- GitHub: [Pull requests](#github) · [Issues](#github-issues)
-- GitLab: [Pull requests](#gitlab) · [Issues](#gitlab-issues)
-- [Bitbucket](#bitbucket)
-- [Jira](#jira)
 
 ## Installation
 
@@ -37,7 +45,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket and Jira
 {
   "emrearmagan/atlas.nvim",
   dependencies = {
-    "nvim-tree/nvim-web-devicons", -- optional but recommended
+    "nvim-tree/nvim-web-devicons", -- optional but recommended; or "nvim-mini/mini.icons"
     "esmuellert/codediff.nvim", -- optional (PullRequest diff)
     "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
   },
@@ -67,11 +75,12 @@ require("atlas").setup({})
 <summary><strong>Requirements</strong></summary>
 
 - Neovim: `0.10+`
-- `git` and `curl` on `$PATH`
+- `git` and `curl` 7.83+ on `$PATH`
 - Jira: Jira Cloud REST API v3 (`*.atlassian.net`) or Jira Server REST API v2
 - Bitbucket: Bitbucket Cloud REST API 2.0 (`api.bitbucket.org`)
 - GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`
 - GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope
+- Azure DevOps: Personal Access Token (`dev.azure.com`)
 
 </details>
 
@@ -82,12 +91,15 @@ require("atlas").setup({})
 
 <img alt="AtlasDiff" src="https://github.com/user-attachments/assets/4f9f9628-fdad-492f-abe4-2b59a0f0f2e3">
 
-Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL directly. Atlas opens it in your configured diff viewer.
+Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL directly. It opens in your configured diff viewer.
 
 - Browse files, commits, hunks, and review history.
+- Review commit by commit or a range of commits.
 - Comment, suggest changes, manage threads, or leave notes.
 - Track tasks, checklists, and reviewed files.
 - Submit, approve, request changes, or merge.
+- Edit the pull request's files in a separate worktree, then commit and push them to its branch.
+- Apply review suggestions, one from the comment popup or several at once from the actions menu.
 
 > [!NOTE]
 > **Alternative viewers:** [CodeDiff](https://github.com/esmuellert/codediff.nvim) requires **v3.0.0 or newer**. [Diffview](https://github.com/sindrets/diffview.nvim) and [Diffview-plus](https://github.com/dlyongemallo/diffview-plus.nvim) are also supported. These viewers can display Atlas comment, task, and note overlays, but their integrations rely on plugin internals and may break after upstream changes.
@@ -109,8 +121,8 @@ For scripts, use `bin/atlas-notes`. Notes added there appear in AtlasDiff, CodeD
 ```sh
 ./bin/atlas-notes add \
   --target https://github.com/owner/repository/pull/123 \
-  --file lua/review_queue.lua --line 19 \
-  --context "local item = queue[index]" \
+  --commit 3f2a9c1e \
+  --file lua/review_queue.lua --start-line 19 \
   --type suggestion --body "Should this be a bool?"
 ```
 
@@ -122,7 +134,21 @@ My dotfiles include a [Pi extension that wraps this script](https://github.com/e
 
 Use your configured language servers for hover and go-to-definition on the new side of AtlasDiff or CodeDiff.
 
-Atlas uses a temporary worktree and removes it when the diff closes. Set `link` to symlink dependency folders from your local checkout. See [Pulls Configuration](#pulls-configuration) for all options.
+The diff uses a temporary worktree as the working directory of its tab, removed when the diff closes. Configure it under `pulls.worktree`, for example to reuse your dependencies and generate code for each review:
+
+```lua
+pulls = {
+  worktree = {
+    link = { "node_modules" },
+    on_create = function(ctx, done, write)
+      local function output(_, data)
+        if data then write(data) end
+      end
+      vim.system({ "npm", "run", "codegen" }, { cwd = ctx.dir, stdout = output, stderr = output }, done)
+    end,
+  },
+},
+```
 
 <img alt="lsp-support" src="https://github.com/user-attachments/assets/a5a51c9d-0fd7-4141-828f-fd433435dbaf" />
 
@@ -130,7 +156,7 @@ Atlas uses a temporary worktree and removes it when the diff closes. Set `link` 
 
 <img alt="repository" src="https://github.com/user-attachments/assets/2462e7ce-7e80-4d6c-badc-d2112c808e12" />
 
-Browse a repository's README, pull requests, issues, builds, branches, tags and releases. Use `:Atlas browse .` for the current repository, or pass a repository URL.
+Browse a repository's README, pull requests, issues, discussions, builds, branches, tags and releases. Use `:Atlas browse .` for the current repository, or pass a repository URL.
 
 ### Pipelines
 
@@ -143,7 +169,7 @@ Use `:Atlas pipelines <target>` with a branch name, PR URL or number (`123`, `#1
 <details>
 <summary><strong>Configuration</strong></summary>
 
-Atlas uses your provider's CI by default. Set `ci.backend` to use your own. For Bamboo on Bitbucket, use `require("atlas.pulls.pipelines.bamboo").new(opts)` with `host`, `user`, and `password`.
+Pipelines use your provider's CI by default. Set `ci.backend` to use your own. For Bamboo on Bitbucket, use `require("atlas.pulls.pipelines.bamboo").new(opts)` with `host`, `user`, and `password`.
 
 ```lua
 providers = {
@@ -151,8 +177,12 @@ providers = {
     ci = {
       backend = {
         fetch = function(context, opts, done)
-          -- Fetch pipelines with their stages and jobs.
+          -- Fetch the pull request's or branch's pipelines with their stages and jobs.
           done({}, nil)
+        end,
+        fetch_pipeline = function(context, pipeline, done)
+          -- Fetch one pipeline with its stages and jobs.
+          done(pipeline, nil)
         end,
         fetch_job = function(context, pipeline, job, done)
           -- Fetch the updated job, including any steps.
@@ -205,7 +235,7 @@ pulls = {
       id = "show_repo_status",
       label = "Show repository status",
       icon = "",
-      confirmation = true,
+      confirm = "Show repository status?",
       ---@param pr PullRequest
       ---@param ctx AtlasPullsCustomActionContext
       ---@param done fun(ok: boolean|nil, message: string|nil)
@@ -239,7 +269,6 @@ issues = {
       id = "copy_branch_name",
       label = "Copy branch name",
       icon = "",
-      confirmation = false,
       ---@param issue Issue
       ---@param ctx AtlasIssuesCustomActionContext
       ---@param done fun(ok: boolean|nil, message: string|nil)
@@ -269,7 +298,9 @@ done(true, "Checks passed")
   <img width="49%" alt="Create issue" src="https://github.com/user-attachments/assets/8fdc418c-2a29-4a8a-a748-a7daec021984">
 </p>
 
-Use `:Atlas create [pr|issue]` to create a pull request from the current branch or a new issue. For pull requests, Atlas can fill the description from your template or commits.
+Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
+
+While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Atlas provides these completions through an in-process language server named `atlas`. Issue and pull request items also carry their status icon and its highlight group in the keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`, `cmp.kind_hl_group`) read.
 
 ### Bookmarks
 
@@ -279,13 +310,15 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 
 ### Other features
 
-- Compare branches or commits with `:Atlas diff main...HEAD`.
+- Compare branches or commits with `:Atlas diff main...HEAD`, or review, stage and edit your uncommitted changes with `:Atlas diff`.
 - Search with GitHub queries or Jira JQL, with query completion.
 - Use Conventional Comments templates or define your own.
 - Save issue descriptions as templates and reuse them when creating issues.
 - Close or reopen GitHub/GitLab issues and change Jira workflow states.
-- Jump between linked issues and pull requests, or browse related issues and sub-issues.
-- Read GitHub and GitLab notifications, open the related item, and mark them as read or done.
+- Set GitHub issue types like Task, Bug or Feature.
+- Jump between linked issues and pull requests and back, or browse related issues and sub-issues.
+- See a GitHub PR's position in its stack (e.g. `2/5`) and step through the stack with `]s` / `[s`.
+- Read GitHub and GitLab notifications, open them in Atlas, and mark them as read or done.
 - Remap shortcuts or assign multiple keys to the same action.
 - Set local repository paths and PR templates per project.
 
@@ -296,11 +329,8 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 ```lua
 {
   ui = {
-    -- Set either to false to keep your existing statusline.
-    statusline = {
-      atlas = true, -- Dashboards, details, and other non-diff Atlas views.
-      diff = true, -- Diff and review views.
-    },
+    -- See Statusline below.
+    statusline = { ... },
     -- "auto", "default", "snacks", or "fzf-lua".
     picker = "auto",
     -- Make the main Atlas dashboard a listed buffer.
@@ -330,6 +360,15 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
+    ---@type AtlasAzureConfig
+    azure = {
+      base_url = "https://dev.azure.com/your-organization",
+      -- https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
+      -- Leave unset to use the Azure CLI instead.
+      token = vim.env.AZURE_DEVOPS_TOKEN,
+      cache_ttl = 300, -- Set to 0 to disable caching.
+    },
+
     ---@type AtlasJiraConfig
     jira = {
       base_url = "https://your-site.atlassian.net",
@@ -350,36 +389,61 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 }
 ```
 
-## Commands
+### Statusline
 
-- `:Atlas` - Pick a command
-- `:Atlas pulls [provider]` - Open a pull-request provider dashboard
-- `:Atlas issues [provider]` - Open an issue provider dashboard
-- `:Atlas review [pull-request-url]` - Review a pull request with the configured diff viewer
-- `:Atlas diff <target>` - Open a Git range or pull request with the configured diff viewer; a target is required
-- `:Atlas pipelines [target|.]` - Open pipelines by branch name, PR URL or number, or build URL; `.` uses the current branch
-- `:Atlas create [pr|issue]` - Create a pull request or issue
-- `:Atlas search [provider]` - Search configured pull-request and issue providers
-- `:Atlas open [target|.]` - Open a provider URL, Jira key, a PR/issue number in the current repository, or the current repository
-- `:Atlas browse [repository URL|.] [page]` - Open the repository browser, e.g. `:Atlas browse . branches`
-- `:Atlas notes [target]` - Inspect notes
-- `:Atlas clear [cache|notes|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, or starred items
-- `:Atlas logs` - Toggle Atlas logs
-- `:Atlas console` - Open the latest command output
+Atlas shows its own statusline in its windows. You can turn it off or change what it shows.
+
+```lua
+local components = require("atlas.ui.statusline.components")
+
+ui = {
+  statusline = {
+    -- false keeps your own statusline, a function decides per window.
+    enable = function(buf, win)
+      return vim.bo[buf].filetype ~= "atlas-ui.detail"
+    end,
+
+    -- Key hints for the current buffer, handy if you're new to Atlas.
+    show_hints = false,
+
+    -- Returning nil, or leaving layout unset, keeps the default.
+    layout = function(buf, win)
+      return {
+        components.user,
+        -- ctx has win, buf, user, pr, issue, list, diff and pipeline.
+        ---@param ctx AtlasStatuslineContext
+        function(ctx)
+          if ctx.pr then
+            -- A list of parts. Plain text or one { text, hl_group } work too. nil hides it.
+            return {
+              { text = "#" .. ctx.pr.id, hl_group = "AtlasFooterInfo" },
+              { text = ctx.pr.title },
+            }
+          end
+        end,
+        "%=", -- "%=" moves everything after it to the right.
+        components.version,
+        components.help,
+      }
+    end,
+  },
+},
+```
 
 ## Pulls
 
-Use `:Atlas pulls [provider]` to browse and manage pull requests from GitHub, Bitbucket, and GitLab.
+Use `:Atlas pulls [provider|.]` to browse and manage pull requests from GitHub, Bitbucket, GitLab, and Azure DevOps.
 Shared authentication and endpoints are configured in the top-level `providers` table.
 
 ### Pulls Configuration
 
 ```lua
 pulls = {
-  delete_notes = false, -- Delete notes after approval or merge.
+  delete_notes = false, -- Delete notes after approval, merge, or decline.
   default_merge_method = "merge", -- "merge" or "squash".
   default_delete_source_branch = false,
   git_transport = "https", -- "https" or "ssh" for Atlas-managed Git remotes.
+
 
   description = {
     include_summary = true,
@@ -398,10 +462,31 @@ pulls = {
     },
   },
 
+  -- Worktrees used by `diff.lsp` and edit mode.
+  worktree = {
+    dir = nil, -- Absolute path or fun(ctx): string|nil. Defaults to the Neovim cache.
+    link = {}, -- Folders symlinked from your checkout, e.g. { "node_modules", ".venv" }
+    on_create = nil, -- fun(ctx, done, write), runs once per new worktree; files open after done().
+  },
+
   diff = {
     -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
     open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
     comment_display = "virtual_lines", -- "virtual_lines" or compact "virtual_text" hints.
+    signs = {
+      comment = "┃", -- Lines with comments or notes.
+      changed = "»", -- Lines changed by other commits.
+      outdated = "~", -- Lines with outdated comments.
+      -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
+      added = "A",
+      modified = "M",
+      deleted = "D",
+      renamed = "R",
+      copied = "C",
+      type_changed = "T",
+      conflicted = "!",
+    },
+    winbar = true, -- File path breadcrumbs above the diff.
     review_panel = {
       hidden = true, -- Set false to show the review panel when a diff opens.
       height = 10,
@@ -414,18 +499,14 @@ pulls = {
       -- Back the new side of the diff with a detached worktree at the PR head so it is made of
       -- real files and your language servers attach to it (AtlasDiff and CodeDiff). Off by default.
       enabled = false,
-      -- Defaults to `stdpath("cache")/atlas/worktrees/<repo>/pr-<id>` (or `<repo>/<sha>` without a PR).
-      -- May be an absolute path, or a function receiving
-      -- { repo_root, repo_full_name, pr_id, head_sha, default } that returns a path or nil.
-      dir = nil,
-      -- Directories symlinked from your checkout into the worktree so servers can resolve
-      -- dependencies. These are the same directories on disk, not copies.
-      link = {}, -- e.g. { "node_modules", ".venv" }
     },
     explorer = {
       grouped = true, -- Group changed files by directory.
       hidden = false,
-      show_commits = false, -- Set true to show commits below changed files initially.
+      commits = {
+        hidden = true, -- Set false to show commits below changed files initially.
+        height = 35, -- Height in percent of the explorer column.
+      },
       width = 40,
       initial_focus = "explorer", -- "explorer" or "diff".
       preview = false, -- Show a file as soon as the explorer cursor moves onto it.
@@ -434,11 +515,13 @@ pulls = {
     },
   },
   repo_config = {
-    -- Maps `namespace/repo` to local paths. Used for checkout, diffs, and custom actions.
+    -- Local clones for checkout, diffs and custom actions. The current checkout is tried first.
+    -- Diffs of other repositories use a clone in the cache, removed after 30 days without a review.
     paths = {
-      ["your-workspace/*"] = "~/code/repos/*",
+      ["*/*"] = "~/code/*/*", -- owner/repo → ~/code/owner/repo
+      ["your-workspace/*"] = "~/work/*", -- your-workspace/api → ~/work/api
       ["your-workspace/atlas"] = "~/code/atlas",
-      ["group/subgroup/*"] = "~/code/subgroup/*",
+      ["group/subgroup/*"] = "~/code/subgroup/*", -- group/subgroup/app → ~/code/subgroup/app
     },
     settings = {
       ["your-workspace/atlas"] = {
@@ -609,9 +692,47 @@ pulls = {
 
 </details>
 
+<a id="azure"></a>
+
+<details>
+<summary><strong>Azure DevOps</strong></summary>
+
+[Full configuration](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/pulls/providers/azure/config.lua)
+
+```lua
+pulls = {
+  ---@type AtlasAzurePullsConfig
+  azure = {
+    ---@type AtlasAzurePullsViewConfig[]
+    views = {
+      {
+        name = "Reviewing",
+        key = "1",
+        layout = "grouped", -- "compact", "grouped", or "plain"
+        project = "YourProject",
+        repository = "YourRepository", -- Omit to include all repositories in the project.
+        -- current_repo = true, -- Limit this view to the local repository.
+        scope = "assigned_to_me",
+      },
+      {
+        name = "Created",
+        key = "2",
+        project = "YourProject",
+        scope = "created_by_me", -- Or "all".
+        extra_params = {
+          ["searchCriteria.targetRefName"] = "refs/heads/main",
+        },
+      },
+    },
+  },
+},
+```
+
+</details>
+
 ## Issues
 
-Use `:Atlas issues [provider]` to browse and manage Jira, GitHub, and GitLab issues.
+Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, and Azure DevOps issues.
 Shared authentication and endpoints are configured in the top-level `providers` table.
 
 ### Issue Configuration
@@ -622,6 +743,9 @@ issues = {
   custom_actions = {}, -- See :help atlas-custom-actions.
 }
 ```
+
+Issue views support `plain` and `compact` layouts. Jira also supports `board`, which
+groups the current page by workflow status.
 
 <a id="jira"></a>
 
@@ -642,7 +766,7 @@ issues = {
       {
         name = "My Board",
         key = "M",
-        layout = "plain",
+        layout = "board",
         jql = "project = KAN AND assignee = currentUser() ORDER BY updated DESC",
       },
       {
@@ -666,40 +790,75 @@ issues = {
     project_config = {
       -- The Jira custom field ID used for story points. Defaults to "customfield_10016".
       story_points_field = "customfield_10016",
-      -- Override issue type styles by name (case-insensitive).
+      -- Override issue type styles by name (lowercase).
       issue_types = {
         bug = { icon = "" },
         maintenance = { icon = "", hl_group = "AtlasTextWarning" },
         infrastructure = { icon = "󰒋", hl_group = "AtlasLogInfo" },
       },
-      -- Override icons by status name or category.
+      -- Icons for issue statuses and the transition picker; names override categories.
       status_icons = {
         new = "●",
         indeterminate = "",
         done = "",
         ["In Review"] = "",
+        ["Blocked"] = "",
       },
 
-      -- Custom fields to display per project; replace KAN with your project key.
-      KAN = {
-        customfield_10003 = {
-          name = "Approvers",
-          format = function(value)
-            if type(value) ~= "table" or #value == 0 then
-              return nil -- nil hides the field
-            end
-            return table.concat(value, ", ")
-          end,
-          hl_group = "AtlasChipActive",
-          display = "chip", -- "chip" or "table"
-        },
-      },
+      -- Fields and defaults per project; see "Project fields" below.
+      KAN = { ... },
     },
   },
 },
 ```
 
 <img alt="jira" src="https://github.com/user-attachments/assets/5268d7d7-b16d-4f1d-9650-87db31bf5a2d" />
+
+**Project fields**
+
+Custom fields to display go under `fields` in the project's entry, keyed by Jira field ID. Replace `KAN` with your project key.
+
+```lua
+KAN = {
+  fields = {
+    customfield_10003 = {
+      name = "Approvers", -- the field's label
+      format = function(value) -- what the detail panel shows
+        if type(value) ~= "table" or #value == 0 then
+          return nil -- nil hides the field
+        end
+        return table.concat(value, ", ")
+      end,
+      hl_group = "AtlasChipActive",
+      display = "chip", -- "chip" or "table"
+    },
+  },
+  -- Pre-fills new issues, with values as Jira shows them.
+  defaults = {
+    issue_type = "Story",
+    fields = {
+      priority = "High",
+      labels = { "backend" },
+      components = { "Backend", "Frontend" },
+      customfield_10050 = "Platform",
+    },
+  },
+},
+```
+
+To find out which custom fields your project has, expand the field names of any issue: `https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names`. `names` maps each field ID to its name, and `fields` holds the value `format` receives.
+
+If you came here to replace the browser with this plugin, here's a curl for you:
+
+```sh
+curl -s -u "you@example.com:your_jira_api_token" \
+  "https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names" \
+  | jq .names
+```
+
+Once you have the ID, use `jq .fields.customfield_10003` to see the value `format` receives.
+
+On Jira Server/Data Center, use `/rest/api/2/`, and with bearer auth `-H "Authorization: Bearer your_jira_api_token"`.
 
 </details>
 
@@ -741,13 +900,15 @@ issues = {
       key   = "S",      -- default
       label = "Search", -- default
       items = {
-        ["Bugs"]            = "is:issue is:open label:bug",
-        ["Recently closed"] = "is:issue is:closed author:@me sort:updated-desc",
+        ["Bugs"]              = "is:issue is:open type:Bug",
+        ["Good first issues"] = 'is:issue is:open label:"good first issue"',
+        ["Recently closed"]   = "is:issue is:closed author:@me sort:updated-desc",
       },
     },
   },
 },
 ```
+
 <img alt="github-issue" src="https://github.com/user-attachments/assets/109b9a2a-86f2-4867-86e2-ff6a0645ca29" />
 
 </details>
@@ -801,11 +962,75 @@ issues = {
 
 </details>
 
+<a id="azure-issues"></a>
+
+<details>
+<summary><strong>Azure DevOps Work Items</strong></summary>
+
+Uses the shared `providers.azure` authentication. Views use flat [WIQL queries](https://learn.microsoft.com/en-us/azure/devops/boards/queries/wiql-syntax?view=azure-devops).
+
+Azure supports both HTML and Markdown for work-item [descriptions](https://devblogs.microsoft.com/devops/markdown-support-arrives-for-work-items/) and [comments](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/get-comments?view=azure-devops-rest-7.1#commentformat). [Pandoc](https://pandoc.org) is needed to view and edit HTML as Markdown. Saving converted content switches it to Markdown permanently.
+
+[Full configuration](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/azure/config.lua)
+
+```lua
+issues = {
+  ---@type AtlasAzureIssuesConfig
+  azure = {
+    ---@type AtlasAzureIssuesViewConfig[]
+    views = {
+      {
+        name = "Assigned",
+        key = "1",
+        project = "YourProject",
+        -- current_repo = true, -- Use the project of the local repository instead of project.
+        search = [[
+          SELECT [System.Id] FROM WorkItems
+          WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me
+          ORDER BY [System.ChangedDate] DESC
+        ]],
+      },
+    },
+  },
+},
+```
+
+</details>
+
+## Highlights
+
+Atlas builds its `Atlas*` groups from your colorscheme, so it fits light and dark themes. Override any of them after `setup()`:
+
+```lua
+vim.api.nvim_set_hl(0, "AtlasTextMuted", { link = "Comment" })
+vim.api.nvim_set_hl(0, "AtlasFooterInfo", { fg = "#7aa2f7", bold = true })
+```
+
+See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua).
+
+## Commands
+
+- `:Atlas` - Pick a command
+- `:Atlas pulls [provider|.]` - Open a pull-request provider dashboard; `.` uses the current repository's provider
+- `:Atlas issues [provider|.]` - Open an issue provider dashboard; `.` uses the current repository's provider
+- `:Atlas review [pull-request-url|number|.]` - Review a pull request with the configured diff viewer; without an argument, pick one from the current repository; `.` reviews the current branch's pull request
+- `:Atlas diff [ref|base...head]` - Open a Git range with the configured diff viewer; a single ref compares it with your working tree, no argument shows your uncommitted changes
+- `:Atlas pipelines [target|.]` - Open pipelines by branch name, PR URL or number, or build URL; `.` uses the current branch
+- `:Atlas create pr` - Create a pull request from the current branch
+- `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
+- `:Atlas search [provider|.]` - Search configured pull-request and issue providers; `.` uses the current repository's provider
+- `:Atlas open [target|.]` - Open a provider URL, Jira key, or PR/issue number; `.` opens the current branch's pull request
+- `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
+- `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
+- `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
+- `:Atlas logs` - Toggle Atlas logs
+- `:Atlas console` - Open the latest command output
+
 ## Events
 
-Atlas emits these `User` events after the corresponding cleanup or setup has completed:
+These `User` events fire after the corresponding cleanup or setup has completed:
 
-- `AtlasUIClosed` for the main pulls/issues dashboard.
+- `AtlasUIClosed` for the pull request or issue dashboard.
 - `AtlasDiffOpened` and `AtlasDiffClosed` for diff sessions in AtlasDiff, CodeDiff, and Diffview.
 - `AtlasDiffFileChanged` when the current diff file changes in any of these viewers.
 
@@ -820,6 +1045,8 @@ keymaps = {
     close = "q", -- false would disable it
     next_item = "j",
     previous_item = "k",
+    previous_column = "h",
+    next_column = "l",
     first_item = "gg",
     last_item = "G",
     select = "<CR>",
@@ -830,8 +1057,12 @@ keymaps = {
       reply = "c",
       edit = "e",
       react = "gr",
+      toggle_resolved = "x",
+      apply_suggestion = "ga",
+      upvote = "gu", -- GitHub discussions only.
     },
     toggle_panel = "p",
+    cycle_layout = "t",
     toggle_fold = "za",
     toggle_all_folds = "zA",
     toggle_description_mode = "<leader>m",
@@ -852,7 +1083,7 @@ keymaps = {
     open_in_browser = "gx",
     open_references = "gl",
     copy_id = "y",
-    copy_url = "Y",
+    copy_url = "gy",
     show_details = "K",
     search = "?",
     edit_search = "i",
@@ -871,11 +1102,28 @@ keymaps = {
     edit_issue = "ge",
     create_issue = "c",
   },
+  editor = {
+    assignees = "ga",
+    labels = "gl", -- GitHub and GitLab only.
+    milestone = "gm", -- GitHub and GitLab only.
+    reporter = "gR", -- Jira only.
+    reviewers = "gr", -- Pull requests only.
+    base = "gb", -- Pull requests only.
+    draft = "gD", -- Pull requests only.
+    issue_type = "gt", -- Jira, Azure DevOps and GitHub only.
+    fields = "gf", -- Jira only.
+    templates = "gT",
+    delete_template = "<C-d>",
+  },
   pulls = {
     open_diff = "gd",
     checkout = "gc",
     open_repository = "o",
     edit_pr = "ge",
+    stack = {
+      next = "]s",
+      prev = "[s",
+    },
     review = {
       show_details = "K", -- File/commit details.
       toggle_file_reviewed = "-",
@@ -884,27 +1132,35 @@ keymaps = {
       submit_review = "<leader>gs",
       add_task = "<leader>t",
       comment_templates = "gT",
-      toggle_resolved = "x",
       next_comment = "]c",
       prev_comment = "[c",
+      next_unresolved = "]x",
+      prev_unresolved = "[x",
       next_note = "]n",
       prev_note = "[n",
+      next_commit = "]r",
+      prev_commit = "[r",
       add_comment = "c",
       submit_comment = "C",
       add_suggestion = "s",
       submit_suggestion = "S",
       add_note = "<leader>n",
+      note_type = "!",
       view = {
         external_help = "gA", -- External diff viewer help.
         toggle_review_panel = "gR",
         toggle_detail_panel = "gD",
         toggle_comments = "gH",
+        toggle_edit = "gE",
       },
       explorer = {
         toggle_commits = "gC",
         next_unreviewed_file = "]u",
         prev_unreviewed_file = "[u",
         find_file = "<leader>f",
+      },
+      panel = {
+        cycle_filter = "f",
       },
       -- Built-in navigation; external viewers use their own keys.
       atlas = {
@@ -913,6 +1169,7 @@ keymaps = {
         toggle_explorer = "<leader>b",
         focus_explorer = "<leader>e",
         open_file = "gf",
+        discard_changes = "X",
         toggle_view_mode = "i",
         next_hunk = "]h",
         prev_hunk = "[h",
@@ -926,11 +1183,16 @@ keymaps = {
       show_history = "gH",
       toggle_raw_logs = "gL",
       toggle_auto_refresh = "gR",
+      toggle_config = "gC",
     },
     filters = {
       open = "gpo",
       merged = "gpm",
       declined = "gpd",
+    },
+    merge = {
+      method = "gm",
+      delete_branch = "gd",
     },
   },
 },

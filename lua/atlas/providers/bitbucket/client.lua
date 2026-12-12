@@ -27,10 +27,9 @@ function M.get_auth()
 	return user, token, nil
 end
 
----@param headers table|nil
 ---@param has_body boolean
 ---@return table<string, string>|nil, string|nil
-local function build_headers(headers, has_body)
+local function build_headers(has_body)
 	local user, token, auth_err = M.get_auth()
 	if auth_err then
 		local err = sanitize_error(auth_err)
@@ -39,11 +38,11 @@ local function build_headers(headers, has_body)
 	end
 
 	local auth = vim.base64.encode(string.format("%s:%s", user, token))
-	return vim.tbl_extend("force", {
+	return {
 		Authorization = "Basic " .. auth,
 		["Content-Type"] = has_body and "application/json" or nil,
 		Accept = "application/json",
-	}, headers or {})
+	}
 end
 
 ---@param url string
@@ -71,24 +70,25 @@ local function log_request(method, url, ctx)
 end
 
 ---@return number
-function M.cache_ttl()
+local function cache_ttl()
 	local bb = config.provider_options("bitbucket")
 	return tonumber(bb and bb.cache_ttl) or 300
 end
 
-function M.clear_cache()
-	memory_cache.clear_prefix("bitbucket:")
-	cache.clear_prefix("bitbucket:prs:")
+---@param key string
+---@return string
+local function cache_key(key)
+	return "bitbucket:" .. key
 end
 
 ---@param key string
 ---@return any|nil, boolean
 function M.get_cache(key)
-	if M.cache_ttl() <= 0 then
+	if cache_ttl() <= 0 then
 		return nil, false
 	end
 
-	local entry = memory_cache.get(key)
+	local entry = memory_cache.get(cache_key(key))
 	if not entry then
 		return nil, false
 	end
@@ -100,20 +100,20 @@ end
 ---@param value any
 ---@param ttl number|nil
 function M.set_cache(key, value, ttl)
-	if M.cache_ttl() <= 0 then
+	if cache_ttl() <= 0 then
 		return
 	end
-	memory_cache.set(key, value, ttl or M.cache_ttl())
+	memory_cache.set(cache_key(key), value, ttl or cache_ttl())
 end
 
 ---@param key string
 ---@return any|nil, boolean
 function M.get_persistent_cache(key)
-	if M.cache_ttl() <= 0 then
+	if cache_ttl() <= 0 then
 		return nil, false
 	end
 
-	local entry = cache.get(key)
+	local entry = cache.get(cache_key(key))
 	if not entry or entry.value == nil then
 		return nil, false
 	end
@@ -124,10 +124,15 @@ end
 ---@param value any
 ---@param ttl number|nil
 function M.set_persistent_cache(key, value, ttl)
-	if M.cache_ttl() <= 0 then
+	if cache_ttl() <= 0 then
 		return
 	end
-	cache.set(key, value, ttl or M.cache_ttl())
+	cache.set(cache_key(key), value, ttl or cache_ttl())
+end
+
+function M.clear_cache()
+	memory_cache.clear_prefix(cache_key(""))
+	cache.clear_prefix(cache_key(""))
 end
 
 ---@param result table
@@ -147,22 +152,32 @@ end
 
 ---@param method string "GET"|"POST"|"PUT"|"DELETE"
 ---@param url string Full URL or endpoint
----@param headers table|nil Optional headers (will merge with auth headers)
----@param body string|nil Optional JSON body
+---@param data table|nil JSON body
 ---@param callback fun(result: table|nil, err: string|nil)
 ---@param ctx table|nil
 ---@return { job_id: integer, cancel: fun() }|nil
-function M.request(method, url, headers, body, callback, ctx)
-	local request_headers, auth_err = build_headers(headers, body ~= nil)
+function M.request(method, url, data, callback, ctx)
+	local request_headers, auth_err = build_headers(data ~= nil)
 	if auth_err then
 		callback(nil, auth_err)
 		return nil
 	end
 
+	local body = data and vim.json.encode(data)
 	local full_url = request_url(url)
 	local message, log = log_request(method, full_url, ctx)
 
 	return http.curl_request(method, full_url, request_headers, body, function(result, err)
+		if result then
+			local api_err = api_error_message(result)
+			if api_err then
+				api_err = sanitize_error(api_err)
+				logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = api_err }))
+				callback(nil, api_err)
+				return
+			end
+		end
+
 		if err then
 			local safe_err = sanitize_error(err)
 			logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = safe_err }))
@@ -179,14 +194,9 @@ function M.request(method, url, headers, body, callback, ctx)
 			return
 		end
 
-		local api_err = api_error_message(result)
-		if api_err then
-			api_err = sanitize_error(api_err)
-			logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = api_err }))
-			callback(nil, api_err)
-			return
+		if method ~= "GET" then
+			M.clear_cache()
 		end
-
 		callback(result, nil)
 	end)
 end
@@ -204,7 +214,7 @@ function M.fetch_all_values(url, on_done, ctx)
 		if cancelled then
 			return
 		end
-		current = M.request("GET", page_url, nil, nil, function(result, err)
+		current = M.request("GET", page_url, nil, function(result, err)
 			if cancelled then
 				return
 			end
@@ -236,12 +246,11 @@ end
 ---@param method string "GET"|"POST"|"PUT"|"DELETE"
 ---@param url string Full URL or endpoint
 ---@param headers table|nil Optional headers (will merge with auth headers)
----@param body string|nil Optional body
 ---@param callback fun(text: string|nil, err: string|nil, status?: integer)
 ---@param ctx table|nil
 ---@return { job_id: integer, cancel: fun() }|nil
-function M.request_text(method, url, headers, body, callback, ctx)
-	local request_headers, auth_err = build_headers(headers, body ~= nil)
+function M.request_text(method, url, headers, callback, ctx)
+	local request_headers, auth_err = build_headers(false)
 	if auth_err then
 		callback(nil, auth_err)
 		return nil
@@ -250,7 +259,8 @@ function M.request_text(method, url, headers, body, callback, ctx)
 	local full_url = request_url(url)
 	local message, log = log_request(method, full_url, ctx)
 
-	return http.curl_text_request(method, full_url, request_headers, body, function(text, err, status)
+	request_headers = vim.tbl_extend("force", request_headers, headers or {})
+	return http.curl_text_request(method, full_url, request_headers, nil, function(text, err, status)
 		if err then
 			local safe_err = sanitize_error(err)
 			logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = safe_err }))
@@ -258,6 +268,9 @@ function M.request_text(method, url, headers, body, callback, ctx)
 			return
 		end
 
+		if method ~= "GET" then
+			M.clear_cache()
+		end
 		callback(text, nil, status)
 	end)
 end

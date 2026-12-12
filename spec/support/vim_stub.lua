@@ -52,8 +52,8 @@ _G.vim = {
 	-- Sentinel used by the Neovim C layer for JSON null / GraphQL null values.
 	NIL = {},
 	o = { background = "dark" },
+	g = {},
 	deepcopy = deepcopy,
-	inspect = json_encode,
 
 	split = function(s, sep, opts)
 		local plain = opts and opts.plain
@@ -83,9 +83,16 @@ _G.vim = {
 	schedule = function(fn)
 		fn()
 	end,
+	schedule_wrap = function(fn)
+		return fn
+	end,
 
 	trim = function(value)
 		return value:match("^%s*(.-)%s*$")
+	end,
+
+	pesc = function(value)
+		return (value:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"))
 	end,
 
 	fs = {
@@ -95,22 +102,31 @@ _G.vim = {
 		dirname = function(path)
 			return path:match("^(.+)/[^/]*$") or (path:sub(1, 1) == "/" and "/" or ".")
 		end,
+		joinpath = function(...)
+			return (table.concat({ ... }, "/"):gsub("//+", "/"))
+		end,
+		normalize = function(path)
+			return (path:gsub("^~", os.getenv("HOME") or ""))
+		end,
+	},
+
+	lsp = {
+		protocol = {
+			CompletionItemKind = { Text = 1, Reference = 18 },
+			ErrorCodes = { MethodNotFound = -32601, InternalError = -32603, RequestCancelled = -32800 },
+			Methods = {
+				initialize = "initialize",
+				shutdown = "shutdown",
+				exit = "exit",
+				dollar_cancelRequest = "$/cancelRequest",
+				textDocument_completion = "textDocument/completion",
+			},
+		},
 	},
 
 	filetype = {
 		match = function()
 			return nil
-		end,
-	},
-
-	treesitter = {
-		language = {
-			get_lang = function(filetype)
-				return filetype
-			end,
-		},
-		get_string_parser = function()
-			error("No Tree-sitter parsers in the test environment")
 		end,
 	},
 
@@ -126,17 +142,22 @@ _G.vim = {
 		nvim_create_autocmd = function()
 			return 1
 		end,
-
-		nvim_set_hl = function() end,
-		nvim_get_hl = function()
-			return {}
-		end,
 	},
 
 	tbl_map = function(fn, values)
 		local out = {}
 		for key, value in pairs(values) do
 			out[key] = fn(value)
+		end
+		return out
+	end,
+
+	tbl_filter = function(fn, values)
+		local out = {}
+		for _, value in ipairs(values) do
+			if fn(value) then
+				table.insert(out, value)
+			end
 		end
 		return out
 	end,

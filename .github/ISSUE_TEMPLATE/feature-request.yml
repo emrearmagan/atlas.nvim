@@ -1,8 +1,6 @@
 name: Feature request
 description: Suggest an improvement or new capability for Atlas.nvim
-title: "[Feature]: "
-labels:
-  - enhancement
+type: Feature
 body:
   - type: markdown
     attributes:

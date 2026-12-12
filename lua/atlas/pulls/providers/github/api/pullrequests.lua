@@ -1,24 +1,44 @@
 local M = {}
 
 local cli = require("atlas.providers.github.client")
+local create_remotes = require("atlas.pulls.create.remotes")
 local mapper = require("atlas.pulls.providers.github.api.mapper")
 local json = require("atlas.core.json")
 local request_scope = require("atlas.core.requests")
 local reviews_api = require("atlas.pulls.providers.github.api.reviews")
 
----@param repo string
----@param number integer|string
-local function invalidate_details(repo, number)
-	cli.delete_mem(string.format("github:pr:%s:%s", repo, tostring(number)))
-end
+local STACK_SUMMARY_FIELDS = [[
+  stackEntry {
+    position
+    stack { size }
+  }
+]]
+
+local STACK_DETAIL_FIELDS = [[
+      stackEntry {
+        position
+        stack {
+          size
+          entries(first: 50) {
+            nodes {
+              position
+              pullRequest { number }
+            }
+          }
+        }
+      }
+]]
 
 local GET_PR_GQL = [[
 query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       viewerSubscription body
+      viewerCanEnableAutoMerge viewerCanDisableAutoMerge
+      reactionGroups { content viewerHasReacted reactors(first: 10) { totalCount nodes { ... on User { login name } ... on Bot { login } } } }
       labels(first: 100) { nodes { name color } }
       assignees(first: 10) { nodes { id login name } }
+%s
     }
   }
 }
@@ -31,13 +51,50 @@ fragment PullRequestFields on PullRequest {
   additions deletions
   author { login ... on User { name } }
   headRefName baseRefName headRefOid baseRefOid
+  headRepository { nameWithOwner }
   totalCommentsCount
+  autoMergeRequest { mergeMethod }
   repository { name nameWithOwner url sshUrl }
-  commits(last: 1) {
-    nodes { commit { statusCheckRollup { state } } }
+%s
+%s
+}
+]]
+
+local MERGE_MESSAGE_GQL = [[
+query($owner: String!, $repo: String!, $number: Int!, $mergeType: PullRequestMergeMethod!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      viewerMergeHeadlineText(mergeType: $mergeType)
+      viewerMergeBodyText(mergeType: $mergeType)
+    }
   }
 }
 ]]
+
+-- GitHub's stacked pull request API, including `stackEntry`, is available on
+-- github.com but not on GitHub Enterprise Server. Omit the fields there so the
+-- query remains valid.
+---@param detail boolean
+---@return string
+local function stack_fields(detail)
+	if cli.is_enterprise_server() then
+		return ""
+	end
+	return detail and STACK_DETAIL_FIELDS or STACK_SUMMARY_FIELDS
+end
+
+---@return string
+local function check_status_fields()
+	if cli.is_enterprise_server() then
+		return "  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+	end
+	return "  statusCheckRollup { state }"
+end
+
+---@return string
+local function pull_request_fields_gql()
+	return string.format(PULL_REQUEST_FIELDS_GQL, check_status_fields(), stack_fields(false))
+end
 
 local SEARCH_GQL = [[
 query(
@@ -74,7 +131,12 @@ query(
     pageInfo { hasNextPage endCursor }
   }
 }
-]] .. PULL_REQUEST_FIELDS_GQL
+]]
+
+---@return string
+local function search_gql()
+	return SEARCH_GQL .. "\n" .. pull_request_fields_gql()
+end
 
 ---@param queries string[]
 ---@param opts PullsFetchOpts
@@ -90,7 +152,7 @@ function M.fetch_search(queries, opts, on_done)
 	)
 
 	if not opts.force_refresh then
-		local cached, ok = cli.get_cache(cache_key)
+		local cached, ok = cli.get_persistent_cache(cache_key)
 		if ok then
 			---@cast cached PullsPage
 			on_done(cached, nil)
@@ -102,7 +164,7 @@ function M.fetch_search(queries, opts, on_done)
 		"api",
 		"graphql",
 		"-f",
-		"query=" .. vim.trim(SEARCH_GQL),
+		"query=" .. vim.trim(search_gql()),
 		"-f",
 		"query1=" .. (queries[1] or ""),
 		"-f",
@@ -147,7 +209,7 @@ function M.fetch_search(queries, opts, on_done)
 			next_cursor = nil
 		end
 		local page = { items = pulls, next_cursor = next_cursor, total_pages = total_pages }
-		cli.set_cache(cache_key, page)
+		cli.set_persistent_cache(cache_key, page)
 		on_done(page, nil)
 	end, {
 		action = "Search PRs",
@@ -200,7 +262,7 @@ function M.fetch_by_refs(refs, _, on_done)
 		"query(%s) {\n%s\n}\n%s",
 		table.concat(variables, ", "),
 		table.concat(selections, "\n"),
-		PULL_REQUEST_FIELDS_GQL
+		pull_request_fields_gql()
 	)
 	table.insert(args, "-f")
 	table.insert(args, "query=" .. query)
@@ -225,19 +287,25 @@ function M.fetch_by_refs(refs, _, on_done)
 	})
 end
 
----@param owner string
----@param repo string
----@param number number|string
+---@param ref PullRequestRef
+---@param opts PullsFetchOpts|nil
 ---@param on_done fun(details: PullRequestDetails|nil, err: string|nil)
----@param opts { force_refresh?: boolean }|nil
 ---@return { job_id: integer, cancel: fun() }|nil
-function M.get_pr(owner, repo, number, on_done, opts)
+function M.fetch_pullrequest(ref, opts, on_done)
 	opts = opts or {}
-	local repo_slug = string.format("%s/%s", owner, repo)
+	local repo_slug = ref.repo_full_name
+	local owner, repo = repo_slug:match("^([^/]+)/(.+)$")
+	if owner == nil or repo == nil then
+		vim.schedule(function()
+			on_done(nil, "Missing repository info")
+		end)
+		return nil
+	end
+	local number = ref.id
 	local cache_key = string.format("github:pr:%s:%s", repo_slug, tostring(number))
 
 	if not opts.force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
+		local cached, ok = cli.get_cache(cache_key)
 		if ok then
 			on_done(cached, nil)
 			return nil
@@ -248,7 +316,7 @@ function M.get_pr(owner, repo, number, on_done, opts)
 		"api",
 		"graphql",
 		"-f",
-		"query=" .. vim.trim(GET_PR_GQL),
+		"query=" .. vim.trim(string.format(GET_PR_GQL, stack_fields(true))),
 		"-f",
 		"owner=" .. owner,
 		"-f",
@@ -269,7 +337,7 @@ function M.get_pr(owner, repo, number, on_done, opts)
 		end
 
 		local details = mapper.to_pull_request_details(pr_raw)
-		cli.set_mem(cache_key, details, cli.cache_ttl())
+		cli.set_cache(cache_key, details)
 		on_done(details, nil)
 	end, {
 		action = "Fetch PR details",
@@ -278,64 +346,16 @@ function M.get_pr(owner, repo, number, on_done, opts)
 	})
 end
 
----@param pr PullRequest
----@param opts { force_refresh: boolean|nil }|nil
----@param on_done fun(description: string|nil, err: string|nil)
----@return { cancel: fun() }|nil
-function M.get_description(pr, opts, on_done)
-	local repo_slug = pr.repo_full_name or ""
-	if repo_slug == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo")
-		end)
-		return nil
-	end
-
-	local cache_key = string.format("github:desc:%s:%s", repo_slug, tostring(pr.id))
-	opts = opts or {}
-
-	if not opts.force_refresh then
-		local cached, ok = cli.get_mem(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
-
-	return cli.gh({
-		"pr",
-		"view",
-		tostring(pr.id),
-		"--repo",
-		repo_slug,
-		"--json",
-		"body",
-	}, function(result, err)
-		if err or type(result) ~= "table" then
-			on_done(nil, err or "Failed to fetch description")
-			return
-		end
-		local body = tostring(result.body or "")
-		cli.set_mem(cache_key, body)
-		on_done(body, nil)
-	end, {
-		action = "Fetch PR description",
-		repo = repo_slug,
-		number = pr.id,
-	})
-end
-
 ---@param pr GitHubPullRequest
 ---@param subscribed boolean
 ---@param on_done fun(subscribed: boolean|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.set_subscription(pr, subscribed, on_done)
-	local node_id = pr.node_id or ""
 	local state = subscribed and "SUBSCRIBED" or "UNSUBSCRIBED"
 	local gql =
 		"mutation($id: ID!, $state: SubscriptionState!) { updateSubscription(input: { subscribableId: $id, state: $state }) { subscribable { ... on PullRequest { viewerSubscription } } } }"
 	return cli.gh(
-		{ "api", "graphql", "-F", "id=" .. node_id, "-f", "state=" .. state, "-f", "query=" .. gql },
+		{ "api", "graphql", "-F", "id=" .. pr.node_id, "-f", "state=" .. state, "-f", "query=" .. gql },
 		function(_, err)
 			if err then
 				on_done(nil, err)
@@ -390,82 +410,11 @@ function M.reopen(pr, on_done)
 end
 
 ---@param pr PullRequest
----@param adds string[]
----@param removes string[]
----@param on_done fun(ok: boolean, err: string|nil)
----@return { cancel: fun() }|nil
-function M.update_assignees(pr, adds, removes, on_done)
-	local args = { "pr", "edit", tostring(pr.id), "--repo", pr.repo_full_name }
-	for _, login in ipairs(adds) do
-		table.insert(args, "--add-assignee")
-		table.insert(args, login)
-	end
-	for _, login in ipairs(removes) do
-		table.insert(args, "--remove-assignee")
-		table.insert(args, login)
-	end
-	return cli.gh(args, function(_, err)
-		if not err then
-			invalidate_details(pr.repo_full_name, pr.id)
-		end
-		on_done(not err, err)
-	end, {
-		action = "Update PR assignees",
-		repo = pr.repo_full_name,
-		number = pr.id,
-		added = #adds,
-		removed = #removes,
-	})
-end
-
----@param pr PullRequest
----@param title string
----@param on_done fun(ok: boolean, err: string|nil)
----@return { cancel: fun() }|nil
-function M.update_title(pr, title, on_done)
-	local repo_slug = pr.repo_full_name or ""
-	if repo_slug == "" then
-		vim.schedule(function()
-			on_done(false, "Missing repo")
-		end)
-		return nil
-	end
-
-	return cli.gh({
-		"pr",
-		"edit",
-		tostring(pr.id),
-		"--repo",
-		repo_slug,
-		"--title",
-		title,
-	}, function(_, err)
-		if err then
-			on_done(false, err)
-			return
-		end
-		invalidate_details(repo_slug, pr.id)
-		on_done(true, nil)
-	end, {
-		action = "Update PR title",
-		repo = repo_slug,
-		number = pr.id,
-	})
-end
-
----@param pr PullRequest
 ---@param draft boolean
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.set_draft(pr, draft, on_done)
-	local repo_slug = pr.repo_full_name or ""
-	if repo_slug == "" then
-		vim.schedule(function()
-			on_done(false, "Missing repo")
-		end)
-		return nil
-	end
-
+	local repo_slug = pr.repo_full_name
 	local args = {
 		"pr",
 		"ready",
@@ -482,7 +431,6 @@ function M.set_draft(pr, draft, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_details(repo_slug, pr.id)
 		on_done(true, nil)
 	end, {
 		action = draft and "Convert PR to draft" or "Mark PR ready for review",
@@ -492,50 +440,10 @@ function M.set_draft(pr, draft, on_done)
 end
 
 ---@param pr PullRequest
----@param description string
----@param on_done fun(ok: boolean, err: string|nil)
----@return { cancel: fun() }|nil
-function M.update_description(pr, description, on_done)
-	local repo_slug = pr.repo_full_name or ""
-	if repo_slug == "" then
-		vim.schedule(function()
-			on_done(false, "Missing repo")
-		end)
-		return nil
-	end
-
-	return cli.gh({
-		"pr",
-		"edit",
-		tostring(pr.id),
-		"--repo",
-		repo_slug,
-		"--body",
-		description,
-	}, function(_, err)
-		if err then
-			on_done(false, err)
-			return
-		end
-		invalidate_details(repo_slug, pr.id)
-		cli.delete_mem(string.format("github:desc:%s:%s", repo_slug, tostring(pr.id)))
-		on_done(true, nil)
-	end, {
-		action = "Update PR description",
-		repo = repo_slug,
-		number = pr.id,
-	})
-end
-
----@param pr PullRequest
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.decline(pr, on_done)
-	local repo_slug = pr.repo_full_name or ""
-	if repo_slug == "" then
-		on_done(false, "Missing repo")
-		return nil
-	end
+	local repo_slug = pr.repo_full_name
 	return cli.gh({
 		"pr",
 		"close",
@@ -547,7 +455,6 @@ function M.decline(pr, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_details(repo_slug, pr.id)
 		on_done(true, nil)
 	end, {
 		action = "Decline PR",
@@ -556,25 +463,29 @@ function M.decline(pr, on_done)
 	})
 end
 
+---@param slug string
+---@param err string|nil
+---@return string|nil
+local function reviewer_candidates_error(slug, err)
+	local text = tostring(err or "")
+	if text:match("403") or text:lower():match("push access") then
+		return "Reviewer suggestions require push access to " .. slug
+	end
+	return err
+end
+
 ---@param opts { repo_slug: string, pr: PullRequest|nil }
 ---@param on_done fun(reviewers: PullsReviewerCandidate[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_reviewer_candidates(opts, on_done)
-	local slug = tostring(opts.repo_slug or "")
-	if slug == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repo slug")
-		end)
-		return nil
-	end
-
+	local slug = opts.repo_slug
 	local starts = {
 		collaborators = function(done)
 			return cli.gh(
 				{ "api", "--paginate", "--slurp", string.format("repos/%s/collaborators?per_page=100", slug) },
 				function(result, err)
 					if err or type(result) ~= "table" then
-						done(nil, err or "Failed to fetch repository collaborators")
+						done(nil, reviewer_candidates_error(slug, err) or "Failed to fetch repository collaborators")
 						return
 					end
 					done(result, nil)
@@ -640,14 +551,7 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.update_reviewers(pr, selected, original, on_done)
-	local repo_slug = pr.repo_full_name or ""
-	if repo_slug == "" then
-		vim.schedule(function()
-			on_done(false, "Missing repo")
-		end)
-		return nil
-	end
-
+	local repo_slug = pr.repo_full_name
 	local selected_set = {}
 	for _, reviewer in ipairs(selected) do
 		selected_set[reviewer.provider_id] = true
@@ -692,11 +596,6 @@ function M.update_reviewers(pr, selected, original, on_done)
 			on_done(false, err)
 			return
 		end
-		invalidate_details(repo_slug, pr.id)
-		cli.delete_mem(string.format("github:review-context:%s:%s", repo_slug, tostring(pr.id)))
-		cli.delete_mem(string.format("github:review-details:%s:%s", repo_slug, tostring(pr.id)))
-		cli.delete_mem(string.format("github:reviewers:%s:%s", repo_slug, tostring(pr.id)))
-		cli.delete_mem(string.format("github:merge-checks:%s:%s", repo_slug, tostring(pr.id)))
 		on_done(true, nil)
 	end, {
 		action = "Update PR reviewers",
@@ -752,12 +651,6 @@ function M.update_pr(pr, opts, on_done)
 	if #args > 5 then
 		updates[#updates + 1] = function(done)
 			return cli.gh(args, function(_, err)
-				if not err then
-					invalidate_details(pr.repo_full_name, pr.id)
-					if opts.body ~= nil then
-						cli.delete_mem(string.format("github:desc:%s:%s", pr.repo_full_name, tostring(pr.id)))
-					end
-				end
 				done(not err, err)
 			end, context)
 		end
@@ -785,9 +678,6 @@ function M.update_pr(pr, opts, on_done)
 		end
 		updates[#updates + 1] = function(done)
 			return cli.gh(fields, function(_, err)
-				if not err then
-					invalidate_details(pr.repo_full_name, pr.id)
-				end
 				done(not err, err)
 			end, context)
 		end
@@ -825,13 +715,8 @@ end
 ---@param on_done fun(result: PullsCreatePRResult|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.create_pr(opts, on_done)
-	local slug = tostring(opts.repo_slug or "")
-	if slug == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository slug")
-		end)
-		return nil
-	end
+	local slug = opts.repo_slug
+	local head = create_remotes.head_ref(slug, opts.head_repo_slug, tostring(opts.head or ""))
 
 	local args = {
 		"pr",
@@ -839,7 +724,7 @@ function M.create_pr(opts, on_done)
 		"--repo",
 		slug,
 		"--head",
-		opts.head,
+		head,
 		"--base",
 		opts.base,
 		"--title",
@@ -886,13 +771,6 @@ end
 ---@param on_done fun(labels: PullsLabel[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.list_labels(slug, on_done)
-	if slug == "" then
-		vim.schedule(function()
-			on_done(nil, "Missing repository slug")
-		end)
-		return nil
-	end
-
 	return cli.gh({
 		"api",
 		"--paginate",
@@ -923,42 +801,73 @@ function M.list_labels(slug, on_done)
 	})
 end
 
----@param slug string
----@param number integer|string
----@param diff { add?: string[], remove?: string[] }
+---@param pr PullRequest
+---@param opts PullsMergeOpts
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
-function M.update_labels(slug, number, diff, on_done)
-	local adds = diff.add or {}
-	local removes = diff.remove or {}
-	if #adds == 0 and #removes == 0 then
-		on_done(true, nil)
-		return nil
+function M.enable_auto_merge(pr, opts, on_done)
+	local args = { "pr", "merge", tostring(pr.id), "--auto", "--repo", pr.repo_full_name, "--" .. opts.method }
+	if opts.subject ~= nil then
+		vim.list_extend(args, { "--subject", opts.subject })
 	end
-
-	local args = { "pr", "edit", tostring(number), "--repo", slug }
-	for _, v in ipairs(adds) do
-		table.insert(args, "--add-label")
-		table.insert(args, tostring(v))
+	if opts.body ~= nil then
+		vim.list_extend(args, { "--body", opts.body })
 	end
-	for _, v in ipairs(removes) do
-		table.insert(args, "--remove-label")
-		table.insert(args, tostring(v))
-	end
-
 	return cli.gh(args, function(_, err)
-		if err then
-			on_done(false, err)
+		on_done(not err, err)
+	end, { action = "Enable auto-merge", repo = pr.repo_full_name, number = pr.id })
+end
+
+---@param pr PullRequest
+---@param on_done fun(ok: boolean, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.disable_auto_merge(pr, on_done)
+	local args = { "pr", "merge", tostring(pr.id), "--disable-auto", "--repo", pr.repo_full_name }
+	return cli.gh(args, function(_, err)
+		on_done(not err, err)
+	end, { action = "Disable auto-merge", repo = pr.repo_full_name, number = pr.id })
+end
+
+---@param pr PullRequest
+---@param method AtlasMergeMethod
+---@param on_done fun(message: { title: string, body: string }|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_merge_message(pr, method, on_done)
+	local owner, repo = pr.repo.owner, pr.repo.repo_name
+
+	return cli.gh({
+		"api",
+		"graphql",
+		"-f",
+		"query=" .. vim.trim(MERGE_MESSAGE_GQL),
+		"-f",
+		"owner=" .. owner,
+		"-f",
+		"repo=" .. repo,
+		"-F",
+		"number=" .. tostring(pr.id),
+		"-f",
+		"mergeType=" .. method:upper(),
+	}, function(result, err)
+		if err or type(result) ~= "table" then
+			on_done(nil, err or "Failed to fetch merge message")
 			return
 		end
-		invalidate_details(slug, number)
-		on_done(true, nil)
+
+		local repository = json.safe_table(result.data.repository)
+		local pull = json.nilify(repository.pullRequest)
+		if not pull then
+			on_done(nil, "Pull request not found")
+			return
+		end
+
+		local headline = json.safe_str(pull.viewerMergeHeadlineText)
+		local body = json.safe_str(pull.viewerMergeBodyText)
+		on_done({ title = headline or pr.title, body = body or "" }, nil)
 	end, {
-		action = "Update PR labels",
-		repo = slug,
-		number = number,
-		added = #adds,
-		removed = #removes,
+		action = "Fetch merge message",
+		repo = pr.repo_full_name,
+		number = pr.id,
 	})
 end
 

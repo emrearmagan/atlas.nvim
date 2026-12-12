@@ -59,6 +59,11 @@ local function github_rows(pr)
 		add(rows, "Build", value, hl_group)
 	end
 
+	if pr.auto_merge_method then
+		local icon, hl_group = icons.get("auto_merge", "actions")
+		add(rows, "Auto-merge", icon .. " " .. pr.auto_merge_method:lower(), hl_group)
+	end
+
 	if pr.lines_added ~= nil or pr.lines_removed ~= nil then
 		add(rows, "Changes", string.format("+%d / -%d", pr.lines_added or 0, pr.lines_removed or 0))
 	end
@@ -88,16 +93,60 @@ end
 local function bitbucket_rows(pr)
 	---@cast pr BitbucketPullRequest
 	local rows = {}
-	local kind, label = presentation.review_progress(pr.reviewers)
-	if kind then
-		local value, hl_group = status_value(kind, label)
+	local reviewers = pr.reviewers or {}
+	if #reviewers > 0 then
+		local approved, changes_requested = 0, 0
+		for _, reviewer in ipairs(reviewers) do
+			if reviewer.decision == "approved" then
+				approved = approved + 1
+			elseif reviewer.decision == "changes_requested" then
+				changes_requested = changes_requested + 1
+			end
+		end
+
+		local value, hl_group
+		if changes_requested > 0 then
+			value, hl_group = status_value("failed", "Changes requested")
+		else
+			local kind = approved == #reviewers and "successful" or "inprogress"
+			value, hl_group = status_value(kind, string.format("%d/%d approved", approved, #reviewers))
+		end
 		add(rows, "Review", value, hl_group)
 	end
 	add(rows, "Tasks", tostring(pr.tasks_count or 0), "AtlasTextMuted")
 	return rows
 end
 
+local function azure_rows(pr)
+	---@cast pr AzurePullRequest
+	local rows = {}
+	local merge = {
+		notSet = "unknown",
+		queued = "inprogress",
+		conflicts = "failed",
+		succeeded = "successful",
+		rejectedByPolicy = "failed",
+		failure = "failed",
+	}
+	add(rows, "Merge", icons.get(merge[pr.merge_status] or "unknown", "status"))
+
+	local reviewers = {}
+	local review = "inprogress"
+	for _, reviewer in ipairs(pr.reviewers or {}) do
+		reviewers[#reviewers + 1] = presentation.user_handle(reviewer)
+		if reviewer.decision == "changes_requested" then
+			review = "failed"
+		elseif reviewer.decision == "approved" and review == "inprogress" then
+			review = "successful"
+		end
+	end
+	add(rows, "Review", icons.get(review, "status"))
+	add(rows, "Reviewers", table.concat(reviewers, ", "))
+	return rows
+end
+
 local provider_rows = {
+	azure = azure_rows,
 	github = github_rows,
 	gitlab = gitlab_rows,
 	bitbucket = bitbucket_rows,
@@ -105,7 +154,7 @@ local provider_rows = {
 
 local function render(pr, rows)
 	local id = tostring(pr.id)
-	local marker = pr.provider == "gitlab" and "!" or "#"
+	local marker = (pr.provider == "gitlab" or pr.provider == "azure") and "!" or "#"
 
 	local lines = { string.format(" %s%s: %s", marker, id, pr.title), "" }
 	---@type AtlasUIHighlight[]

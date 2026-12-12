@@ -1,22 +1,36 @@
+---@class GitHubPullStackEntry
+---@field position integer
+---@field number integer|nil
+
+---@class GitHubPullStack
+---@field position integer
+---@field size integer
+---@field entries GitHubPullStackEntry[]|nil
+
 ---@class GitHubPullRequest : PullRequest
----@field node_id string|nil
+---@field node_id string
+---@field head_repository string|nil
 ---@field review_decision string|nil
 ---@field check_status string|nil
+---@field auto_merge_method string|nil
 ---@field lines_added number
 ---@field lines_removed number
+---@field stack GitHubPullStack|nil
 
 ---@class GitHubPullRequestDetails : PullRequestDetails
----@field assignees PullsAuthor[]
+---@field assignees AtlasUser[]
 ---@field labels PullsLabel[]
+---@field stack GitHubPullStack|nil
+---@field can_enable_auto_merge boolean
+---@field can_disable_auto_merge boolean
 
 local activity_api = require("atlas.pulls.providers.github.api.activity")
 local changes_api = require("atlas.pulls.providers.github.api.changes")
 local checks_api = require("atlas.pulls.providers.github.api.checks")
 local config = require("atlas.config")
 local comments_api = require("atlas.pulls.providers.github.api.comments")
-local emojis = require("atlas.ui.shared.emojis")
+local github_mapper = require("atlas.providers.github.mapper")
 local git = require("atlas.core.git")
-local links_api = require("atlas.providers.github.links")
 local pullrequests_api = require("atlas.pulls.providers.github.api.pullrequests")
 local reviews_api = require("atlas.pulls.providers.github.api.reviews")
 local request_scope = require("atlas.core.requests")
@@ -24,21 +38,6 @@ local search_query = require("atlas.providers.github.query")
 local ui_detail = require("atlas.pulls.providers.github.ui.detail")
 local ui_repository = require("atlas.providers.github.ui.repository")
 local users_api = require("atlas.providers.github.users")
-
----@param ref PullRequestRef
----@param opts PullsFetchOpts
----@param on_done fun(details: PullRequestDetails|nil, err: string|nil)
----@return { cancel: fun() }|nil
-local function fetch_pullrequest(ref, opts, on_done)
-	local owner, repo = ref.repo_full_name:match("^([^/]+)/(.+)$")
-	if owner == nil or repo == nil then
-		vim.schedule(function()
-			on_done(nil, "Missing repository info")
-		end)
-		return nil
-	end
-	return pullrequests_api.get_pr(owner, repo, ref.id, on_done, { force_refresh = opts.force_refresh == true })
-end
 
 ---@return AtlasGitHubViewConfig[]
 local function views()
@@ -92,12 +91,16 @@ local function fetch_pullrequests(view, opts, on_done)
 	return requests
 end
 
----@param target AtlasTarget
+---@param repository AtlasTarget
+---@param branch string|nil
 ---@return AtlasPullsViewConfig
-local function view_for_target(target)
-	local search = string.format("repo:%s/%s is:pr", target.owner, target.repo)
-	if target.number then
-		search = search .. " " .. tostring(target.number)
+local function repository_view(repository, branch)
+	local search = string.format("repo:%s is:pr", repository.repo_full_name)
+	if repository.id then
+		search = search .. " " .. tostring(repository.id)
+	end
+	if branch then
+		search = search .. " head:" .. branch
 	end
 	return {
 		name = "Search",
@@ -108,22 +111,21 @@ end
 
 return {
 	views = views,
-	view_for_target = view_for_target,
+	repository_view = repository_view,
 	resolve_search = search_query.query,
 	capabilities = {
 		actions = require("atlas.pulls.providers.github.actions.registry"),
 		core = {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
-			fetch_pullrequest = fetch_pullrequest,
-			fetch_links = links_api.fetch_pr,
+			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
 			fetch_reviewers = reviews_api.fetch_reviewers,
 			merge = pullrequests_api.merge,
 			decline = pullrequests_api.decline,
-			fetch_description = pullrequests_api.get_description,
 			fetch_merge_checks = checks_api.fetch,
 			fetch_diffstat = changes_api.fetch_diffstat,
 			fetch_commits = changes_api.fetch_commits,
+			fetch_merge_message = pullrequests_api.fetch_merge_message,
 		},
 		write = {
 			create = pullrequests_api.create_pr,
@@ -135,12 +137,15 @@ return {
 			end,
 		},
 		comments = {
-			reaction_options = emojis.github(),
 			fetch_conversation = activity_api.fetch_conversation,
 			add_comment = comments_api.add_comment,
 			edit_comment = comments_api.edit_comment,
 			delete_comment = comments_api.delete_comment,
-			add_reaction = comments_api.add_reaction,
+			reactions = {
+				options = github_mapper.reactions,
+				add = comments_api.add_reaction,
+				remove = comments_api.remove_reaction,
+			},
 			set_thread_resolved = comments_api.set_thread_resolved,
 		},
 		reviews = {
@@ -153,7 +158,7 @@ return {
 			approve = reviews_api.approve,
 			request_changes = reviews_api.request_changes,
 			discard_review = reviews_api.discard,
-			set_file_reviewed = reviews_api.set_file_reviewed,
+			set_files_reviewed = reviews_api.set_files_reviewed,
 		},
 		-- tasks = {
 		-- 	add_task = nil,

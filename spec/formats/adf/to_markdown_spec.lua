@@ -13,7 +13,7 @@ local function text(value, marks)
 end
 
 local function converts(content, expected)
-	assert.equals(expected, adf.to_markdown(doc(content)))
+	assert.equal(expected, adf.to_markdown(doc(content)))
 end
 
 local function list_item(value)
@@ -95,6 +95,31 @@ describe("Jira ADF to Markdown", function()
 		}, "- [ ] todo\n- [x] done")
 	end)
 
+	it("indents nested lists", function()
+		local child = { type = "orderedList", content = { list_item("child") } }
+		converts({
+			{
+				type = "bulletList",
+				content = {
+					{ type = "listItem", content = { paragraph({ text("parent") }), child } },
+					list_item("next"),
+				},
+			},
+		}, "* parent\n  1. child\n* next")
+		converts({
+			{
+				type = "taskList",
+				content = {
+					{ type = "taskItem", attrs = { state = "TODO" }, content = { text("todo") } },
+					{
+						type = "taskList",
+						content = { { type = "taskItem", attrs = { state = "DONE" }, content = { text("done") } } },
+					},
+				},
+			},
+		}, "- [ ] todo\n  - [x] done")
+	end)
+
 	it("converts blockquotes", function()
 		converts({
 			{ type = "blockquote", content = { paragraph({ text("quoted") }) } },
@@ -133,10 +158,7 @@ describe("Jira ADF to Markdown", function()
 		}, "@user")
 	end)
 
-	it("converts known and unknown emoji", function()
-		converts({
-			paragraph({ { type = "emoji", attrs = { shortName = ":smile:" } } }),
-		}, "")
+	it("keeps emoji shortcodes", function()
 		converts({
 			paragraph({
 				{
@@ -148,10 +170,7 @@ describe("Jira ADF to Markdown", function()
 					},
 				},
 			}),
-		}, "")
-		converts({
-			paragraph({ { type = "emoji", attrs = { shortName = ":party_parrot:" } } }),
-		}, ":party_parrot:")
+		}, ":check_mark:")
 	end)
 
 	it("converts statuses", function()
@@ -218,8 +237,8 @@ describe("Jira ADF to Markdown", function()
 	end)
 
 	it("handles nil and node arrays", function()
-		assert.equals("", adf.to_markdown(nil))
-		assert.equals(
+		assert.equal("", adf.to_markdown(nil))
+		assert.equal(
 			"a\n\nb",
 			adf.to_markdown({
 				paragraph({ text("a") }),
