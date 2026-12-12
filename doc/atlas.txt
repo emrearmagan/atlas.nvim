@@ -20,12 +20,16 @@ CONTENTS                                                       *atlas-contents*
      Bitbucket .............................. |atlas-pulls-bitbucket|
      GitLab ................................. |atlas-pulls-gitlab|
      Azure DevOps ........................... |atlas-pulls-azure|
+     Gitea .................................. |atlas-pulls-gitea|
+     Forgejo ................................ |atlas-pulls-forgejo|
   5. Issues ................................. |atlas-issues|
      Jira ................................... |atlas-issues-jira|
      Jira project fields .................... |atlas-issues-jira-fields|
      GitHub ................................. |atlas-issues-github|
      GitLab ................................. |atlas-issues-gitlab|
      Azure DevOps ........................... |atlas-issues-azure|
+     Gitea .................................. |atlas-issues-gitea|
+     Forgejo ................................ |atlas-issues-forgejo|
   6. Highlights ............................. |atlas-highlights|
   7. Commands ............................... |atlas-commands|
   8. Events ................................. |atlas-events|
@@ -35,7 +39,7 @@ CONTENTS                                                       *atlas-contents*
 1. INTRODUCTION                              *atlas* *atlas.nvim* *atlas-introduction*
 
 Review pull requests and manage issues across GitHub, GitLab, Bitbucket,
-Azure DevOps and Jira without leaving your editor.
+Azure DevOps, Gitea, Forgejo and Jira without leaving your editor.
 
 ==============================================================================
 2. INSTALLATION                                            *atlas-installation*
@@ -72,6 +76,7 @@ REQUIREMENTS                                               *atlas-requirements*
   - For Bitbucket: Bitbucket Cloud API token (`api.bitbucket.org`)
   - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope
   - For Azure DevOps: Personal Access Token (`dev.azure.com`)
+  - For Gitea / Forgejo: REST API v1 and an API token
   - For Jira: Cloud REST API v3 or Server REST API v2
 
 CodeDiff requires v3.0.0 or newer. Diffview and Diffview-plus are also supported.
@@ -122,6 +127,18 @@ up and what's missing.
         -- Leave unset to use the Azure CLI instead.
         token = vim.env.AZURE_DEVOPS_TOKEN,
         cache_ttl = 300, -- Set to 0 to disable caching.
+      },
+      ---@type AtlasGiteaConfig
+      gitea = {
+        base_url = "https://gitea.example.com",
+        token = vim.env.GITEA_TOKEN,
+        cache_ttl = 300,
+      },
+      ---@type AtlasForgejoConfig
+      forgejo = {
+        base_url = "https://forgejo.example.com",
+        token = vim.env.FORGEJO_TOKEN,
+        cache_ttl = 300,
       },
       ---@type AtlasJiraConfig
       jira = {
@@ -262,8 +279,8 @@ Use `ctx.write(text)` to show output and `done(ok, message)` to finish the actio
 4. PULLS                                                          *atlas-pulls*
 
 Use `:Atlas pulls [provider|.]` to browse and manage pull requests from
-GitHub, Bitbucket, GitLab, and Azure DevOps. Shared authentication and
-endpoints are configured in |atlas-configuration|.
+GitHub, Bitbucket, GitLab, Azure DevOps, Gitea, and Forgejo. Shared
+authentication and endpoints are configured in |atlas-configuration|.
 
 PULLS CONFIGURATION                              *atlas-pulls-configuration*
 
@@ -596,12 +613,74 @@ AZURE DEVOPS PULLS                                          *atlas-pulls-azure*
   }
 <
 
+------------------------------------------------------------------------------
+GITEA PULLS                                              *atlas-pulls-gitea*
+
+>lua
+  pulls = {
+    ---@type AtlasGiteaPullsConfig
+    gitea = {
+      draft_prefix = "WIP:",
+      views = {
+        { name = "Review requested", key = "1", scope = "review_requested" },
+        {
+          name = "Repository",
+          key = "2",
+          repo = "owner/repository",
+          extra_params = { sort = "recentupdate" },
+        },
+        { name = "Current", key = "3", current_repo = true },
+      },
+      bookmarks = {
+        key = "S",
+        label = "Search",
+        items = {
+          ["Authentication"] = {
+            search = "authentication",
+          },
+        },
+      },
+    },
+  }
+<
+
+------------------------------------------------------------------------------
+FORGEJO PULLS                                          *atlas-pulls-forgejo*
+
+>lua
+  pulls = {
+    ---@type AtlasForgejoPullsConfig
+    forgejo = {
+      draft_prefix = "WIP:",
+      views = {
+        { name = "Review requested", key = "1", scope = "review_requested" },
+        {
+          name = "Repository",
+          key = "2",
+          repo = "owner/repository",
+          extra_params = { sort = "recentupdate" },
+        },
+        { name = "Current", key = "3", current_repo = true },
+      },
+      bookmarks = {
+        key = "S",
+        label = "Search",
+        items = {
+          ["Authentication"] = {
+            search = "authentication",
+          },
+        },
+      },
+    },
+  }
+<
+
 ==============================================================================
 5. ISSUES                                                        *atlas-issues*
 
 Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab,
-and Azure DevOps issues. Shared authentication and endpoints are configured in
-|atlas-configuration|.
+Azure DevOps, Gitea, and Forgejo issues. Shared authentication and endpoints
+are configured in |atlas-configuration|.
 
 ISSUES CONFIGURATION                            *atlas-issues-configuration*
 
@@ -822,6 +901,54 @@ Comments: https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/g
   }
 <
 
+------------------------------------------------------------------------------
+GITEA ISSUES                                            *atlas-issues-gitea*
+
+>lua
+  issues = {
+    ---@type AtlasGiteaIssuesConfig
+    gitea = {
+      views = {
+        { name = "Assigned", key = "1", scope = "assigned", state = "open",
+          extra_params = { milestones = "v1" } },
+        { name = "Current", key = "2", current_repo = true, state = "open" },
+      },
+      bookmarks = {
+        key = "S",
+        label = "Search",
+        items = {
+          ["Bugs"] = { repo = "owner/repository", state = "open", labels = "bug" },
+        },
+      },
+    },
+  }
+<
+`extra_params` passes additional query parameters to Gitea's issue endpoint.
+
+------------------------------------------------------------------------------
+FORGEJO ISSUES                                        *atlas-issues-forgejo*
+
+>lua
+  issues = {
+    ---@type AtlasForgejoIssuesConfig
+    forgejo = {
+      views = {
+        { name = "Assigned", key = "1", scope = "assigned", state = "open",
+          extra_params = { milestones = "v1" } },
+        { name = "Current", key = "2", current_repo = true, state = "open" },
+      },
+      bookmarks = {
+        key = "S",
+        label = "Search",
+        items = {
+          ["Bugs"] = { repo = "owner/repository", state = "open", labels = "bug" },
+        },
+      },
+    },
+  }
+<
+`extra_params` passes additional query parameters to Forgejo's issue endpoint.
+
 ==============================================================================
 6. HIGHLIGHTS                                               *atlas-highlights*
 
@@ -861,9 +988,9 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
 
 :Atlas pipelines [target|.]
         Open pipelines by branch name, PR URL or number (`123`, `#123`, or
-        GitLab `!123`), or a GitHub Actions, GitLab pipeline, or Bitbucket
-        Pipelines build URL. Branch names use the local repository;
-        `.` uses the current branch.
+        GitLab `!123`), or a GitHub Actions, GitLab pipeline, Bitbucket
+        Pipelines, or Gitea/Forgejo Actions build URL. Branch names use the
+        local repository; `.` uses the current branch.
 
 :Atlas notes [target|.]
         Open the notes manager, optionally filtered to a pull request. `.`
@@ -995,8 +1122,9 @@ These `User` events fire after setup or cleanup completes:
       },
       editor = {
         assignees  = "ga",
-        labels     = "gl", -- GitHub and GitLab only.
-        milestone  = "gm", -- GitHub and GitLab only.
+        labels     = "gl", -- GitHub, GitLab, Gitea and Forgejo only.
+        milestone  = "gm", -- GitHub, GitLab, Gitea and Forgejo only.
+        due_date   = "gd", -- Gitea and Forgejo only.
         reporter   = "gR", -- Jira only.
         reviewers  = "gr", -- Pull requests only.
         base       = "gb", -- Pull requests only.

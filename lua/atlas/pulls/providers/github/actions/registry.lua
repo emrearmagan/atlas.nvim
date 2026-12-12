@@ -2,7 +2,6 @@
 ---| AtlasPullActionId
 ---| "reopen"
 ---| "edit_assignees"
----| "create_issue"
 ---| "labels"
 ---| "open_repo"
 ---| "toggle_subscription"
@@ -250,16 +249,6 @@ local function edit_labels(ctx, done)
 	resolve_details(ctx, done, function(details)
 		open_picker(details)
 	end)
-end
-
----@param ctx AtlasPullActionContext
----@param done fun(result: PullsActionResult|nil, err: string|nil)
-local function create_issue(ctx, done)
-	local pr = assert(ctx.pr)
-	local slug = pr.repo_full_name
-
-	require("atlas.issues.providers.github.ui.editor").open(slug)
-	done({ changed_pr = false }, nil)
 end
 
 ---@param opts {
@@ -612,14 +601,7 @@ register({
 register(actions.open_pipelines)
 register(actions.open_diff)
 register(actions.checkout)
-
-register({
-	id = "create_issue",
-	label = "Create issue",
-	icon = icons.get("create", "actions"),
-	is_available = has_pr,
-	run = create_issue,
-})
+register(actions.create_issue)
 
 register(actions.copy_id)
 register(actions.copy_url)
