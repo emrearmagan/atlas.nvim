@@ -2,6 +2,7 @@ local M = {}
 
 local cache = require("atlas.core.cache")
 local config = require("atlas.config")
+local instances = require("atlas.providers.instances")
 local http = require("atlas.core.http")
 local memory_cache = require("atlas.core.memory_cache")
 local logger = require("atlas.core.logger")
@@ -67,7 +68,7 @@ end
 ---@param key string
 ---@return string
 local function cache_key(key)
-	return "jira:" .. M.base_url() .. ":" .. key
+	return "jira:" .. (instances.active("jira") or "default") .. ":" .. key
 end
 
 ---@param key string
