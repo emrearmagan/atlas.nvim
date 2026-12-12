@@ -7,11 +7,17 @@ local icons = require("atlas.ui.shared.icons")
 local note_editor = require("atlas.pulls.notes.ui.editor")
 local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
-local providers = require("atlas.providers")
+local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local reactions = require("atlas.ui.shared.reactions")
 local request_scope = require("atlas.core.requests")
+local suggestions = require("atlas.pulls.diff.suggestions")
 
 local M = {}
+
+-- What each comment key does when a note is under the cursor.
+---@type table<AtlasReviewActionId, AtlasDiffAction>
+local note_actions = {}
 
 ---@alias AtlasReviewActionId
 ---| "add_comment"
@@ -28,10 +34,6 @@ local M = {}
 ---| "approve"
 ---| "request_changes"
 ---| "add_note"
----| "edit_note"
----| "delete_note"
----| "toggle_note_resolved"
----| "note_to_comment"
 ---| "toggle_detail_panel"
 ---| "toggle_review_panel"
 ---| "toggle_commits"
@@ -39,6 +41,9 @@ local M = {}
 ---| "copy_url"
 ---| "open_actions"
 ---| "refresh_review"
+---| "edit_files"
+---| "apply_suggestions"
+---| "apply_suggestion"
 
 ---@class AtlasDiffActionContext
 ---@field session AtlasDiffSessionInternal
@@ -121,11 +126,7 @@ local function comment_draft(context, provider)
 
 	if context.suggestion then
 		local lines = vim.list_slice(selection.source_lines, selection.first, selection.last)
-		local fence = "suggestion"
-		if provider == "gitlab" then
-			fence = string.format("suggestion:-%d+0", #lines - 1)
-		end
-		draft.initial_text = string.format("\n```%s\n%s\n```", fence, table.concat(lines, "\n"))
+		draft.initial_text = "\n" .. suggestions.format(lines, provider)
 		draft.kind = "suggestion"
 	end
 
@@ -143,15 +144,8 @@ local function review_context(context)
 		return nil
 	end
 
-	local provider = providers.load(pr.provider, "pulls")
-	if not provider then
-		notify.warn("Pull request provider is unavailable")
-		return nil
-	end
-	---@cast provider PullsProvider
-
 	return {
-		provider = provider,
+		provider = session.provider,
 		pr = pr,
 		current_user = session.current_user,
 		data = data,
@@ -227,8 +221,8 @@ M.add_note = {
 }
 
 ---@type AtlasDiffAction
-M.note_to_comment = {
-	id = "note_to_comment",
+note_actions.add_comment = {
+	id = "add_comment",
 	label = "Comment from note",
 	icon = icons.get("comment"),
 	is_available = function(context)
@@ -338,8 +332,8 @@ M.note_to_comment = {
 }
 
 ---@type AtlasDiffAction
-M.edit_note = {
-	id = "edit_note",
+note_actions.edit_comment = {
+	id = "edit_comment",
 	label = "Edit note",
 	icon = icons.get("edit", "actions"),
 	is_available = has_note,
@@ -364,8 +358,8 @@ M.edit_note = {
 }
 
 ---@type AtlasDiffAction
-M.delete_note = {
-	id = "delete_note",
+note_actions.delete_comment = {
+	id = "delete_comment",
 	label = "Delete note",
 	icon = icons.get("delete", "actions"),
 	confirm = "Delete note?",
@@ -390,8 +384,8 @@ M.delete_note = {
 }
 
 ---@type AtlasDiffAction
-M.toggle_note_resolved = {
-	id = "toggle_note_resolved",
+note_actions.toggle_resolved = {
+	id = "toggle_resolved",
 	label = "Toggle note resolved",
 	icon = icons.get("success", "actions"),
 	is_available = has_note,
@@ -419,9 +413,7 @@ M.toggle_note_resolved = {
 ---@param context AtlasDiffActionContext
 ---@return AtlasReactionsCapability|nil
 local function reactions_capability(context)
-	local pr = context.session.source.pr
-	local provider = pr and providers.load(pr.provider, "pulls")
-	---@cast provider PullsProvider|nil
+	local provider = context.session.provider
 	local comments = provider and provider.capabilities.comments
 	return comments and comments.reactions
 end
@@ -547,6 +539,87 @@ M.open_in_browser = {
 }
 
 ---@type AtlasDiffAction
+M.edit_files = {
+	id = "edit_files",
+	label = "Edit files",
+	icon = icons.get("edit", "actions"),
+	is_available = function(context)
+		local pr = context.session.source.pr
+		return pr ~= nil and (pr.state == "open" or pr.state == "draft"), "Pull request is not open"
+	end,
+	run = function(context)
+		local viewer = context.viewer
+		---@cast viewer -nil
+		require("atlas.pulls.diff.edit").start(viewer)
+		return true
+	end,
+}
+
+---@type AtlasDiffAction
+M.apply_suggestions = {
+	id = "apply_suggestions",
+	label = "Apply suggestions",
+	icon = icons.get("edit", "actions"),
+	is_available = function(context)
+		if not M.edit_files.is_available(context) then
+			return false, "Pull request is not open"
+		end
+		return #suggestions.list(context.session) > 0, "No suggestions to apply"
+	end,
+	run = function(context)
+		local viewer = context.viewer
+		---@cast viewer -nil
+		local range = context.session.range
+		picker.multi_select({
+			title = "Apply suggestions",
+			items = suggestions.list(context.session),
+			selected = {},
+			key = function(suggestion)
+				return tostring(suggestion.comment.id)
+			end,
+			format_item = function(suggestion)
+				return picker_format.file(suggestion.path, suggestion.first)
+			end,
+			preview_wo = { wrap = false },
+			preview_item = function(suggestion, done, width)
+				return diff.read(range.root, range.head_revision, suggestion.path, function(content, err)
+					done(content and suggestions.preview(suggestion, content, width) or { lines = { err } })
+				end)
+			end,
+			on_done = function(selected)
+				if #selected > 0 then
+					require("atlas.pulls.diff.edit").start(viewer, selected)
+				end
+			end,
+		})
+		return true
+	end,
+}
+
+---@type AtlasDiffAction
+M.apply_suggestion = {
+	id = "apply_suggestion",
+	label = "Apply suggestion",
+	is_available = function(context)
+		if not M.edit_files.is_available(context) then
+			return false, "Pull request is not open"
+		end
+		return context.comment ~= nil and suggestions.parse(context.comment) ~= nil, "No suggestion to apply"
+	end,
+	run = function(context)
+		local viewer = context.viewer
+		---@cast viewer -nil
+		if context.on_submit then
+			context.on_submit()
+		end
+		local suggestion = suggestions.parse(context.comment --[[@as PullsComment]])
+		---@cast suggestion -nil
+		require("atlas.pulls.diff.edit").start(viewer, { suggestion })
+		return true
+	end,
+}
+
+---@type AtlasDiffAction
 M.open_actions = {
 	id = "open_actions",
 	label = "Review actions",
@@ -575,6 +648,12 @@ M.open_actions = {
 		add("discard_review")
 		add("approve")
 		add("request_changes")
+		if action_runner.is_available(M.edit_files, context) then
+			items[#items + 1] = M.edit_files
+		end
+		if action_runner.is_available(M.apply_suggestions, context) then
+			items[#items + 1] = M.apply_suggestions
+		end
 
 		items[#items + 1] = M.toggle_detail_panel
 		items[#items + 1] = M.toggle_review_panel
@@ -632,6 +711,14 @@ end
 function M.dispatch(id, context, on_done)
 	local function complete(result, err)
 		finish(context.session, on_done, result, err)
+	end
+
+	if context.note then
+		local note_action = note_actions[id]
+		if not note_action then
+			return false
+		end
+		return action_runner.run(note_action, context, complete)
 	end
 
 	local action = M[id]

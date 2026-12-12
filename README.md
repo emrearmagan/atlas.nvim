@@ -105,6 +105,8 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 - Comment, suggest changes, manage threads, or leave notes.
 - Track tasks, checklists, and reviewed files.
 - Submit, approve, request changes, or merge.
+- Edit the pull request's files in a separate worktree, then commit and push them to its branch.
+- Apply review suggestions, one from the comment popup or several at once from the actions menu.
 
 > [!NOTE]
 > **Alternative viewers:** [CodeDiff](https://github.com/esmuellert/codediff.nvim) requires **v3.0.0 or newer**. [Diffview](https://github.com/sindrets/diffview.nvim) and [Diffview-plus](https://github.com/dlyongemallo/diffview-plus.nvim) are also supported. These viewers can display Atlas comment, task, and note overlays, but their integrations rely on plugin internals and may break after upstream changes.
@@ -305,6 +307,8 @@ done(true, "Checks passed")
 
 Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
 
+While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Atlas provides these completions through an in-process language server named `atlas`. Issue and pull request items also carry their status icon and its highlight group in the keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`, `cmp.kind_hl_group`) read.
+
 ### Bookmarks
 
 <img alt="bookmarks" src="https://github.com/user-attachments/assets/c51d1fbd-29b3-41de-a398-122caf867447" />
@@ -313,7 +317,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 
 ### Other features
 
-- Compare branches or commits with `:Atlas diff main...HEAD`.
+- Compare branches or commits with `:Atlas diff main...HEAD`, or review, stage and edit your uncommitted changes with `:Atlas diff`.
 - Search with GitHub queries or Jira JQL, with query completion.
 - Use Conventional Comments templates or define your own.
 - Save issue descriptions as templates and reuse them when creating issues.
@@ -479,7 +483,7 @@ pulls = {
     },
   },
 
-  -- Worktrees used by `diff.lsp`.
+  -- Worktrees used by `diff.lsp` and edit mode.
   worktree = {
     dir = nil, -- Absolute path or fun(ctx): string|nil. Defaults to the Neovim cache.
     link = {}, -- Folders symlinked from your checkout, e.g. { "node_modules", ".venv" }
@@ -501,6 +505,7 @@ pulls = {
       renamed = "R",
       copied = "C",
       type_changed = "T",
+      conflicted = "!",
     },
     winbar = true, -- File path breadcrumbs above the diff.
     review_panel = {
@@ -531,13 +536,13 @@ pulls = {
     },
   },
   repo_config = {
-    -- Maps `namespace/repo` to local paths. Used for checkout, diffs, and custom actions.
-    -- PR checkout prefers the matching checkout or worktree Atlas is run from, then falls back here.
+    -- Local clones for checkout, diffs and custom actions. The current checkout is tried first.
     -- Diffs of other repositories use a clone in the cache, removed after 30 days without a review.
     paths = {
-      ["your-workspace/*"] = "~/code/repos/*",
+      ["*/*"] = "~/code/*/*", -- owner/repo → ~/code/owner/repo
+      ["your-workspace/*"] = "~/work/*", -- your-workspace/api → ~/work/api
       ["your-workspace/atlas"] = "~/code/atlas",
-      ["group/subgroup/*"] = "~/code/subgroup/*",
+      ["group/subgroup/*"] = "~/code/subgroup/*", -- group/subgroup/app → ~/code/subgroup/app
     },
     settings = {
       ["your-workspace/atlas"] = {
@@ -1164,7 +1169,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas pulls [provider|.]` - Open a pull-request provider dashboard; `.` uses the current repository's provider
 - `:Atlas issues [provider|.]` - Open an issue provider dashboard; `.` uses the current repository's provider
 - `:Atlas review [pull-request-url|number|.]` - Review a pull request with the configured diff viewer; without an argument, pick one from the current repository; `.` reviews the current branch's pull request
-- `:Atlas diff <base...head>` - Open a Git range with the configured diff viewer
+- `:Atlas diff [ref|base...head]` - Open a Git range with the configured diff viewer; a single ref compares it with your working tree, no argument shows your uncommitted changes
 - `:Atlas pipelines [target|.]` - Open pipelines by branch name, PR URL or number, or build URL; `.` uses the current branch
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
@@ -1207,6 +1212,8 @@ keymaps = {
       reply = "c",
       edit = "e",
       react = "gr",
+      toggle_resolved = "x",
+      apply_suggestion = "ga",
       upvote = "gu", -- GitHub discussions only.
     },
     toggle_panel = "p",
@@ -1263,7 +1270,6 @@ keymaps = {
     fields = "gf", -- Jira only.
     templates = "gT",
     delete_template = "<C-d>",
-    complete = "<C-x><C-u>",
   },
   pulls = {
     open_diff = "gd",
@@ -1282,7 +1288,6 @@ keymaps = {
       submit_review = "<leader>gs",
       add_task = "<leader>t",
       comment_templates = "gT",
-      toggle_resolved = "x",
       next_comment = "]c",
       prev_comment = "[c",
       next_unresolved = "]x",
@@ -1302,6 +1307,7 @@ keymaps = {
         toggle_review_panel = "gR",
         toggle_detail_panel = "gD",
         toggle_comments = "gH",
+        toggle_edit = "gE",
       },
       explorer = {
         toggle_commits = "gC",
@@ -1319,6 +1325,7 @@ keymaps = {
         toggle_explorer = "<leader>b",
         focus_explorer = "<leader>e",
         open_file = "gf",
+        discard_changes = "X",
         toggle_view_mode = "i",
         next_hunk = "]h",
         prev_hunk = "[h",

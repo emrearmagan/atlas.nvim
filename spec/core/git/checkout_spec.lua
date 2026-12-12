@@ -2,50 +2,31 @@ local config = require("atlas.config")
 local git = require("atlas.core.git")
 local checkout = require("atlas.core.git.checkout")
 
-local function resolve(paths, repo)
-	local original = config.options
-	config.options = { pulls = { repo_config = { paths = paths } } }
-	local path, err = checkout.resolve_repo_path(repo, { require_existing = false })
-	config.options = original
-	return path, err
-end
-
 describe("core.git.checkout", function()
-	describe("validate", function()
-		it("fails when wildcard parity is wrong", function()
-			local path, err = resolve({ ["ws/*"] = "~/code/no-star" }, "ws/repo")
+	describe("resolve_path", function()
+		it("fails only when the matching mapping has a different number of *", function()
+			local paths =
+				{ ["ws/*"] = "~/code/no-star", ["other/*"] = "~/code/*", bad = "~/x", ["group//repo"] = "~/x" }
+
+			local path, err = checkout.resolve_path(paths, "ws/repo")
 			assert.is_nil(path)
-			assert.matches("wildcard parity mismatch", assert(err), 1, true)
+			assert.is_string(err)
+			assert.equal(vim.env.HOME .. "/code/repo", checkout.resolve_path(paths, "other/repo"))
 		end)
 
-		it("rejects missing or empty namespace and repository segments", function()
-			for _, key in ipairs({ "bad", "/group/repo", "group//repo", "group/subgroup/", "group/subgroup//repo" }) do
-				local mapped_path, mapped_err = resolve({ [key] = "~/x" }, "ws/repo")
-				assert.is_nil(mapped_path)
-				assert.matches("invalid key", assert(mapped_err), 1, true)
-				local path, err = resolve({}, key)
-				assert.is_nil(path)
-				assert.matches("invalid repository identifier", assert(err), 1, true)
-			end
-		end)
-	end)
-
-	describe("resolve", function()
 		it("resolves exact mapping over wildcard", function()
 			for _, namespace in ipairs({ "ws", "group/subgroup", "group/subgroup/team" }) do
-				local path = resolve({
+				local path = checkout.resolve_path({
 					[namespace .. "/*"] = "~/code/*",
 					[namespace .. "/repo"] = "~/code/special",
 				}, namespace .. "/repo")
-
-				assert.is_string(path)
 				assert.matches("special", assert(path))
 			end
 		end)
 
 		it("prefers more specific wildcard", function()
 			for _, namespace in ipairs({ "ws", "group/subgroup" }) do
-				local path = resolve({
+				local path = checkout.resolve_path({
 					[namespace .. "/*"] = "~/code/*",
 					[namespace .. "/proj-*"] = "~/work/proj-*",
 				}, namespace .. "/proj-foo")
@@ -53,16 +34,32 @@ describe("core.git.checkout", function()
 			end
 		end)
 
+		it("matches * in any segment, preferring the key with fewer of them", function()
+			local paths = {
+				["*/*"] = "~/code/*/*",
+				["acme/*"] = "~/work/*",
+				["group/*/*"] = "~/code/group/*/*",
+			}
+			for _, case in ipairs({
+				{ "owner/repo", "/code/owner/repo" },
+				{ "acme/web", "/work/web" },
+				{ "group/sub/repo", "/code/group/sub/repo" },
+			}) do
+				assert.equal(vim.env.HOME .. case[2], checkout.resolve_path(paths, case[1]))
+			end
+		end)
+
 		it("substitutes multiple captures in order", function()
 			for _, namespace in ipairs({ "ws", "group/subgroup" }) do
-				local path = resolve({ [namespace .. "/proj-*-v*"] = "~/code/*/v*" }, namespace .. "/proj-foo-v2")
+				local path =
+					checkout.resolve_path({ [namespace .. "/proj-*-v*"] = "~/code/*/v*" }, namespace .. "/proj-foo-v2")
 				assert.matches("/code/foo/v2$", assert(path))
 			end
 		end)
 
 		it("does not match across namespaces", function()
 			for _, repo in ipairs({ "other/repo", "ws/subgroup/repo" }) do
-				local path, err = resolve({ ["ws/*"] = "~/code/*" }, repo)
+				local path, err = checkout.resolve_path({ ["ws/*"] = "~/code/*" }, repo)
 				assert.is_nil(path)
 				assert.matches("no repo_paths mapping", assert(err), 1, true)
 			end

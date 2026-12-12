@@ -78,6 +78,7 @@
 ---@field renamed string|nil
 ---@field copied string|nil
 ---@field type_changed string|nil
+---@field conflicted string|nil
 
 ---@class AtlasPullsDiffConfig
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
@@ -239,6 +240,7 @@ local defaults = {
 				renamed = "R",
 				copied = "C",
 				type_changed = "T",
+				conflicted = "!",
 			},
 			winbar = true,
 			review_panel = {
@@ -301,6 +303,8 @@ local defaults = {
 				reply = "c",
 				edit = "e",
 				react = "gr",
+				toggle_resolved = "x",
+				apply_suggestion = "ga",
 				upvote = "gu",
 			},
 			toggle_panel = "p",
@@ -371,7 +375,6 @@ local defaults = {
 				submit_suggestion = "S",
 				add_note = "<leader>n",
 				note_type = "!",
-				toggle_resolved = "x",
 				approve = "<leader>ga",
 				request_changes = "<leader>gr",
 				submit_review = "<leader>gs",
@@ -382,6 +385,7 @@ local defaults = {
 					toggle_review_panel = "gR",
 					toggle_detail_panel = "gD",
 					toggle_comments = "gH",
+					toggle_edit = "gE",
 				},
 				explorer = {
 					toggle_commits = "gC",
@@ -399,6 +403,7 @@ local defaults = {
 					toggle_explorer = "<leader>b",
 					focus_explorer = "<leader>e",
 					open_file = "gf",
+					discard_changes = "X",
 					toggle_view_mode = "i",
 					next_hunk = "]h",
 					prev_hunk = "[h",
@@ -436,7 +441,6 @@ local defaults = {
 			fields = "gf",
 			templates = "gT",
 			delete_template = "<C-d>",
-			complete = "<C-x><C-u>",
 		},
 	},
 }
@@ -494,17 +498,12 @@ function M.setup(opts)
 	local resolved = vim.deepcopy(opts or {})
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), resolved)
 
-	--TODO: Remove at some point. Worktree options used to live under pulls.diff.lsp.
-	local legacy = vim.tbl_get(resolved, "pulls", "diff", "lsp") or {}
-	local moved = {}
-	for _, key in ipairs({ "dir", "link" }) do
-		if legacy[key] ~= nil and vim.tbl_get(resolved, "pulls", "worktree", key) == nil then
-			M.options.pulls.worktree[key] = legacy[key]
-			table.insert(moved, "pulls.diff.lsp." .. key)
-		end
-	end
-	if #moved > 0 then
-		require("atlas.core.notify").warn(table.concat(moved, ", ") .. " moved to pulls.worktree")
+	--TODO: Remove at some point. keymaps.editor.complete triggered the old completion engine.
+	if vim.tbl_get(resolved, "keymaps", "editor", "complete") ~= nil then
+		M.options.keymaps.editor.complete = nil
+		require("atlas.core.notify").warn(
+			"keymaps.editor.complete was removed. Trigger completion with your completion plugin or <C-x><C-o>"
+		)
 	end
 
 	if M.options.ui.statusline.enable ~= false then

@@ -306,7 +306,7 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           { label = "Nitpick", text = "nitpick: " },
         },
       },
-      -- Worktrees used by `diff.lsp`; see |atlas-pulls-lsp|.
+      -- Worktrees used by `diff.lsp` and edit mode; see |atlas-pulls-lsp|.
       worktree = {
         dir = nil,       -- absolute path or fun(ctx): string|nil
         link = {},       -- e.g. { "node_modules", ".venv" }
@@ -327,6 +327,7 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           renamed = "R",
           copied = "C",
           type_changed = "T",
+          conflicted = "!",
         },
         winbar = true, -- file path breadcrumbs above the diff
         review_panel = {
@@ -355,15 +356,14 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         },
       },
       repo_config = {
-        -- Map `namespace/repo` -> local path for checkout / diffs / actions.
-        -- PR checkout prefers the matching checkout or worktree Atlas is run
-        -- from, then falls back to these paths.
-        -- Diffs of other repositories use a clone in the cache, removed after
-        -- 30 days without a review.
+        -- Local clones for checkout, diffs and custom actions. The current
+        -- checkout is tried first. Diffs of other repositories use a clone in
+        -- the cache, removed after 30 days without a review.
         paths = {
-          ["your-workspace/*"]    = "~/code/repos/*",
+          ["*/*"]                  = "~/code/*/*",        -- owner/repo → ~/code/owner/repo
+          ["your-workspace/*"]     = "~/work/*",          -- your-workspace/api → ~/work/api
           ["your-workspace/atlas"] = "~/code/atlas",
-          ["group/subgroup/*"]    = "~/code/subgroup/*",
+          ["group/subgroup/*"]     = "~/code/subgroup/*", -- group/subgroup/app → ~/code/subgroup/app
         },
         settings = {
           ["your-workspace/atlas"] = {
@@ -981,9 +981,10 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         that pull request directly. `.` opens the current branch's pull
         request.
 
-:Atlas diff <base...head>
+:Atlas diff [ref|base...head]
         Open a Git range with the configured diff viewer
-        (`pulls.diff.open_cmd`).
+        (`pulls.diff.open_cmd`). A single ref compares it with your working
+        tree, no argument shows your uncommitted changes.
 
 :Atlas pipelines [target|.]
         Open pipelines by branch name, PR URL or number (`123`, `#123`, or
@@ -997,6 +998,15 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
 
 :Atlas create pr
         Create a pull request from the current branch.
+
+                                                        *atlas-completion*
+        In descriptions and comments, `#` completes issues and pull requests,
+        `@` mentions people and `:` inserts emoji. GitLab and Azure DevOps use
+        `!` for merge requests and pull requests. Atlas provides these through
+        an in-process language server named "atlas". Issue and pull request
+        items also carry their status icon and its highlight group in the
+        keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`,
+        `cmp.kind_hl_group`) read.
 
 :Atlas create issue [provider|.]
         Create an issue. Without a provider, it uses the only one that can
@@ -1061,11 +1071,13 @@ These `User` events fire after setup or cleanup completes:
         submit                  = "<C-s>",
         delete                  = "dd",
         comments = {
-          add    = { "a", "i" },
-          reply  = "c",
-          edit   = "e",
-          react  = "gr",
-          upvote = "gu", -- GitHub discussions only.
+          add              = { "a", "i" },
+          reply            = "c",
+          edit             = "e",
+          react            = "gr",
+          toggle_resolved  = "x",
+          apply_suggestion = "ga",
+          upvote           = "gu", -- GitHub discussions only.
         },
         toggle_panel            = "p",
         cycle_layout            = "t",
@@ -1121,7 +1133,6 @@ These `User` events fire after setup or cleanup completes:
         fields     = "gf", -- Jira only.
         templates  = "gT",
         delete_template = "<C-d>",
-        complete   = "<C-x><C-u>",
       },
       pulls = {
         open_diff              = "gd",
@@ -1148,7 +1159,6 @@ These `User` events fire after setup or cleanup completes:
           submit_review = "<leader>gs",
           add_task = "<leader>t",
           comment_templates = "gT",
-          toggle_resolved = "x",
           next_comment = "]c",
           prev_comment = "[c",
           next_unresolved = "]x",
@@ -1168,6 +1178,7 @@ These `User` events fire after setup or cleanup completes:
             toggle_review_panel = "gR",
             toggle_detail_panel = "gD",
             toggle_comments = "gH",
+            toggle_edit = "gE",
           },
           explorer = {
             toggle_commits = "gC",
@@ -1185,6 +1196,7 @@ These `User` events fire after setup or cleanup completes:
             toggle_explorer = "<leader>b",
             focus_explorer = "<leader>e",
             open_file = "gf",
+            discard_changes = "X",
             toggle_view_mode = "i",
             next_hunk = "]h",
             prev_hunk = "[h",

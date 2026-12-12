@@ -4,9 +4,9 @@ local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
-local providers = require("atlas.providers")
 local review_actions = require("atlas.pulls.actions.review")
 local statusline = require("atlas.ui.statusline")
+local suggestions = require("atlas.pulls.diff.suggestions")
 local thread_ui = require("atlas.pulls.ui.components.comment_threads")
 local utils = require("atlas.ui.shared.utils")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
@@ -51,7 +51,8 @@ function M.draw_signs(ns, buf, lookup)
 	end
 end
 
--- Dim sign on lines that other commits change. Comments and notes on those lines are hidden here.
+-- Dim sign on lines that other commits or your edits change. Comments and notes on lines other commits change are
+-- hidden here.
 ---@param ns integer
 ---@param buf integer
 ---@param session AtlasDiffSessionInternal
@@ -492,16 +493,15 @@ function M.close(owner)
 end
 
 ---@param owner integer
----@param pr PullRequest|nil
+---@param session AtlasDiffSessionInternal
 ---@param path string
 ---@param items AtlasDiffAnnotation[]
 ---@param on_action fun(action: AtlasReviewActionId, target: {comment?: PullsComment, note?: AtlasNote, pending?: boolean}, on_submit: fun())
-function M.open(owner, pr, path, items, on_action)
+function M.open(owner, session, path, items, on_action)
 	M.close()
 	local source_win = vim.api.nvim_get_current_win()
 
-	local provider = pr and providers.load(pr.provider, "pulls")
-	---@cast provider PullsProvider|nil
+	local provider = session.provider
 	local tasks = provider and provider.capabilities.tasks
 	local can_add_task = tasks and tasks.add_task ~= nil
 	local reviews = provider and provider.capabilities.reviews
@@ -516,7 +516,8 @@ function M.open(owner, pr, path, items, on_action)
 		edit = "ui.comments.edit",
 		delete = "ui.delete",
 		react = can_react and "ui.comments.react" or nil,
-		toggle_resolved = "pulls.review.toggle_resolved",
+		toggle_resolved = "ui.comments.toggle_resolved",
+		apply_suggestion = "ui.comments.apply_suggestion",
 	}
 	local keys, labels = {}, {}
 	for name, action_id in pairs(action_ids) do
@@ -536,14 +537,18 @@ function M.open(owner, pr, path, items, on_action)
 
 		local content, spans, entries
 		if item.thread then
+			local action_keys = vim.deepcopy(labels)
+			if not suggestions.parse(item.thread.comment) then
+				action_keys.apply_suggestion = nil
+			end
 			content, spans, entries = thread_ui.render({ item.thread }, width, {
-				padding_x = 2,
-				action_keys = labels,
+				padding_x = 1,
+				action_keys = action_keys,
 				location = comment_location,
 			})
 		else
 			content, spans, entries = note_renderer.render_cards({ item.note }, math.max(6, width), {
-				padding_x = 2,
+				padding_x = 1,
 				action_keys = labels,
 				outdated = { [item.note.id] = item.outdated },
 				location = note_location,
@@ -616,31 +621,12 @@ function M.open(owner, pr, path, items, on_action)
 	local function action(name)
 		return function()
 			local entry = line_map[vim.api.nvim_win_get_cursor(win)[1]]
-			if not entry then
-				return
-			end
-
-			if entry.note then
-				if name == "toggle_resolved" then
-					on_action("toggle_note_resolved", { note = entry.note }, close)
-				elseif name == "edit_comment" or name == "delete_comment" then
-					local note_action = name == "edit_comment" and "edit_note" or "delete_note"
-					on_action(note_action, { note = entry.note }, close)
-				elseif name == "add_comment" then
-					on_action("note_to_comment", { note = entry.note, pending = pending_reviews }, close)
-				end
-			elseif entry.comment then
-				local target = entry.comment
-				local selected_action = name
-				if name == "toggle_resolved" then
-					selected_action = target.is_task and "toggle_task" or "toggle_resolved"
-					target = target.is_task and target or entry.thread_root
-				end
-				on_action(
-					selected_action,
-					{ comment = target, pending = name == "add_comment" and pending_reviews or nil },
-					close
-				)
+			if entry and (entry.note or entry.comment) then
+				on_action(name, {
+					note = entry.note,
+					comment = entry.comment,
+					pending = name == "add_comment" and pending_reviews or nil,
+				}, close)
 			end
 		end
 	end
@@ -660,6 +646,7 @@ function M.open(owner, pr, path, items, on_action)
 	map(keys.delete, action("delete_comment"))
 	map(keys.react, action("react"))
 	map(keys.toggle_resolved, action("toggle_resolved"))
+	map(keys.apply_suggestion, action("apply_suggestion"))
 end
 
 return M

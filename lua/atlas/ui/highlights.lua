@@ -213,6 +213,7 @@ local function links()
 		AtlasDiffRenamed = "DiagnosticInfo",
 		AtlasDiffCopied = "DiagnosticInfo",
 		AtlasDiffTypeChanged = "DiagnosticWarn",
+		AtlasDiffConflicted = "DiagnosticError",
 
 		-- Jira
 		AtlasJiraEpic = "AtlasLogWarn",
