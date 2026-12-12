@@ -25,5 +25,6 @@ return {
 		repository = service.repository,
 		notifications = service.notifications,
 		users = service.users,
+		images = service.images,
 	},
 }

@@ -42,7 +42,7 @@ local pagination_factory = require("atlas.providers.forge.api.pagination")
 ---@field url_encode fun(value: string): string
 ---@field query fun(values: table<string, ForgeQueryValue>): string
 ---@field headers fun(): table<string, string>
----@field request fun(method: string, endpoint: string, data: table|nil, on_done: fun(result: any, err: string|nil, status: integer|nil), ctx: ForgeRequestContext|nil): ForgeRequestHandle|nil
+---@field request fun(method: string, endpoint: string, data: table|nil, on_done: fun(result: any, err: string|nil, status: integer|nil), ctx: ForgeRequestContext|nil, opts: { file?: string }|nil): ForgeRequestHandle|nil
 ---@field request_text fun(method: string, endpoint: string, on_done: fun(result: string|nil, err: string|nil, status: integer|nil), ctx: ForgeRequestContext|nil): ForgeRequestHandle|nil
 
 ---@class ForgePagination
@@ -55,6 +55,7 @@ local pagination_factory = require("atlas.providers.forge.api.pagination")
 ---@field fetch_all fun(endpoint: string, params: table<string, any>|nil, opts: ForgePaginationOpts|nil, on_done: fun(values: table[]|nil, err: string|nil), ctx: ForgeRequestContext|nil): AtlasRequestScope
 ---@field notifications AtlasNotificationsCapability
 ---@field users AtlasUsersCapability
+---@field images AtlasImagesCapability
 ---@field repository ForgeRepositoriesApi
 
 ---@param provider_id ForgeProviderId
@@ -70,6 +71,7 @@ function M.new(provider_id, provider_name, default_host)
 	service.fetch_all = pagination_factory.new(service).fetch_all
 	service.notifications = notifications_factory.new(service)
 	service.users = require("atlas.providers.forge.users").new(service)
+	service.images = require("atlas.providers.forge.images").new(service)
 	service.repository = require("atlas.providers.forge.repositories").new(service)
 	return service
 end

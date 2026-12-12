@@ -152,8 +152,9 @@ function M.new(provider_id, provider_name, default_host)
 	---@param data table|nil
 	---@param on_done fun(result: any, err: string|nil, status?: integer)
 	---@param ctx ForgeRequestContext|nil
+	---@param opts { file?: string }|nil
 	---@return ForgeRequestHandle|nil
-	function client.request(method, endpoint, data, on_done, ctx)
+	function client.request(method, endpoint, data, on_done, ctx, opts)
 		local _, auth_err = client.get_auth()
 		if auth_err then
 			logger.logerror(provider_name .. " auth missing", { error = auth_err })
@@ -177,7 +178,13 @@ function M.new(provider_id, provider_name, default_host)
 		local message = log.action or string.format("%s %s %s", provider_name, method, endpoint)
 		log.action = nil
 		logger.loginfo(message, log)
-		return http.curl_request(method, client.url(endpoint), client.headers(), payload, function(result, err, status)
+
+		local file = opts and opts.file
+		local headers = client.headers()
+		if file then
+			headers["Content-Type"] = nil
+		end
+		return http.curl_request(method, client.url(endpoint), headers, payload, function(result, err, status)
 			if err then
 				if type(result) == "table" and type(result.message) == "string" and result.message ~= "" then
 					err = result.message
@@ -190,7 +197,7 @@ function M.new(provider_id, provider_name, default_host)
 				client.clear_cache()
 			end
 			on_done(result, nil, status)
-		end)
+		end, { file = file and { path = file, field = "attachment" } })
 	end
 
 	---@param method string
