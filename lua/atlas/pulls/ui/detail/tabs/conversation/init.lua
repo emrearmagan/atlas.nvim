@@ -65,7 +65,7 @@ end
 
 ---@param _pr PullRequest
 ---@param entry PullsConversationLine|nil
-function M.on_enter(_pr, entry)
+function M.open_in_browser(_pr, entry)
 	local subject = entry and (entry.comment or entry.review_entry)
 	local url = subject and subject.url
 	if url and url ~= "" then

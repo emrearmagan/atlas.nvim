@@ -96,8 +96,8 @@ local function open_current_line()
 	end
 
 	local tab_mod = state.tab_module(state.current_tab)
-	if tab_mod and tab_mod.on_enter then
-		return tab_mod.on_enter(pr, entry) == true
+	if tab_mod and tab_mod.open_in_browser then
+		return tab_mod.open_in_browser(pr, entry) == true
 	end
 	return false
 end
@@ -157,6 +157,25 @@ function M.register(buf)
 				local context = action_context(pr, buf)
 				if context then
 					actions.run("open_in_browser", context)
+				end
+			end,
+		})
+	)
+	utils.insert_if(
+		items,
+		item("ui.show_details", {
+			index = 5,
+			opts = { nowait = true, silent = true },
+			callback = function()
+				local win = state.win
+				if win == nil or not vim.api.nvim_win_is_valid(win) then
+					return
+				end
+
+				local pr = state.current_pr
+				local tab_mod = state.tab_module(state.current_tab)
+				if pr and tab_mod and tab_mod.show_details then
+					tab_mod.show_details(pr, state.line_map[vim.api.nvim_win_get_cursor(win)[1]])
 				end
 			end,
 		})

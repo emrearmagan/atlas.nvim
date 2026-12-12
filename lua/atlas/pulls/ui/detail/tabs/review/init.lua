@@ -86,7 +86,7 @@ end
 
 ---@param _pr PullRequest
 ---@param entry table
-function M.on_enter(_pr, entry)
+function M.open_in_browser(_pr, entry)
 	local comment = entry.comment
 	if comment ~= nil and (entry.entity_kind == "comment" or entry.entity_kind == "task") then
 		local url = tostring(comment.url or "")
@@ -97,9 +97,9 @@ function M.on_enter(_pr, entry)
 	end
 end
 
+---@param _pr PullRequest
 ---@param entry table|nil
----@param buf integer
-function M.show_details(entry, buf)
+function M.show_details(_pr, entry)
 	local task = entry and entry.entity_kind == "task" and entry.comment or nil
 	if not task then
 		return
@@ -121,7 +121,7 @@ function M.show_details(entry, buf)
 	end
 	table.insert(lines, "")
 	table.insert(lines, string.format("by @%s  %s", author_name, utils.relative_time(task.created_at)))
-	require("atlas.ui.popups.info").show({ lines = lines, source_buf = buf })
+	require("atlas.ui.popups.info").show({ lines = lines })
 end
 
 ---@return boolean

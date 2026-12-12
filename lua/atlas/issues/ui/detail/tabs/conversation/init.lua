@@ -76,7 +76,7 @@ end
 ---@param _issue Issue
 ---@param entry IssuesConversationLine|nil
 ---@return boolean|nil
-function M.on_enter(_issue, entry)
+function M.open_in_browser(_issue, entry)
 	local comment = entry and entry.comment
 	local url = comment and tostring(comment.url or "") or ""
 	if url ~= "" then

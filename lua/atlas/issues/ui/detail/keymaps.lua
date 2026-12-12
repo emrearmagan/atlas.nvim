@@ -59,8 +59,8 @@ local function open_current_line()
 	end
 
 	local tab = state.tab_module(state.current_tab)
-	if tab and tab.on_enter then
-		return tab.on_enter(issue, entry) == true
+	if tab and tab.open_in_browser then
+		return tab.open_in_browser(issue, entry) == true
 	end
 	return false
 end
