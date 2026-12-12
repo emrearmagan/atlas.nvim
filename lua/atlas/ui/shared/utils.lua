@@ -157,6 +157,18 @@ function M.buffer.center_message(buf, win, text, header)
 	end)
 end
 
+---@param buf integer
+function M.buffer.clear_first_line(buf)
+	vim.bo[buf].readonly = false
+	vim.bo[buf].modifiable = true
+	-- Clear only the text, so marks on the first row stay.
+	local line = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
+	vim.api.nvim_buf_set_text(buf, 0, 0, 0, #line, { "" })
+	vim.bo[buf].modifiable = false
+	vim.bo[buf].modified = false
+	vim.bo[buf].readonly = true
+end
+
 -- Tab
 
 ---@param tab integer|nil

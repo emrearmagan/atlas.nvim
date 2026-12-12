@@ -1,7 +1,7 @@
 describe("ui.image", function()
 	local original_vim, original_io, original_loaded, original_preload
 	local image, snacks_image, pending, placed, cleaned, writes, buffers
-	local modules = { "atlas.ui.image", "snacks", "snacks.image" }
+	local modules = { "atlas.ui.image", "atlas.ui.image.snacks", "atlas.ui.image.native", "snacks", "snacks.image" }
 	local bytes = "png\0\r\n\255"
 
 	local function detect()
@@ -75,6 +75,7 @@ describe("ui.image", function()
 				mkdir = function() end,
 			},
 			bo = buffers,
+			ui = {},
 		}, { __index = original_vim })
 		-- selene: allow(global_usage)
 		_G.io = setmetatable({
