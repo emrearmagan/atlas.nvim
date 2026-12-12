@@ -432,7 +432,7 @@ end
 ---@param ctx AtlasIssueActionContext
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function create_issue(ctx, done)
-	local resolved = ctx.project_path or ""
+	local resolved = ctx.repo_slug or ctx.project_path or ""
 	if resolved == "" and has_issue(ctx) then
 		local issue = assert(ctx.issue)
 		---@cast issue GitLabIssue

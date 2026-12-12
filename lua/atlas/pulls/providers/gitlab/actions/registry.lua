@@ -453,6 +453,7 @@ register({
 register(actions.open_pipelines)
 register(actions.open_diff)
 register(actions.checkout)
+register(actions.create_issue)
 
 register(actions.copy_id)
 register(actions.copy_url)
