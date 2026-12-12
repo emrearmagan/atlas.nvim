@@ -18,10 +18,15 @@
 ---@field add fun(target: Issue|PullRequest|GitHubDiscussionDetails, comment: IssueComment|PullsComment|GitHubDiscussionComment, key: string, on_done: fun(ok: boolean, err: string|nil)): { cancel: fun() }|nil
 ---@field remove (fun(target: Issue|PullRequest|GitHubDiscussionDetails, comment: IssueComment|PullsComment|GitHubDiscussionComment, key: string, on_done: fun(ok: boolean, err: string|nil)): { cancel: fun() }|nil)|nil
 
+---@class AtlasImagesCapability
+---@field download fun(url: string, ref: string|nil, on_done: fun(content?: string, err?: string)): { cancel: fun() }
+---@field upload (fun(path: string, opts: { repository?: string, pr?: PullRequestRef, issue?: IssueRef }, on_done: fun(url?: string, err?: string)): { cancel: fun() }|nil)|nil
+
 ---@class AtlasProviderCapabilities
 ---@field repository AtlasRepositoryCapability|nil
 ---@field notifications AtlasNotificationsCapability|nil
 ---@field users AtlasUsersCapability|nil
+---@field images AtlasImagesCapability|nil
 ---@field completion table<string, AtlasCompletionSource>|nil
 ---@field fetch_links (fun(kind: "pr"|"issue", entity: PullRequest|Issue, opts: { force_refresh: boolean|nil }|nil, on_done: fun(links: AtlasLink[]|nil, err: string|nil)): { cancel: fun() }|nil)|nil
 

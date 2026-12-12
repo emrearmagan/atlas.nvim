@@ -28,6 +28,7 @@ return {
 		repository = repositories,
 		notifications = notifications,
 		users = users,
+		images = { download = client.download_image, upload = client.upload_image },
 		fetch_links = links.fetch,
 	},
 }

@@ -111,6 +111,13 @@ function M.setup(panel, callbacks)
 			end,
 			index = 9,
 		},
+		{
+			keymap = resolver.resolve("ui.show_details"),
+			callback = function()
+				callbacks.show_details(panel)
+			end,
+			index = 5,
+		},
 	}
 
 	local items = {}

@@ -183,6 +183,7 @@ local config = require("atlas.config")
 ---@field fields? AtlasKeymapValue
 ---@field templates? AtlasKeymapValue
 ---@field delete_template? AtlasKeymapValue
+---@field paste_image? AtlasKeymapValue
 ---@field complete? AtlasKeymapValue
 
 ---@class AtlasKeymapsConfig
@@ -316,6 +317,7 @@ local config = require("atlas.config")
 ---| "editor.fields"
 ---| "editor.templates"
 ---| "editor.delete_template"
+---| "editor.paste_image"
 
 ---@class AtlasKeymap
 ---@field key? string[]
@@ -477,6 +479,7 @@ local descriptions = {
 		fields = { desc = "Edit fields", label = "fields" },
 		templates = { desc = "Insert template", label = "templates" },
 		delete_template = { desc = "Delete template", label = "delete" },
+		paste_image = { desc = "Paste image from clipboard", label = "paste image" },
 		complete = { desc = "Complete Atlas references", label = "complete" },
 	},
 }

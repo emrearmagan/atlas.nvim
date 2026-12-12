@@ -1,4 +1,5 @@
 local url = require("atlas.providers.url")
+local client = require("atlas.providers.jira.client")
 local resolver = require("atlas.providers.jira.resolve")
 local users = require("atlas.providers.jira.users")
 local links = require("atlas.providers.jira.links")
@@ -24,6 +25,7 @@ return {
 		-- repository = nil,
 		-- notifications = nil,
 		users = users,
+		images = { download = client.download_image, upload = client.upload_image },
 		completion = require("atlas.providers.jira.completion"),
 		fetch_links = links.fetch,
 	},

@@ -217,6 +217,19 @@ describe("Jira Markdown to ADF", function()
 		})
 	end)
 
+	it("restores attached media", function()
+		local file = { type = "file", id = "file-id", collection = "" }
+		converts("![Attachment](atlas-media:file-id)", {
+			{ type = "mediaSingle", attrs = { layout = "center" }, content = { { type = "media", attrs = file } } },
+		})
+		converts("[Attachment](atlas-media:file-id)", {
+			{ type = "mediaGroup", content = { { type = "media", attrs = file } } },
+		})
+		converts("see [logs.txt](atlas-media:file-id) here", {
+			paragraph({ text("see "), { type = "mediaInline", attrs = file }, text(" here") }),
+		})
+	end)
+
 	it("handles empty input", function()
 		converts("", {})
 	end)

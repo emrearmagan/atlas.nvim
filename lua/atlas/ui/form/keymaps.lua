@@ -59,6 +59,12 @@ function M.setup(form, on_close, buffers)
 			end,
 		})
 	end)
+	local context = opts.completion and opts.completion.context
+	if context and vim.tbl_get(require("atlas.providers"), context.provider, "capabilities", "images", "upload") then
+		add(keymaps.resolve("editor.paste_image"), function()
+			require("atlas.ui.image").paste(buf, context)
+		end)
+	end
 	for _, keymap in ipairs(opts.keymaps or {}) do
 		add(keymaps.resolve(keymap.keymap), function()
 			keymap.action(form)

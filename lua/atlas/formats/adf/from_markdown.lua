@@ -138,8 +138,11 @@ local function parse_inline(text)
 			local date_timestamp = url:match("^atlas%-date:(.+)$")
 			local parsed_mention_id = url:match("^atlas%-mention:(.+)$")
 			local parsed_emoji_short_name = url:match("^atlas%-emoji:(.+)$")
+			local media_id = url:match("^atlas%-media:(.+)$")
 
-			if date_timestamp ~= nil and date_timestamp ~= "" then
+			if media_id ~= nil then
+				table.insert(nodes, { type = "mediaInline", attrs = { type = "file", id = media_id, collection = "" } })
+			elseif date_timestamp ~= nil and date_timestamp ~= "" then
 				table.insert(nodes, {
 					type = "date",
 					attrs = {
@@ -494,6 +497,23 @@ line_handlers.table = {
 	end,
 }
 
+-- ![Attachment](atlas-media:<id>) is an image, [Attachment](atlas-media:<id>) a file
+line_handlers.media = {
+	match = function(line)
+		return line:match("^!?%[.-%]%(atlas%-media:[^)]+%)$") ~= nil
+	end,
+	parse = function(line)
+		local media = {
+			type = "media",
+			attrs = { type = "file", id = line:match("%(atlas%-media:([^)]+)%)$"), collection = "" },
+		}
+		if line:sub(1, 1) == "!" then
+			return { type = "mediaSingle", attrs = { layout = "center" }, content = { media } }
+		end
+		return { type = "mediaGroup", content = { media } }
+	end,
+}
+
 -- plain paragraph text
 line_handlers.paragraph = {
 	match = function(line)
@@ -516,6 +536,7 @@ local handler_order = {
 	"list",
 	"rule",
 	"table",
+	"media",
 	"paragraph",
 }
 

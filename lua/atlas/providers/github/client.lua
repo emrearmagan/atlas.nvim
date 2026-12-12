@@ -2,8 +2,10 @@ local M = {}
 
 local cache = require("atlas.core.cache")
 local config = require("atlas.config")
+local http = require("atlas.core.http")
 local logger = require("atlas.core.logger")
 local memory = require("atlas.core.memory_cache")
+local request_scope = require("atlas.core.requests")
 
 local DEFAULT_HOST = "github.com"
 local DEFAULT_CACHE_TTL = 300
@@ -218,6 +220,68 @@ end
 
 function M.gh_text(args, callback, ctx)
 	return run(args, false, callback, ctx)
+end
+
+---@param url string
+---@param _ref string|nil
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(url, _ref, on_done)
+	local host = "https://" .. M.hostname() .. "/"
+	if url:sub(1, #host) ~= host then
+		return http.download(url, {}, on_done)
+	end
+
+	local scope = request_scope.new()
+	scope.run(function(done)
+		return M.gh_text({ "auth", "token" }, done, { action = "Load image token" })
+	end, function(token, err)
+		if not token then
+			on_done(nil, err)
+			return
+		end
+		scope.run(function(done)
+			return http.download(url, { Authorization = "token " .. vim.trim(token) }, done)
+		end, on_done)
+	end)
+	return scope
+end
+
+---@param path string
+---@param opts { repository?: string, issue?: IssueRef }
+---@param on_done fun(url?: string, err?: string)
+---@return { cancel: fun() }|nil
+function M.upload_image(path, opts, on_done)
+	if M.is_enterprise_server() then
+		on_done(nil, "Image uploads aren't supported for GitHub Enterprise Server")
+		return nil
+	end
+
+	local repository = opts.repository or opts.issue.key:match("^(.-)#%d+$")
+	local extension = vim.fn.fnamemodify(path, ":e")
+	local scope = request_scope.new()
+	scope.run(function(done)
+		return M.api("GET", "repos/" .. repository, done, { action = "Fetch repository ID" })
+	end, function(repo, err)
+		if not repo then
+			on_done(nil, err)
+			return
+		end
+
+		local url = string.format(
+			"https://uploads.github.com/user-attachments/assets?name=%s&content_type=image/%s&repository_id=%s",
+			vim.fn.fnamemodify(path, ":t"),
+			extension == "jpg" and "jpeg" or extension,
+			tostring(repo.id)
+		)
+		scope.run(function(done)
+			local args = { "api", "-X", "POST", url, "-H", "Content-Type: application/octet-stream", "--input", path }
+			return M.gh(args, done, { action = "Upload image", repository = repository })
+		end, function(asset, upload_err)
+			on_done(asset and asset.url, upload_err)
+		end)
+	end)
+	return scope
 end
 
 function M.api(method, endpoint, callback, ctx)

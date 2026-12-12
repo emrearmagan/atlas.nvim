@@ -1,3 +1,5 @@
+local markdown_highlights = require("atlas.formats.markdown.highlights")
+
 local M = {
 	window = {},
 	buffer = {},
@@ -155,6 +157,18 @@ function M.buffer.center_message(buf, win, text, header)
 	end)
 end
 
+---@param buf integer
+function M.buffer.clear_first_line(buf)
+	vim.bo[buf].readonly = false
+	vim.bo[buf].modifiable = true
+	-- Clear only the text, so marks on the first row stay.
+	local line = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
+	vim.api.nvim_buf_set_text(buf, 0, 0, 0, #line, { "" })
+	vim.bo[buf].modifiable = false
+	vim.bo[buf].modified = false
+	vim.bo[buf].readonly = true
+end
+
 -- Tab
 
 ---@param tab integer|nil
@@ -272,11 +286,16 @@ function M.wrap_content(content, width, prefix)
 end
 
 ---@param win integer
----@return string|nil
-function M.url_at_cursor(win)
+---@return vim.api.keyset.extmark_details|nil
+local function link_at_cursor(win)
+	local buf = vim.api.nvim_win_get_buf(win)
 	local row, col = unpack(vim.api.nvim_win_get_cursor(win))
+	-- We pad most of our UI with a space, so on that padding use the first character after it.
+	local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
+	col = math.max(col, #line:match("^%s*"))
+
 	local marks = vim.api.nvim_buf_get_extmarks(
-		vim.api.nvim_win_get_buf(win),
+		buf,
 		-1,
 		{ row - 1, col },
 		{ row - 1, col },
@@ -284,8 +303,24 @@ function M.url_at_cursor(win)
 	)
 	for _, mark in ipairs(marks) do
 		if mark[4] and mark[4].url then
-			return mark[4].url
+			return mark[4]
 		end
+	end
+end
+
+---@param win integer
+---@return string|nil
+function M.url_at_cursor(win)
+	local link = link_at_cursor(win)
+	return link and link.url
+end
+
+---@param win integer
+---@return string|nil
+function M.image_at_cursor(win)
+	local link = link_at_cursor(win)
+	if link and link.hl_group == markdown_highlights.groups.image then
+		return link.url
 	end
 end
 

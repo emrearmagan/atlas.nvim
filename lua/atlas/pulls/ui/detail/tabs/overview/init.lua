@@ -580,20 +580,25 @@ function M.render(pr, details, width)
 	return lines, spans, line_map
 end
 
----@param _lnum integer
----@param entry table
----@return boolean
-function M.is_selectable_line(_lnum, entry)
-	return entry.pipeline ~= nil
-end
-
 ---@param _pr PullRequest
 ---@param entry table
 ---@return boolean|nil
-function M.on_enter(_pr, entry)
+function M.open_in_browser(_pr, entry)
 	if entry.kind == "pipeline" and entry.url and entry.url ~= "" then
 		require("atlas.ui.links").open(entry.url)
 		return true
+	end
+end
+
+---@param pr PullRequest
+---@param entry table|nil
+function M.show_details(pr, entry)
+	if entry and entry.pipeline then
+		pipeline_api.open(pr, detail.provider, {
+			selected_pipeline = entry.pipeline,
+			selected_stage = entry.stage,
+			selected_job = entry.job,
+		})
 	end
 end
 

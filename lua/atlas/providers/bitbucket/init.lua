@@ -1,3 +1,4 @@
+local client = require("atlas.providers.bitbucket.client")
 local resolver = require("atlas.providers.bitbucket.resolve")
 local repositories = require("atlas.providers.bitbucket.repositories")
 local users = require("atlas.providers.bitbucket.users")
@@ -21,6 +22,7 @@ return {
 		repository = repositories,
 		-- notifications = nil,
 		users = users,
+		images = { download = client.download_image },
 		completion = require("atlas.providers.bitbucket.completion"),
 		fetch_links = function(_, pr, _, on_done)
 			local jira = require("atlas.providers.jira.links")

@@ -43,8 +43,10 @@ end
 ---@param callback fun(body?: string, status?: integer|nil, err?: string, headers?: table<string, string>)
 ---@param follow_redirects? boolean
 ---@param with_headers? boolean
+---@param output? string
+---@param file? { path: string, field?: string } Sent as the body, or as a multipart field when `field` is set
 ---@return { job_id: integer, cancel: fun() }
-local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers)
+local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers, output, file)
 	local config = {
 		"silent",
 		"show-error",
@@ -63,6 +65,16 @@ local function curl_fetch(method, url, headers, data, callback, follow_redirects
 
 	if data then
 		table.insert(config, "data-raw = " .. curl_config_value(data))
+	end
+
+	if file and file.field then
+		table.insert(config, "form = " .. curl_config_value(file.field .. "=@" .. file.path))
+	elseif file then
+		table.insert(config, "data-binary = " .. curl_config_value("@" .. file.path))
+	end
+
+	if output then
+		table.insert(config, "output = " .. curl_config_value(output))
 	end
 
 	local write_out = "__ATLAS_HTTP_CODE:%{http_code}"
@@ -193,7 +205,7 @@ end
 ---@param headers table<string, string> HTTP headers
 ---@param data? string JSON data for POST/PUT
 ---@param callback fun(result?: table, err?: string, status?: integer, headers?: table<string, string>) result is the decoded error body on non-2xx
----@param opts? { response_headers?: boolean }
+---@param opts? { response_headers?: boolean, file?: { path: string, field?: string } }
 ---@return { job_id: integer, cancel: fun() }
 function M.curl_request(method, url, headers, data, callback, opts)
 	return curl_fetch(method, url, headers, data, function(body, http_status, err, response_headers)
@@ -241,7 +253,7 @@ function M.curl_request(method, url, headers, data, callback, opts)
 		end
 
 		callback(result, nil, http_status, response_headers)
-	end, method == "GET", opts and opts.response_headers)
+	end, method == "GET", opts and opts.response_headers, nil, opts and opts.file)
 end
 
 ---@param method string
@@ -264,6 +276,42 @@ function M.curl_text_request(method, url, headers, data, callback)
 
 		callback(body or "", nil, http_status)
 	end, true)
+end
+
+---@param url string
+---@param headers table<string, string>
+---@param callback fun(content?: string, err?: string)
+---@return { job_id: integer, cancel: fun() }
+function M.download(url, headers, callback)
+	local path = vim.fn.tempname()
+	return curl_fetch("GET", url, headers, nil, function(_, http_status, err)
+		local file = io.open(path, "rb")
+		local content = file and file:read("*a")
+		if file then
+			file:close()
+			os.remove(path)
+		end
+
+		if err ~= nil then
+			callback(nil, err)
+		elseif http_status ~= nil and (http_status < 200 or http_status >= 300) then
+			callback(nil, string.format("HTTP %d", http_status))
+		elseif not content then
+			callback(nil, "Unable to read the download")
+		else
+			callback(content)
+		end
+	end, true, false, path)
+end
+
+---@param url string
+---@param headers table<string, string>
+---@param callback fun(location?: string, err?: string)
+---@return { job_id: integer, cancel: fun() }
+function M.redirect_location(url, headers, callback)
+	return curl_fetch("GET", url, headers, nil, function(_, _, err, response_headers)
+		callback(response_headers and response_headers.location, err)
+	end, false, true, "/dev/null")
 end
 
 return M

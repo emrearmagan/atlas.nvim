@@ -2,14 +2,12 @@ local M = {}
 
 local help = require("atlas.ui.popups.help")
 local resolver = require("atlas.core.keymaps")
-local pipelines = require("atlas.pulls.pipelines")
 local utils = require("atlas.ui.shared.utils")
-local detail = require("atlas.pulls.ui.detail.state")
 local state = require("atlas.pulls.ui.detail.tabs.overview.state")
 
 local registrations = {}
 
----@param action_id AtlasKeymapActionId|AtlasKeymapActionId[]
+---@param action_id AtlasKeymapActionId
 ---@param map_item table
 ---@return table|nil
 local function item(action_id, map_item)
@@ -45,25 +43,6 @@ function M.setup(buf, refresh)
 			callback = function()
 				state.description_expanded = not state.description_expanded
 				refresh()
-			end,
-		})
-	)
-	utils.insert_if(
-		items,
-		item({ "ui.show_details", "ui.select" }, {
-			index = 1,
-			opts = { nowait = true, silent = true },
-			callback = function()
-				local lnum = vim.api.nvim_win_get_cursor(0)[1]
-				local entry = detail.line_map[lnum]
-				local pr = detail.current_pr
-				if pr and entry and entry.pipeline then
-					pipelines.open(pr, detail.provider, {
-						selected_pipeline = entry.pipeline,
-						selected_stage = entry.stage,
-						selected_job = entry.job,
-					})
-				end
 			end,
 		})
 	)

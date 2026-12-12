@@ -54,6 +54,8 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
     "nvim-tree/nvim-web-devicons", -- optional but recommended; or "nvim-mini/mini.icons"
     "esmuellert/codediff.nvim", -- optional (PullRequest diff)
     "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
+    "folke/snacks.nvim", -- optional (picker, image previews with `image` enabled)
+    "ibhagwan/fzf-lua", -- optional (picker)
   },
   -- See Configuration below
   ---@type AtlasConfig
@@ -88,6 +90,7 @@ require("atlas").setup({})
 - GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope
 - Azure DevOps: Personal Access Token (`dev.azure.com`)
 - Gitea / Forgejo: REST API v1 and an API token
+- Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 </details>
 
@@ -1270,6 +1273,8 @@ keymaps = {
     fields = "gf", -- Jira only.
     templates = "gT",
     delete_template = "<C-d>",
+    -- Uploads the image from your clipboard, or the image path under the cursor, and inserts the link.
+    paste_image = "gp", -- Not supported on Bitbucket.
   },
   pulls = {
     open_diff = "gd",
