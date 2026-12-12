@@ -169,19 +169,19 @@ function M.register(buf)
 			opts = { nowait = true, silent = true },
 			callback = function()
 				local win = state.win
-				if win == nil or not vim.api.nvim_win_is_valid(win) then
+				local provider, pr = state.provider, state.current_pr
+				if win == nil or not vim.api.nvim_win_is_valid(win) or not provider or not pr then
 					return
 				end
 
 				local url = utils.image_at_cursor(win)
 				if url then
-					image.open(url)
+					image.open(url, { provider = provider.id, repo = pr.repo_full_name })
 					return
 				end
 
-				local pr = state.current_pr
 				local tab_mod = state.tab_module(state.current_tab)
-				if pr and tab_mod and tab_mod.show_details then
+				if tab_mod and tab_mod.show_details then
 					tab_mod.show_details(pr, state.line_map[vim.api.nvim_win_get_cursor(win)[1]])
 				end
 			end,

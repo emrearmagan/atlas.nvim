@@ -1,4 +1,5 @@
-local http = require("atlas.core.http")
+local logger = require("atlas.core.logger")
+local notify = require("atlas.core.notify")
 local spinner = require("atlas.ui.components.spinner")
 local utils = require("atlas.ui.shared.utils")
 local view = require("atlas.ui.popups.view")
@@ -123,7 +124,8 @@ local function extension(content)
 end
 
 ---@param url string
-function M.open(url)
+---@param opts { provider: AtlasProviderId, repo?: string }
+function M.open(url, opts)
 	if not image_module() then
 		vim.ui.open(url)
 		return
@@ -143,10 +145,12 @@ function M.open(url)
 	utils.buffer.center_message(buf, win, loading:text("Loading image..."))
 	loading:start()
 
-	local request = http.download(url, {}, function(content, err)
+	local request = require("atlas.providers").download_image(opts.provider, url, opts.repo, function(content, err)
 		loading:stop()
 		if not content then
-			utils.buffer.center_message(buf, win, "Unable to load the image: " .. tostring(err))
+			vim.api.nvim_win_close(win, true)
+			logger.logerror("Image download failed", { url = url, error = err })
+			notify.error("Unable to load the image: " .. tostring(err))
 			return
 		end
 

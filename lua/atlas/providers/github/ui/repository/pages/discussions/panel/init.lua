@@ -107,7 +107,7 @@ end
 local function show_details(panel)
 	local url = utils.image_at_cursor(panel.win)
 	if url then
-		image.open(url)
+		image.open(url, { provider = "github" })
 		return
 	end
 

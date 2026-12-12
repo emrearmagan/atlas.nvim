@@ -150,6 +150,20 @@ local function api_error_message(result)
 	return "Bitbucket API error"
 end
 
+---@param url string
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(url, on_done)
+	if not url:find("^https://bitbucket%.org/") then
+		return http.download(url, {}, on_done)
+	end
+
+	-- I couldn't find a way to load Bitbucket's own images with a token (see BCLOUD-22105), so they open in the browser.
+	vim.ui.open(url)
+	on_done(nil, "Bitbucket doesn't support image previews")
+	return { cancel = function() end }
+end
+
 ---@param method string "GET"|"POST"|"PUT"|"DELETE"
 ---@param url string Full URL or endpoint
 ---@param data table|nil JSON body

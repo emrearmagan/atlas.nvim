@@ -187,18 +187,19 @@ function M.register(buf)
 			opts = { nowait = true, silent = true },
 			callback = function()
 				local win = state.win
-				if win == nil or not vim.api.nvim_win_is_valid(win) then
-					return
-				end
-				local url = utils.image_at_cursor(win)
-				if url then
-					image.open(url)
+				local issue = state.current_issue
+				if win == nil or not vim.api.nvim_win_is_valid(win) or not issue then
 					return
 				end
 
-				local issue = state.current_issue
+				local url = utils.image_at_cursor(win)
+				if url then
+					image.open(url, { provider = provider.id, repo = issue.key:match("^(.-)#%d+$") })
+					return
+				end
+
 				local tab = state.tab_module(state.current_tab)
-				if issue and tab and tab.show_details then
+				if tab and tab.show_details then
 					tab.show_details(issue, state.line_map[vim.api.nvim_win_get_cursor(win)[1]])
 				end
 			end,
