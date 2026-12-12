@@ -44,11 +44,13 @@ return {
 				end
 
 				local reference = "!" .. item.pullRequestId
+				local glyph, icon_hl = icons.get(icon)
 				items[#items + 1] = {
-					label = icons.get(icon) .. " " .. reference,
+					label = reference .. " " .. item.title,
+					icon = glyph,
+					icon_hl = icon_hl,
 					insert_text = reference,
 					filter_text = item.pullRequestId .. " " .. item.title,
-					detail = item.title,
 				}
 			end
 

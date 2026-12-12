@@ -107,9 +107,12 @@ local function open_command(session, command)
 		vim.wo.winbar = vim.go.winbar
 
 		vim.cmd.tcd(vim.fn.fnameescape(session.worktree_root or session.range.root))
+		local range = session.range
 		vim.api.nvim_cmd({
 			cmd = command,
-			args = { session.range.base_revision .. "..." .. session.range.head_revision },
+			args = {
+				range.head_revision and (range.base_revision .. "..." .. range.head_revision) or range.base_revision,
+			},
 		}, {})
 	end)
 
