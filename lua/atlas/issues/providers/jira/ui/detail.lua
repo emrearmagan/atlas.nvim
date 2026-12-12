@@ -119,6 +119,19 @@ function M.chips(issue, details, loading)
 		end
 	elseif details then
 		---@cast details JiraIssueDetails
+		local count = #details.attachments
+		if count > 0 then
+			table.insert(chips, {
+				label = string.format(
+					"%s %d %s",
+					icons.get("file"),
+					count,
+					count == 1 and "attachment" or "attachments"
+				),
+				hl = "AtlasJiraChipAttachments",
+			})
+		end
+
 		for _, field in ipairs(details.custom_fields) do
 			if field.display == "chip" then
 				table.insert(chips, {

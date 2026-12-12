@@ -280,6 +280,7 @@ local function styles()
 		AtlasJiraKey = { fg = accent, bold = true },
 		AtlasJiraChipStoryPoints = chip_style(err),
 		AtlasJiraChipDueDate = { bg = line, fg = muted, bold = true },
+		AtlasJiraChipAttachments = chip_style(purple),
 
 		-- Pull requests
 		AtlasPROpen = { fg = ok },

@@ -4,8 +4,86 @@ local utils = require("atlas.ui.shared.utils")
 local markdown = require("atlas.formats.markdown")
 local help = require("atlas.ui.popups.help")
 local keymaps = require("atlas.core.keymaps")
+local box = require("atlas.ui.components.box")
+local highlights = require("atlas.ui.highlights")
+local icons = require("atlas.ui.shared.icons")
+local image = require("atlas.ui.image")
+local table_tree = require("atlas.ui.components.table_tree")
 
 local view_mode = "markdown"
+
+---@param lines string[]
+---@param spans table[]
+---@param line_map table<integer, table>
+---@param attachments JiraIssueAttachment[]
+---@param width integer
+local function render_attachments(lines, spans, line_map, attachments, width)
+	if #attachments == 0 then
+		return
+	end
+
+	local sorted = { unpack(attachments) }
+	table.sort(sorted, function(a, b)
+		return a.created_at > b.created_at
+	end)
+
+	local rows = {}
+	for _, attachment in ipairs(sorted) do
+		local icon, icon_hl = icons.file(attachment.filename)
+		local author = attachment.author and attachment.author.name or "?"
+		local initials = ""
+		for word in author:gmatch("%S+") do
+			if vim.fn.strchars(initials) < 2 then
+				initials = initials .. vim.fn.strcharpart(word, 0, 1):upper()
+			end
+		end
+		table.insert(rows, {
+			name = icon .. " " .. attachment.filename,
+			icon = icon,
+			icon_hl = icon_hl,
+			added = utils.relative_time(attachment.created_at),
+			author = initials,
+			author_hl = highlights.dynamic_for(author:lower()),
+			attachment = attachment,
+		})
+	end
+
+	local table_lines, table_map, table_spans = table_tree.render({
+		width = math.max(10, width - 6),
+		margin = 0,
+		show_header = false,
+		columns = {
+			{ key = "name", name = "", can_grow = true },
+			{ key = "added", name = "", can_grow = false },
+			{ key = "author", name = "", can_grow = false },
+		},
+		rows = rows,
+		cell_hl = function(row, column, context)
+			if column.key == "author" then
+				return row.author_hl
+			elseif column.key ~= "name" then
+				return "AtlasTextMuted"
+			end
+			local start_col = context.text:find(row.icon, 1, true)
+			if start_col and row.icon_hl then
+				return { { start_col = start_col - 1, end_col = start_col - 1 + #row.icon, hl_group = row.icon_hl } }
+			end
+		end,
+	})
+
+	table.insert(lines, "")
+	utils.push(lines, spans, "Attachments", "AtlasColumnHeader", 1)
+	utils.append_block(
+		lines,
+		spans,
+		box.render({ { lines = table_lines, spans = table_spans, line_map = table_map } }, {
+			width = width,
+			padding_x = 1,
+			line_map = line_map,
+			line_offset = #lines,
+		})
+	)
+end
 
 ---@param _issue Issue
 ---@param details IssueDetails|nil
@@ -33,12 +111,41 @@ function M.render(_issue, details, width)
 			utils.push(lines, spans, "No description", "AtlasTextMuted")
 		else
 			local content = markdown.render(description, { width = width, padding = 1 })
-			return content.lines, content.highlights, {}
+			local line_map = {}
+			render_attachments(content.lines, content.highlights, line_map, details.attachments, width)
+			return content.lines, content.highlights, line_map
 		end
 	end
 
 	local content = utils.wrap_content({ lines = lines, highlights = spans }, content_width, " ")
-	return content.lines, content.highlights, {}
+	local line_map = {}
+	render_attachments(content.lines, content.highlights, line_map, details.attachments, width)
+	return content.lines, content.highlights, line_map
+end
+
+---@param issue Issue
+---@param entry table|nil
+function M.show_details(issue, entry)
+	local attachment = entry and entry.attachment
+	if not attachment then
+		return
+	end
+	if vim.startswith(attachment.mime_type, "image/") then
+		image.open(attachment.url, { provider = "jira", ref = issue.key })
+		return
+	end
+
+	vim.ui.open(attachment.url)
+end
+
+---@param _issue Issue
+---@param entry table
+---@return boolean|nil
+function M.open_in_browser(_issue, entry)
+	if entry.attachment then
+		vim.ui.open(entry.attachment.url)
+		return true
+	end
 end
 
 ---@param buf integer
