@@ -171,6 +171,7 @@ local config = require("atlas.config")
 ---@field assignees? AtlasKeymapValue
 ---@field labels? AtlasKeymapValue
 ---@field milestone? AtlasKeymapValue
+---@field due_date? AtlasKeymapValue
 ---@field reporter? AtlasKeymapValue
 ---@field reviewers? AtlasKeymapValue
 ---@field base? AtlasKeymapValue
@@ -300,6 +301,7 @@ local config = require("atlas.config")
 ---| "editor.assignees"
 ---| "editor.labels"
 ---| "editor.milestone"
+---| "editor.due_date"
 ---| "editor.reporter"
 ---| "editor.reviewers"
 ---| "editor.base"
@@ -458,6 +460,7 @@ local descriptions = {
 		assignees = { desc = "Change assignees", label = "assignees" },
 		labels = { desc = "Change labels", label = "labels" },
 		milestone = { desc = "Change milestone", label = "milestone" },
+		due_date = { desc = "Change due date", label = "due date" },
 		reporter = { desc = "Change reporter", label = "reporter" },
 		reviewers = { desc = "Change reviewers", label = "reviewers" },
 		base = { desc = "Change base branch", label = "base" },

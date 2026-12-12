@@ -32,7 +32,7 @@ function M.new(provider_id, provider_name, default_host)
 
 	---@return string
 	function client.base_url()
-		return vim.trim(client.config().base_url or ""):gsub("/+$", "")
+		return (vim.trim(client.config().base_url or ""):gsub("/+$", ""))
 	end
 
 	function client.hostname()

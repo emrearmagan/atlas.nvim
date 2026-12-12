@@ -462,33 +462,25 @@ local function open(opts, service, api)
 		end,
 		keymaps = {
 			{
-				key = "ga",
-				mode = "n",
-				desc = "assignees",
+				keymap = "editor.assignees",
 				action = function()
 					pick_assignees(state)
 				end,
 			},
 			{
-				key = "gl",
-				mode = "n",
-				desc = "labels",
+				keymap = "editor.labels",
 				action = function()
 					pick_labels(state)
 				end,
 			},
 			{
-				key = "gm",
-				mode = "n",
-				desc = "milestone",
+				keymap = "editor.milestone",
 				action = function()
 					pick_milestone(state)
 				end,
 			},
 			{
-				key = "gd",
-				mode = "n",
-				desc = "due date",
+				keymap = "editor.due_date",
 				action = function()
 					pick_due_date(state)
 				end,

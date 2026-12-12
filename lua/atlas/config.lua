@@ -427,6 +427,7 @@ local defaults = {
 			assignees = "ga",
 			labels = "gl",
 			milestone = "gm",
+			due_date = "gd",
 			reporter = "gR",
 			reviewers = "gr",
 			base = "gb",

@@ -3,6 +3,7 @@ local service = require("atlas.providers.forge.gitea.api")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
 local request_scope = require("atlas.core.requests")
 
+---@class GiteaPipelinesApi : ForgePipelinesApi
 local M = require("atlas.pulls.providers.forge.api.pipelines").new(service, api.pullrequests)
 
 ---@param context PullsPipelineContext

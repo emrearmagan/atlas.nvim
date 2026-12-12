@@ -1252,8 +1252,9 @@ keymaps = {
   },
   editor = {
     assignees = "ga",
-    labels = "gl", -- GitHub and GitLab only.
-    milestone = "gm", -- GitHub and GitLab only.
+    labels = "gl", -- GitHub, GitLab, Gitea and Forgejo only.
+    milestone = "gm", -- GitHub, GitLab, Gitea and Forgejo only.
+    due_date = "gd", -- Gitea and Forgejo only.
     reporter = "gR", -- Jira only.
     reviewers = "gr", -- Pull requests only.
     base = "gb", -- Pull requests only.
