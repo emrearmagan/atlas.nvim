@@ -48,6 +48,8 @@ With lazy.nvim:
       "nvim-tree/nvim-web-devicons",              -- optional, recommended; or "nvim-mini/mini.icons"
       "esmuellert/codediff.nvim",                  -- optional, PR diffs
       "sindrets/diffview.nvim", -- optional; or "dlyongemallo/diffview-plus.nvim"
+      "folke/snacks.nvim", -- optional, picker and image previews with `image` enabled
+      "ibhagwan/fzf-lua", -- optional, picker
     },
     -- See |atlas-configuration|.
     opts = {},
@@ -73,6 +75,7 @@ REQUIREMENTS                                               *atlas-requirements*
   - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope
   - For Azure DevOps: Personal Access Token (`dev.azure.com`)
   - For Jira: Cloud REST API v3 or Server REST API v2
+  - For images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 CodeDiff requires v3.0.0 or newer. Diffview and Diffview-plus are also supported.
 These viewers can display Atlas comment, task, and note overlays, but their
