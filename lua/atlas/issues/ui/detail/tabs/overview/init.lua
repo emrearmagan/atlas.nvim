@@ -5,6 +5,7 @@ local keymaps = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
 local markdown = require("atlas.formats.markdown")
 local reactions = require("atlas.ui.shared.reactions")
+local view = require("atlas.ui.popups.view")
 
 local view_mode = "markdown"
 
@@ -34,6 +35,13 @@ function M.render(_issue, details, width)
 	end
 	content = content or utils.wrap_content({ lines = lines, highlights = spans }, content_width, " ")
 
+	local line_map = {}
+	if description ~= "" then
+		for row = 1, #content.lines do
+			line_map[row] = { kind = "description", text = description }
+		end
+	end
+
 	local reaction_text, reaction_spans = reactions.format(details.reactions)
 	if reaction_text ~= "" then
 		table.insert(content.lines, "")
@@ -44,7 +52,15 @@ function M.render(_issue, details, width)
 			1
 		)
 	end
-	return content.lines, content.highlights, {}
+	return content.lines, content.highlights, line_map
+end
+
+---@param _issue Issue
+---@param entry table|nil
+function M.show_details(_issue, entry)
+	if entry and entry.kind == "description" then
+		view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
+	end
 end
 
 ---@param buf integer

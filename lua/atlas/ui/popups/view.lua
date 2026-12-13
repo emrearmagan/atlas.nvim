@@ -1,9 +1,10 @@
 local border = require("atlas.ui.border")
 local keymaps = require("atlas.core.keymaps")
+local utils = require("atlas.ui.shared.utils")
 
 local M = {}
 
----@param opts { title: [string, string|nil][], text?: string, filetype?: string, width?: integer, height?: integer }
+---@param opts { title: [string, string|nil][], text?: string, highlights?: AtlasUIHighlight[], filetype?: string, width?: integer, height?: integer }
 ---@return integer buf
 ---@return integer win
 function M.open(opts)
@@ -11,6 +12,7 @@ function M.open(opts)
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.bo[buf].bufhidden = "wipe"
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	utils.apply_spans(buf, vim.api.nvim_create_namespace("atlas.view"), opts.highlights or {})
 	vim.bo[buf].modifiable = false
 	if opts.filetype then
 		vim.bo[buf].filetype = opts.filetype

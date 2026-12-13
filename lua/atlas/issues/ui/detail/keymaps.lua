@@ -1,7 +1,6 @@
 local M = {}
 
 local help = require("atlas.ui.popups.help")
-local image = require("atlas.ui.image")
 local detail_window = require("atlas.issues.ui.detail.window")
 local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
@@ -36,7 +35,7 @@ local function is_selectable(lnum)
 		return tab_mod.is_selectable_line(lnum, entry)
 	end
 
-	return true
+	return false
 end
 
 ---@return boolean
@@ -46,15 +45,13 @@ local function open_current_line()
 		return false
 	end
 
-	local url = utils.url_at_cursor(win)
-	if url then
-		links.open(url, detail.way_back())
+	local issue = state.current_issue
+	if links.open_at_cursor(win, { back = detail.way_back(), repository_url = issue and issue.url }) then
 		return true
 	end
 
 	local lnum = vim.api.nvim_win_get_cursor(win)[1]
 	local entry = state.line_map[lnum]
-	local issue = state.current_issue
 	if not entry or not issue then
 		return false
 	end
@@ -192,9 +189,8 @@ function M.register(buf)
 					return
 				end
 
-				local url = utils.image_at_cursor(win)
-				if url then
-					image.open(url, { provider = provider.id, ref = issue.key })
+				local link_context = { provider = provider.id, ref = issue.key, repository_url = issue.url }
+				if links.preview_at_cursor(win, link_context) then
 					return
 				end
 

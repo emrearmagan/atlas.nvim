@@ -6,6 +6,7 @@ M.groups = {
 	strike = "AtlasMarkdownStrike",
 	link = "AtlasMarkdownLink",
 	image = "AtlasMarkdownImage",
+	reference = "AtlasMarkdownReference",
 	inline_code = "AtlasMarkdownInlineCode",
 	comment = "AtlasMarkdownComment",
 
@@ -60,6 +61,7 @@ function M.setup()
 		AtlasMarkdownStrike = { strikethrough = true },
 		AtlasMarkdownLink = styled("Function", { underline = true }),
 		AtlasMarkdownImage = styled("Comment", {}),
+		AtlasMarkdownReference = { link = "AtlasMarkdownLink" },
 		AtlasMarkdownInlineCode = { link = "AtlasCodeBackground" },
 		AtlasMarkdownComment = { link = "Comment" },
 

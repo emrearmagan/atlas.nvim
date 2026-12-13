@@ -894,8 +894,8 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         current repository's provider.
 
 :Atlas open [target|.]
-        Open a provider URL, Jira key, or PR/issue number. `.` opens the
-        current branch's pull request.
+        Open a provider URL, Jira key, PR/issue number, or `owner/repo#12`.
+        `.` opens the current branch's pull request.
 
 :Atlas browse [repository URL|.|page] [page]
         Open the repository browser. Use `.` for the current repository.
