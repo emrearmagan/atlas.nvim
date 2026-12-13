@@ -518,6 +518,7 @@ function M.open(owner, session, path, items, on_action)
 		react = can_react and "ui.comments.react" or nil,
 		toggle_resolved = "ui.comments.toggle_resolved",
 		apply_suggestion = "ui.comments.apply_suggestion",
+		show_image = "ui.show_details",
 	}
 	local keys, labels = {}, {}
 	for name, action_id in pairs(action_ids) do
@@ -647,6 +648,13 @@ function M.open(owner, session, path, items, on_action)
 	map(keys.react, action("react"))
 	map(keys.toggle_resolved, action("toggle_resolved"))
 	map(keys.apply_suggestion, action("apply_suggestion"))
+	map(keys.show_image, function()
+		local url = utils.image_at_cursor(win)
+		local pr = session.source.pr
+		if url and provider and pr then
+			require("atlas.ui.image").open(url, { provider = provider.id, ref = pr.repo_full_name })
+		end
+	end)
 end
 
 return M
