@@ -53,11 +53,13 @@ return {
 				local completions = {}
 				for _, item in ipairs(items) do
 					local reference = "#" .. item.key
+					local icon, icon_hl = icons.get("issue")
 					completions[#completions + 1] = {
-						label = icons.get("issue") .. " " .. reference,
+						label = reference .. " " .. item.title,
+						icon = icon,
+						icon_hl = icon_hl,
 						insert_text = reference,
 						filter_text = item.key .. " " .. item.title,
-						detail = item.title,
 					}
 				end
 

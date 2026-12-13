@@ -9,7 +9,7 @@ local request_scope = require("atlas.core.requests")
 local detail = require("atlas.pulls.ui.detail.state")
 local pipeline_api = require("atlas.pulls.pipelines")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
-local keymaps = require("atlas.pulls.ui.detail.tabs.commits.keymaps")
+local info = require("atlas.ui.popups.info")
 
 local PADDING_X = 1
 local MAX_STATUS_COMMITS = 5
@@ -26,10 +26,16 @@ local state = {
 	requests = request_scope.new(),
 }
 
+local function close_pin()
+	if detail.win then
+		info.close(detail.win)
+	end
+end
+
 function M.reset()
 	state.requests.cancel()
 	state.requests = request_scope.new()
-	keymaps.close_pin()
+	close_pin()
 	state.commits = nil
 	state.status_by_hash = {}
 	state.url_by_hash = {}
@@ -233,12 +239,49 @@ end
 ---@param _pr PullRequest
 ---@param entry table
 ---@return boolean|nil
-function M.on_enter(_pr, entry)
+function M.open_in_browser(_pr, entry)
 	local url = entry.pipeline_url
 	if url and url ~= "" then
 		vim.ui.open(url)
 		return true
 	end
+end
+
+---@param commit PullsCommit
+---@return string[]
+local function format_commit_lines(commit)
+	local message = tostring(commit.message or ""):gsub("\r\n", "\n")
+	local lines = vim.split(message, "\n", { plain = true })
+	while #lines > 0 and vim.trim(lines[#lines]) == "" do
+		table.remove(lines)
+	end
+	table.insert(lines, "")
+
+	local author = (commit.author_nickname ~= "" and commit.author_nickname) or commit.author_name or "Unknown"
+	table.insert(lines, "Author: " .. tostring(author))
+	table.insert(lines, "Date: " .. utils.format_date(commit.date))
+	table.insert(lines, "Commit: " .. tostring(commit.hash or commit.short_hash or ""))
+	return lines
+end
+
+function M.show_details()
+	if not detail.win then
+		return
+	end
+
+	info.toggle({
+		source_win = detail.win,
+		content = function(line)
+			local entry = detail.line_map[line]
+			if entry and entry.commit then
+				return {
+					title = " Commit " .. (entry.commit.short_hash or entry.commit.hash):sub(1, 8) .. " ",
+					lines = format_commit_lines(entry.commit),
+					filetype = "markdown",
+				}
+			end
+		end,
+	})
 end
 
 ---@return boolean
@@ -254,20 +297,8 @@ function M.is_loading()
 	return false
 end
 
----@param buf integer
----@param refresh fun()
-function M.activate(buf, refresh)
-	if not (buf and vim.api.nvim_buf_is_valid(buf)) then
-		return
-	end
-	keymaps.setup(buf, refresh)
-end
-
----@param buf integer
-function M.deactivate(buf)
-	if buf and vim.api.nvim_buf_is_valid(buf) then
-		keymaps.teardown(buf)
-	end
+function M.deactivate()
+	close_pin()
 end
 
 return M

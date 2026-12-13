@@ -5,6 +5,7 @@ local config = require("atlas.config")
 local http = require("atlas.core.http")
 local memory_cache = require("atlas.core.memory_cache")
 local logger = require("atlas.core.logger")
+local request_scope = require("atlas.core.requests")
 
 ---@return AtlasJiraConfig
 local function provider_options()
@@ -123,13 +124,103 @@ function M.clear_cache()
 	cache.clear_prefix(cache_key(""))
 end
 
+---@param url string
+---@param issue_key string|nil
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(url, issue_key, on_done)
+	local auth = { Authorization = build_headers().authorization }
+	local media_id = url:match("^atlas%-media:(.+)$")
+	if not media_id then
+		local own = url:sub(1, #M.base_url() + 1) == M.base_url() .. "/"
+		return http.download(url, own and auth or {}, on_done)
+	end
+
+	local scope = request_scope.new()
+	scope.run(function(done)
+		return M.request("GET", "/rest/api/3/issue/" .. tostring(issue_key) .. "?fields=attachment", nil, done)
+	end, function(issue, err)
+		if not issue then
+			on_done(nil, err)
+			return
+		end
+
+		-- The attachment list has no media IDs, only each attachment's content redirect does.
+		local images = vim.tbl_filter(function(attachment)
+			return vim.startswith(tostring(attachment.mimeType), "image/")
+		end, issue.fields.attachment or {})
+		local function find(index)
+			local attachment = images[index]
+			if not attachment then
+				on_done(nil, "No attachment found for this image")
+				return
+			end
+			scope.run(function(done)
+				return http.redirect_location(attachment.content, auth, done)
+			end, function(location)
+				if location and location:find(media_id, 1, true) then
+					scope.run(function(done)
+						return http.download(attachment.content, auth, done)
+					end, on_done)
+					return
+				end
+				find(index + 1)
+			end)
+		end
+		find(1)
+	end)
+	return scope
+end
+
+---@param path string
+---@param opts { issue?: IssueRef }
+---@param on_done fun(url?: string, err?: string)
+---@return { cancel: fun() }|nil
+function M.upload_image(path, opts, on_done)
+	if M.is_server() then
+		on_done(nil, "Image uploads aren't supported for Jira Server")
+		return nil
+	elseif not opts.issue then
+		on_done(nil, "Images can only be added to existing issues")
+		return nil
+	end
+
+	local auth = { Authorization = build_headers().authorization }
+	local scope = request_scope.new()
+	scope.run(function(done)
+		return M.request("POST", "/issue/" .. opts.issue.key .. "/attachments", nil, done, {
+			action = "Upload image",
+			issue_key = opts.issue.key,
+		}, { file = path })
+	end, function(attachments, err)
+		local attachment = attachments and attachments[1]
+		if not attachment then
+			on_done(nil, err or "Jira returned no attachment")
+			return
+		end
+
+		scope.run(function(done)
+			return http.redirect_location(attachment.content, auth, done)
+		end, function(location, redirect_err)
+			local media_id = location and location:match("/file/([^/]+)/binary")
+			if not media_id then
+				on_done(nil, redirect_err or "No media ID for the uploaded image")
+				return
+			end
+			on_done("atlas-media:" .. media_id)
+		end)
+	end)
+	return scope
+end
+
 ---@param method string
 ---@param endpoint string Relative to the Jira API, or a full /rest/ path.
 ---@param data table|nil
 ---@param on_done fun(result: table|nil, err: string|nil)
 ---@param ctx table|nil   optional extra context merged into the request log line (e.g. { action, issue_key, ... })
+---@param opts { file?: string }|nil
 ---@return { job_id: integer, cancel: fun() }|nil
-function M.request(method, endpoint, data, on_done, ctx)
+function M.request(method, endpoint, data, on_done, ctx, opts)
 	local auth_err = auth_error()
 	if auth_err then
 		logger.logerror("Jira auth missing", { error = auth_err })
@@ -139,7 +230,12 @@ function M.request(method, endpoint, data, on_done, ctx)
 
 	local path = endpoint:match("^/rest/") and endpoint or api_path() .. endpoint
 	local url = M.base_url() .. path
+	local file = opts and opts.file
 	local headers = build_headers()
+	if file then
+		headers["Content-Type"] = nil
+		headers["X-Atlassian-Token"] = "no-check"
+	end
 	local payload = nil
 	if data ~= nil then
 		local ok, encoded = pcall(vim.fn.json_encode, data)
@@ -200,7 +296,7 @@ function M.request(method, endpoint, data, on_done, ctx)
 			M.clear_cache()
 		end
 		on_done(result, nil)
-	end)
+	end, { file = file and { path = file, field = "file" } })
 end
 
 return M

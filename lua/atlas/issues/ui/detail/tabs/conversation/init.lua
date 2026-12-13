@@ -4,6 +4,8 @@ local renderer = require("atlas.issues.ui.detail.tabs.conversation.renderer")
 local keymaps = require("atlas.issues.ui.detail.tabs.conversation.keymaps")
 local state = require("atlas.issues.ui.detail.tabs.conversation.state")
 local detail = require("atlas.issues.ui.detail.state")
+local threads = require("atlas.ui.components.threads")
+local view = require("atlas.ui.popups.view")
 local notify = require("atlas.core.notify")
 
 function M.reset()
@@ -76,12 +78,21 @@ end
 ---@param _issue Issue
 ---@param entry IssuesConversationLine|nil
 ---@return boolean|nil
-function M.on_enter(_issue, entry)
+function M.open_in_browser(_issue, entry)
 	local comment = entry and entry.comment
 	local url = comment and tostring(comment.url or "") or ""
 	if url ~= "" then
 		vim.ui.open(url)
 		return true
+	end
+end
+
+---@param _issue Issue
+---@param entry IssuesConversationLine|nil
+function M.show_details(_issue, entry)
+	local comment = entry and entry.comment
+	if entry and entry.item and comment and comment.body ~= "" then
+		view.open({ title = threads.header_chunks(entry.item), text = comment.body, filetype = "markdown" })
 	end
 end
 

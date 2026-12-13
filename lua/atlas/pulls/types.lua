@@ -264,7 +264,8 @@
 ---@field deactivate (fun(buf: integer))|nil
 ---@field is_loading (fun(): boolean)|nil
 ---@field is_selectable_line (fun(lnum: integer, entry: table): boolean)|nil
----@field on_enter (fun(pr: PullRequest, entry: table): boolean|nil)|nil
+---@field open_in_browser (fun(pr: PullRequest, entry: table): boolean|nil)|nil
+---@field show_details (fun(pr: PullRequest, entry: table|nil))|nil
 
 ---@class PullsDetailTab
 ---@field key string

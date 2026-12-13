@@ -10,6 +10,7 @@ local detail = require("atlas.pulls.ui.detail.state")
 ---@class PullsConversationLine
 ---@field comment PullsComment|nil
 ---@field review_entry PullsReviewHistoryEntry|nil
+---@field item AtlasThreadItem|nil
 
 ---@param pr PullRequest
 ---@return boolean

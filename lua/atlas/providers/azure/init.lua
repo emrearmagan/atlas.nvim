@@ -1,4 +1,5 @@
 local url = require("atlas.providers.url")
+local client = require("atlas.providers.azure.client")
 
 ---@type AtlasProvider
 return {
@@ -25,6 +26,7 @@ return {
 		users = require("atlas.providers.azure.users"),
 		repository = require("atlas.providers.azure.repositories"),
 		-- notifications = nil,
+		images = { download = client.download_image, upload = client.upload_image },
 		completion = require("atlas.providers.azure.completion"),
 		fetch_links = require("atlas.providers.azure.links").fetch,
 	},

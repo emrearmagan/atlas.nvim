@@ -2,6 +2,7 @@ local annotation_ui = require("atlas.pulls.diff.ui.annotations")
 local annotations = require("atlas.pulls.diff.atlas.annotations")
 local diff = require("atlas.core.git.diff")
 local help = require("atlas.ui.popups.help")
+local image = require("atlas.pulls.diff.image")
 local keymaps = require("atlas.pulls.diff.atlas.keymaps")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
@@ -15,24 +16,32 @@ local winbar = require("atlas.pulls.diff.ui.winbar")
 ---@field preferred_layout "inline"|"side-by-side"
 ---@field inline_hunk_lines integer[] Buffer lines to jump to in inline mode.
 ---@field document AtlasDiffDocument|nil
+---@field images AtlasDiffImages
 ---@field revision_buf integer
+---@field right_options table<string, any>|nil The real file's own window options, put back when it leaves the right pane.
 ---@field group integer
 local Renderer = {}
 Renderer.__index = Renderer
 
 ---@class AtlasDiffDocument
 ---@field file AtlasDiffFile
----@field contents { old: { lines: string[], endofline: boolean }, new: { lines: string[], endofline: boolean } }
+---@field contents { old: AtlasDiffContent, new: AtlasDiffContent }
 ---@field binary boolean
+---@field buf integer|nil The real file shown on the right instead of a copy.
 ---@field hunks DiffHunk[] Used by inline mode and comment positions.
 ---@field split_hunks DiffHunk[] Used by side-by-side mode.
 
+---@class AtlasDiffContent
+---@field lines string[]
+---@field endofline boolean
+---@field binary_content string|nil Original blob bytes for image previews.
+
 ---@param file AtlasDiffFile
 ---@param contents { old: string, new: string }
+---@param buf integer|nil
 ---@return AtlasDiffDocument
-local function prepare_document(file, contents)
-	local old = contents.old:gsub("\r\n", "\n")
-	local new = contents.new:gsub("\r\n", "\n")
+local function prepare_document(file, contents, buf)
+	local old, new = contents.old, contents.new
 	local binary = file.binary or old:find("\0", 1, true) ~= nil or new:find("\0", 1, true) ~= nil
 	local hunks = {}
 	local split_hunks = {}
@@ -40,37 +49,48 @@ local function prepare_document(file, contents)
 	if binary then
 		old = file.status == "added" and "" or "Binary file (base revision)\n"
 		new = file.status == "deleted" and "Binary file deleted\n" or "Binary file (head revision)\n"
-	elseif file.status ~= "added" and file.status ~= "deleted" then
-		hunks, split_hunks = diff.compute(old, new)
+	else
+		old = old:gsub("\r\n", "\n")
+		new = new:gsub("\r\n", "\n")
+		if file.status ~= "added" and file.status ~= "deleted" then
+			hunks, split_hunks = diff.compute(old, new)
+		end
 	end
 
-	local function prepare_content(content)
+	local function prepare_content(content, binary_content)
 		local lines = vim.split(content, "\n", { plain = true })
 		if lines[#lines] == "" then
 			table.remove(lines)
 		end
 
-		return { lines = lines, endofline = content:sub(-1) == "\n" }
+		return { lines = lines, endofline = content:sub(-1) == "\n", binary_content = binary_content }
 	end
 
 	return {
 		file = file,
-		contents = { old = prepare_content(old), new = prepare_content(new) },
+		contents = {
+			old = prepare_content(old, binary and contents.old ~= "" and contents.old or nil),
+			new = prepare_content(new, binary and contents.new ~= "" and contents.new or nil),
+		},
 		binary = binary,
+		buf = not binary and buf or nil,
 		hunks = hunks,
 		split_hunks = split_hunks,
 	}
 end
 
 local function setup_buffer(buf)
+	vim.b[buf].atlas_diff = true
 	vim.bo[buf].buftype = "nofile"
 	vim.bo[buf].buflisted = false
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].modifiable = false
+	vim.diagnostic.enable(false, { bufnr = buf })
 end
 
 local function setup_window(win)
+	vim.w[win].atlas_diff = true
 	local options = vim.wo[win][0]
 	options.statuscolumn = vim.go.statuscolumn
 	options.signcolumn = vim.go.signcolumn
@@ -105,11 +125,9 @@ local function set_layout(renderer, layout)
 		setup_window(win)
 		resize(renderer)
 	elseif layout == "inline" and renderer.left.win then
-		for _, win in ipairs({ renderer.left.win, renderer.right.win }) do
-			vim.api.nvim_win_call(win, function()
-				vim.cmd.diffoff()
-			end)
-		end
+		vim.api.nvim_win_call(renderer.right.win, function()
+			vim.cmd.diffoff({ bang = true })
+		end)
 
 		local win = renderer.left.win
 		---@cast win integer
@@ -124,18 +142,20 @@ end
 
 ---@param renderer AtlasDiffRenderer
 ---@param content { lines: string[], endofline: boolean }
-local function set_content(renderer, buf, content, path, revision, binary)
+local function set_content(renderer, buf, content, path, binary)
 	vim.bo[buf].readonly = false
 	vim.bo[buf].modifiable = true
-	vim.api.nvim_buf_set_name(buf, string.format("atlas-diff://%d/%d/%s/%s", renderer.tabpage, buf, revision, path))
+	vim.api.nvim_buf_set_name(buf, string.format("atlas-diff://%d/%d/%s", renderer.tabpage, buf, path))
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, content.lines)
 	vim.bo[buf].endofline = content.endofline
 	vim.bo[buf].fixendofline = false
 
-	local filetype = not binary and vim.filetype.match({ filename = path, buf = buf }) or ""
-	if vim.bo[buf].filetype ~= filetype then
-		vim.treesitter.stop(buf)
-		vim.bo[buf].filetype = filetype
+	-- No filetype, otherwise LSPs attach to this copy and stick around.
+	vim.treesitter.stop(buf)
+	vim.bo[buf].syntax = ""
+	local filetype = not binary and vim.filetype.match({ filename = path, buf = buf })
+	if filetype and not pcall(vim.treesitter.start, buf, vim.treesitter.language.get_lang(filetype) or filetype) then
+		vim.bo[buf].syntax = filetype
 	end
 
 	vim.bo[buf].modified = false
@@ -143,10 +163,69 @@ local function set_content(renderer, buf, content, path, revision, binary)
 	vim.bo[buf].readonly = true
 end
 
+---@param renderer AtlasDiffNativeRenderer
+---@return string|nil
+local function files_root(renderer)
+	local session = renderer.session
+	if session.source.kind == "worktree" then
+		return session.range.root
+	end
+	return session.worktree_root
+end
+
 local function owns_buffer(renderer, buf)
 	return buf == renderer.left.buf
 		or buf == renderer.revision_buf
-		or worktree.relative_path(renderer.session.worktree_root, vim.api.nvim_buf_get_name(buf)) ~= nil
+		or worktree.relative_path(files_root(renderer), vim.api.nvim_buf_get_name(buf)) ~= nil
+end
+
+local function release_buffer(renderer, buf)
+	if vim.api.nvim_buf_is_valid(buf) and owns_buffer(renderer, buf) then
+		render.clear(buf)
+		annotations.clear(buf)
+		help.remove_buffer(buf)
+	end
+end
+
+-- Neovim remembers window options per buffer and starts the next window showing it with them,
+-- so a real file gets its own back when it leaves the right pane.
+local window_options = {
+	"statusline",
+	"winbar",
+	"statuscolumn",
+	"signcolumn",
+	"number",
+	"relativenumber",
+	"fillchars",
+	"winhighlight",
+	"wrap",
+	"diff",
+	"scrollbind",
+	"cursorbind",
+	"foldmethod",
+	"foldenable",
+	"foldlevel",
+	"foldminlines",
+	"foldcolumn",
+}
+
+---@param renderer AtlasDiffNativeRenderer
+local function save_window_options(renderer)
+	renderer.right_options = {}
+	for _, name in ipairs(window_options) do
+		renderer.right_options[name] = vim.wo[renderer.right.win][0][name]
+	end
+end
+
+---@param renderer AtlasDiffNativeRenderer
+local function restore_window_options(renderer)
+	local options = renderer.right_options
+	renderer.right_options = nil
+	if options and vim.api.nvim_win_is_valid(renderer.right.win) then
+		for name, value in pairs(options) do
+			vim.wo[renderer.right.win][0][name] = value
+		end
+	end
 end
 
 local function set_right_buffer(renderer, buf)
@@ -154,55 +233,70 @@ local function set_right_buffer(renderer, buf)
 		return
 	end
 
-	local previous = renderer.right.buf
-	if vim.api.nvim_buf_is_valid(previous) and owns_buffer(renderer, previous) then
-		render.clear(previous)
-		annotations.clear(previous)
-		help.remove_buffer(previous)
-	end
+	release_buffer(renderer, renderer.right.buf)
+	restore_window_options(renderer)
 
 	-- Our own buffer switches should not trigger another file load.
 	renderer.right.buf = buf
 	vim.api.nvim_win_set_buf(renderer.right.win, buf)
+	if buf ~= renderer.revision_buf then
+		save_window_options(renderer)
+	end
 	setup_window(renderer.right.win)
 end
 
 ---@param renderer AtlasDiffNativeRenderer
 ---@param document AtlasDiffDocument
 local function display(renderer, document)
+	renderer.images:clear()
 	local file = document.file
 	local layout = renderer.preferred_layout
 	if file.status == "added" or file.status == "deleted" then
 		layout = "inline"
+	elseif document.binary then
+		layout = "side-by-side"
 	end
 	set_layout(renderer, layout)
 
 	local old, new = document.contents.old, document.contents.new
 	local binary = document.binary
 	local right_content = new
-	local right_revision = renderer.session.range.head_revision
 	if file.status == "deleted" and not binary then
 		right_content = old
-		right_revision = renderer.session.range.base_revision
 	end
 
-	local right_buf = renderer.revision_buf
-	local root = renderer.session:head_worktree()
-	if root and not binary and file.status ~= "deleted" then
-		right_buf = worktree.load(root, file.path) or right_buf
-	end
-	set_right_buffer(renderer, right_buf)
+	set_right_buffer(renderer, document.buf or renderer.revision_buf)
 	if renderer.right.buf == renderer.revision_buf then
-		set_content(renderer, renderer.right.buf, right_content, file.path, right_revision, binary)
+		set_content(renderer, renderer.right.buf, right_content, file.path, binary)
 	end
 
 	if renderer.left.win then
-		local old_path = file.old_path or file.path
-		set_content(renderer, renderer.left.buf, old, old_path, renderer.session.range.base_revision, binary)
+		set_content(renderer, renderer.left.buf, old, file.old_path or file.path, binary)
+	end
+	for _, pane in ipairs({ renderer.left, renderer.right }) do
+		if pane.win then
+			setup_window(pane.win)
+			image.configure_window(document, pane.win)
+		end
 	end
 
 	render.render(renderer, document)
 	renderer.annotations = annotations.render(renderer, document)
+end
+
+-- Staged files show the index, so they have no real file.
+---@param session AtlasDiffSessionInternal
+---@param file AtlasDiffFile
+---@return integer|nil
+local function right_buffer(session, file)
+	if file.binary or file.status == "deleted" then
+		return nil
+	end
+	if session.source.kind == "worktree" then
+		return not file.staged and worktree.file_buffer(session.range.root, file.path) or nil
+	end
+	local root = session:head_worktree()
+	return root and worktree.load(root, file.path) or nil
 end
 
 ---@param file AtlasDiffFile
@@ -213,19 +307,29 @@ function Renderer:show_file(file, on_done)
 	self.requests.cancel()
 	self.requests = requests.new()
 
-	local function read(revision, path, missing)
+	local function read(blob, path, missing)
 		return function(done)
-			if missing or file.binary then
+			if missing or (file.binary and not image.supports_file(path)) then
 				done("", nil)
 				return
 			end
-			return diff.read(session.range.root, revision, path, done)
+			return diff.read_blob(session.range.root, blob, path, done)
+		end
+	end
+
+	local buf = right_buffer(session, file)
+	local new = read(file.new_blob, file.path, file.status == "deleted")
+	if buf and session.source.kind == "worktree" then
+		-- Read your buffer instead of the disk, so unsaved edits show up too.
+		new = function(done)
+			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+			done(vim.bo[buf].endofline and text .. "\n" or text, nil)
 		end
 	end
 
 	self.requests.all({
-		old = read(session.range.base_revision, file.old_path or file.path, file.status == "added"),
-		new = read(session.range.head_revision, file.path, file.status == "deleted"),
+		old = read(file.old_blob, file.old_path or file.path, file.status == "added"),
+		new = new,
 	}, function(contents, errors)
 		local err = errors.old or errors.new
 		if err then
@@ -234,8 +338,17 @@ function Renderer:show_file(file, on_done)
 		end
 
 		local rendered, document = pcall(function()
-			local prepared = prepare_document(file, contents)
-			display(self, prepared)
+			local prepared = prepare_document(file, contents, buf)
+			local shown = self.document
+			-- Don't redraw a file that is already shown with the same content.
+			if
+				not shown
+				or shown.file.path ~= file.path
+				or shown.buf ~= prepared.buf
+				or not vim.deep_equal(shown.contents, prepared.contents)
+			then
+				display(self, prepared)
+			end
 			return prepared
 		end)
 		if not rendered then
@@ -244,6 +357,7 @@ function Renderer:show_file(file, on_done)
 		end
 
 		self.document = document
+		self.images:attach(self)
 		self.on_file(file)
 		on_done(nil)
 	end)
@@ -253,6 +367,20 @@ function Renderer:redraw()
 	if self.document then
 		self.annotations = annotations.render(self, self.document)
 	end
+end
+
+function Renderer:clear()
+	self.requests.cancel()
+	self.document = nil
+	self.inline_hunk_lines = {}
+	self.annotations = {}
+	set_layout(self, "inline")
+	set_right_buffer(self, self.revision_buf)
+	vim.api.nvim_buf_clear_namespace(self.revision_buf, -1, 0, -1)
+	set_content(self, self.revision_buf, { lines = {}, endofline = false }, "", true)
+	vim.wo[self.right.win].winbar = ""
+	render.message(self.right.win, "No changes")
+	self.on_file(nil)
 end
 
 ---@param direction 1|-1
@@ -288,7 +416,9 @@ end
 
 function Renderer:dispose()
 	self.requests.cancel()
+	self.images:clear()
 	vim.api.nvim_del_augroup_by_id(self.group)
+	release_buffer(self, self.right.buf)
 	for _, buf in ipairs({ self.left.buf, self.revision_buf }) do
 		if vim.api.nvim_buf_is_valid(buf) then
 			vim.api.nvim_buf_delete(buf, { force = true })
@@ -298,7 +428,7 @@ end
 
 function Renderer:toggle_layout()
 	local document = self.document
-	if not document or document.file.status == "added" or document.file.status == "deleted" then
+	if not document or document.binary or document.file.status == "added" or document.file.status == "deleted" then
 		return
 	end
 
@@ -374,6 +504,49 @@ function Renderer:get_selection()
 end
 
 local function setup_autocmds(renderer)
+	vim.api.nvim_create_autocmd("WinClosed", {
+		group = renderer.group,
+		pattern = tostring(renderer.right.win),
+		callback = function()
+			restore_window_options(renderer)
+		end,
+	})
+
+	if renderer.session.source.kind == "worktree" then
+		-- Other tabs can show your file from the working tree, so take the diff off it while this tab is hidden.
+		vim.api.nvim_create_autocmd("TabLeave", {
+			group = renderer.group,
+			callback = function()
+				local document = renderer.document
+				if vim.api.nvim_get_current_tabpage() == renderer.tabpage and document and document.buf then
+					release_buffer(renderer, document.buf)
+					restore_window_options(renderer)
+				end
+			end,
+		})
+
+		-- The reverse of TabLeave: put the diff back on the file when we return.
+		vim.api.nvim_create_autocmd("TabEnter", {
+			group = renderer.group,
+			callback = function()
+				local document = renderer.document
+				if vim.api.nvim_get_current_tabpage() ~= renderer.tabpage or not document or not document.buf then
+					return
+				end
+
+				local view = vim.api.nvim_win_call(renderer.right.win, vim.fn.winsaveview)
+				save_window_options(renderer)
+				setup_window(renderer.right.win)
+				render.render(renderer, document)
+				renderer.annotations = annotations.render(renderer, document)
+				renderer.on_file(document.file)
+				vim.api.nvim_win_call(renderer.right.win, function()
+					vim.fn.winrestview(view)
+				end)
+			end,
+		})
+	end
+
 	vim.api.nvim_create_autocmd("WinResized", {
 		group = renderer.group,
 		callback = function()
@@ -392,6 +565,7 @@ local function setup_autocmds(renderer)
 	})
 
 	local function show_plain_file(buf, path)
+		renderer.images:clear()
 		renderer.document = nil
 		renderer.inline_hunk_lines = {}
 		renderer.annotations = {}
@@ -408,15 +582,17 @@ local function setup_autocmds(renderer)
 		group = renderer.group,
 		callback = function(event)
 			local buf = event.buf
-			local path = worktree.relative_path(renderer.session.worktree_root, vim.api.nvim_buf_get_name(buf))
-			if path and not vim.bo[buf].modified then
+			local name = vim.api.nvim_buf_get_name(buf)
+			if worktree.relative_path(renderer.session.worktree_root, name) and not vim.bo[buf].modified then
 				worktree.protect(buf)
 			end
+			local path = worktree.relative_path(files_root(renderer), name)
 			if vim.api.nvim_get_current_win() ~= renderer.right.win or buf == renderer.right.buf then
 				return
 			end
 			-- Stop an earlier read from replacing the file we just jumped to.
 			renderer.requests.cancel()
+			renderer.images:clear()
 			annotation_ui.close(renderer.tabpage)
 
 			-- LSP positions the cursor after entering the buffer.
@@ -430,7 +606,7 @@ local function setup_autocmds(renderer)
 
 				local file
 				for _, item in ipairs(renderer.session.files) do
-					if item.path == path then
+					if item.path == path and not item.staged then
 						file = item
 						break
 					end
@@ -487,6 +663,7 @@ function Renderer.new(session, options, on_file)
 		inline_hunk_lines = {},
 		annotations = {},
 		expanded_threads = {},
+		images = image.new(),
 		revision_buf = buf,
 		group = vim.api.nvim_create_augroup("AtlasDiffNative" .. tabpage, { clear = true }),
 		left = { buf = left_buf },

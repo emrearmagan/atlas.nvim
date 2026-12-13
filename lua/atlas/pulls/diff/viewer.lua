@@ -1,4 +1,6 @@
 local events = require("atlas.core.events")
+local git = require("atlas.core.git")
+local git_diff = require("atlas.core.git.diff")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 local actions = require("atlas.pulls.diff.actions")
@@ -11,6 +13,7 @@ local explorer = require("atlas.pulls.diff.ui.explorer")
 local review_panel = require("atlas.pulls.diff.ui.review_panel")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local statusline = require("atlas.ui.statusline")
 
 -- Those are the only supported renderer for now. Other commands will simply just open the diff with no built-in stuff.
@@ -40,6 +43,7 @@ local renderers = {
 ---@field expanded_threads table<string, boolean>
 ---@field show_file fun(self: AtlasDiffRenderer, file: AtlasDiffFile, on_done: fun(err?: string))
 ---@field redraw fun(self: AtlasDiffRenderer)
+---@field clear fun(self: AtlasDiffRenderer)
 ---@field get_selection fun(self: AtlasDiffRenderer): AtlasDiffSelection|nil, string|nil
 ---@field navigate_annotation fun(self: AtlasDiffRenderer, direction: 1|-1, kind: AtlasDiffAnnotationKind, from_edge?: boolean): boolean
 ---@field resize fun(self: AtlasDiffRenderer)
@@ -56,6 +60,7 @@ local renderers = {
 ---@field review_panel AtlasDiffReviewPanel
 ---@field statusline AtlasStatusline
 ---@field group integer|nil
+---@field index_watcher uv.uv_fs_event_t|nil
 local Viewer = {}
 Viewer.__index = Viewer
 
@@ -102,9 +107,12 @@ local function open_command(session, command)
 		vim.wo.winbar = vim.go.winbar
 
 		vim.cmd.tcd(vim.fn.fnameescape(session.worktree_root or session.range.root))
+		local range = session.range
 		vim.api.nvim_cmd({
 			cmd = command,
-			args = { session.range.base_revision .. "..." .. session.range.head_revision },
+			args = {
+				range.head_revision and (range.base_revision .. "..." .. range.head_revision) or range.base_revision,
+			},
 		}, {})
 	end)
 
@@ -131,6 +139,9 @@ function Viewer:close(reason)
 	if self.group then
 		vim.api.nvim_del_augroup_by_id(self.group)
 	end
+	if self.index_watcher then
+		self.index_watcher:close()
+	end
 
 	annotations.close(self.renderer.tabpage)
 	self.statusline:dispose()
@@ -156,15 +167,30 @@ function Viewer:close(reason)
 	end
 
 	emit_event(self, "AtlasDiffClosed", reason or "viewer_closed")
+
+	local buf = vim.api.nvim_get_current_buf()
+	if
+		reason == "user_close"
+		and #vim.api.nvim_list_tabpages() == 1
+		and vim.api.nvim_buf_get_name(buf) == ""
+		and vim.bo[buf].buftype == ""
+		and not vim.bo[buf].modified
+	then
+		vim.cmd.qall({ mods = { confirm = true } })
+	end
 end
 
 ---@param viewer AtlasDiffViewer
----@param file AtlasDiffFile
+---@param file AtlasDiffFile|nil Nil shows the empty state.
 ---@param focus boolean|nil
 ---@param on_done (fun())|nil
 local function select_file(viewer, file, focus, on_done)
 	local session = viewer.session
 	if session.closed then
+		return
+	end
+	if not file then
+		viewer.renderer:clear()
 		return
 	end
 
@@ -225,23 +251,17 @@ function Viewer:show_details()
 		return
 	end
 
-	annotations.open(
-		self.renderer.tabpage,
-		self.session.source.pr,
-		file.path,
-		items,
-		function(action, target, on_submit)
-			---@type AtlasDiffActionContext
-			local context = {
-				session = self.session,
-				comment = target.comment,
-				note = target.note,
-				pending = target.pending,
-				on_submit = on_submit,
-			}
-			self:run_action(action, context)
-		end
-	)
+	annotations.open(self.renderer.tabpage, self.session, file.path, items, function(action, target, on_submit)
+		---@type AtlasDiffActionContext
+		local context = {
+			session = self.session,
+			comment = target.comment,
+			note = target.note,
+			pending = target.pending,
+			on_submit = on_submit,
+		}
+		self:run_action(action, context)
+	end)
 end
 
 ---@param action "delete_comment"|"toggle_resolved"
@@ -256,21 +276,11 @@ function Viewer:run_annotation_action(action)
 	end
 
 	local item = items[1]
-	---@type AtlasDiffActionContext
-	local context = { session = self.session }
-	---@type AtlasReviewActionId
-	local selected_action = action
-	if item.note then
-		context.note = item.note
-		selected_action = action == "delete_comment" and "delete_note" or "toggle_note_resolved"
-	else
-		context.comment = item.thread.comment
-		if action == "toggle_resolved" and item.thread.comment.is_task then
-			selected_action = "toggle_task"
-		end
-	end
-
-	self:run_action(selected_action, context)
+	self:run_action(action, {
+		session = self.session,
+		note = item.note,
+		comment = item.thread and item.thread.comment,
+	})
 end
 
 ---@param direction 1|-1
@@ -383,13 +393,132 @@ function Viewer:toggle_file_reviewed()
 	end
 end
 
+---@param viewer AtlasDiffViewer
+---@param file AtlasDiffFile|nil
+---@return AtlasDiffFile|nil
+local function reloaded_file(viewer, file)
+	if not file then
+		return nil
+	end
+	local editing = viewer.session.source.edit
+	return vim.iter(viewer.session.files):find(function(item)
+		if item.path ~= file.path or item.staged ~= file.staged then
+			return false
+		end
+		if editing then
+			---@cast item AtlasDiffEditFile
+			---@cast file AtlasDiffEditFile
+			return item.edited == file.edited
+		end
+		return true
+	end)
+end
+
+function Viewer:reload_files()
+	local shown = self.renderer.current_file
+	self.session:reload_files(function()
+		self.explorer:set_files(self.session.files)
+		local file = reloaded_file(self, shown)
+		local views = {}
+		if file then
+			for _, pane in ipairs({ self.renderer.left, self.renderer.right }) do
+				if pane.win then
+					views[pane.win] = vim.api.nvim_win_call(pane.win, vim.fn.winsaveview)
+				end
+			end
+		end
+
+		select_file(self, file or self.explorer.files[1], false, function()
+			for win, view in pairs(views) do
+				if vim.api.nvim_win_is_valid(win) then
+					vim.api.nvim_win_call(win, function()
+						vim.fn.winrestview(view)
+					end)
+				end
+			end
+		end)
+	end)
+end
+
+---@param viewer AtlasDiffViewer
+---@param shown AtlasDiffFile|nil
+local function show_next_file(viewer, shown)
+	viewer.explorer:set_files(viewer.session.files)
+	select_file(viewer, viewer.explorer:current_file() or reloaded_file(viewer, shown) or viewer.explorer.files[1])
+end
+
+function Viewer:toggle_file_staged()
+	local files = {}
+	if vim.api.nvim_get_current_buf() == self.explorer.buf then
+		files = self.explorer:files_under_cursor()
+	end
+	local file = current_file(self)
+	if #files == 0 and file then
+		files = { file }
+	end
+	if #files == 0 then
+		return
+	end
+
+	local shown = self.renderer.current_file
+	self.session:set_staged(files, not files[1].staged, function()
+		show_next_file(self, shown)
+	end)
+end
+
+function Viewer:discard_changes()
+	local files = self.explorer:files_under_cursor()
+	local file = self.explorer:current_file()
+	if #files == 0 and file then
+		files = { file }
+	end
+	if #files == 0 then
+		return
+	end
+	if files[1].staged then
+		notify.info("Only unstaged changes can be discarded")
+		return
+	end
+
+	local name = #files == 1 and files[1].path or #files .. " files"
+	local action = #files == 1 and files[1].status == "added" and "Delete " or "Discard changes to "
+	if vim.fn.confirm(action .. name .. "?", "&Discard\n&Cancel", 2, "Warning") ~= 1 then
+		return
+	end
+
+	local shown = self.renderer.current_file
+	self.session:discard_changes(files, function()
+		show_next_file(self, shown)
+	end)
+end
+
 function Viewer:find_file()
-	picker.select({
-		title = "Changed files",
+	local root = self.session.range.root
+	picker.select_with_preview({
+		title = "Find file",
 		items = self.explorer.files,
 		initial_index = self.explorer:current_index(),
-		format_item = function(file)
+		key = function(file)
 			return file.path
+		end,
+		format_item = function(file)
+			return picker_format.file(file.path)
+		end,
+		preview_wo = { wrap = false },
+		preview_item = function(file, done)
+			if file.binary then
+				done({ lines = { "Binary file" } })
+				return
+			end
+
+			local blob = file.status == "deleted" and file.old_blob or file.new_blob
+			return git_diff.read_blob(root, blob, file.path, function(content, err)
+				if not content then
+					done({ lines = { err } })
+					return
+				end
+				done(picker_format.code(vim.split(content, "\n", { plain = true }), file.path))
+			end)
 		end,
 		on_select = function(file)
 			if file then
@@ -559,6 +688,45 @@ local function setup_autocmds(viewer)
 	})
 end
 
+---@param viewer AtlasDiffViewer
+local function setup_live_reload(viewer)
+	local tabpage = viewer.renderer.tabpage
+	local pending = false
+	local function reload()
+		if pending or vim.api.nvim_get_current_tabpage() ~= tabpage then
+			return
+		end
+		pending = true
+		vim.defer_fn(function()
+			pending = false
+			if not viewer.session.closed then
+				viewer:reload_files()
+			end
+		end, 100)
+	end
+
+	vim.api.nvim_create_autocmd({ "BufWritePost", "TabEnter", "FocusGained" }, {
+		group = viewer.group,
+		callback = reload,
+	})
+
+	git.run({ "rev-parse", "--absolute-git-dir" }, { cwd = viewer.session.range.root }, function(result)
+		if result.code ~= 0 or viewer.session.closed then
+			return
+		end
+		local watcher = vim.uv.new_fs_event()
+		if not watcher then
+			return
+		end
+		watcher:start(vim.trim(result.stdout), {}, function(_, filename)
+			if filename == "index" then
+				vim.schedule(reload)
+			end
+		end)
+		viewer.index_watcher = watcher
+	end)
+end
+
 function Viewer:reload()
 	require("atlas.pulls.diff").reopen(self.session)
 	self:close("refresh")
@@ -658,7 +826,17 @@ function Viewer:open_file()
 		return
 	end
 
+	local win = vim.api.nvim_get_current_win()
+	local cursor
+	if win == self.renderer.right.win or win == self.renderer.left.win then
+		cursor = vim.api.nvim_win_get_cursor(win)
+	end
+
 	vim.cmd.tabedit({ args = { path } })
+	if cursor then
+		cursor[1] = math.min(cursor[1], vim.api.nvim_buf_line_count(0))
+		vim.api.nvim_win_set_cursor(0, cursor)
+	end
 	local options = vim.wo[0][0]
 	options.statusline = vim.go.statusline
 	options.winbar = vim.go.winbar
@@ -685,10 +863,7 @@ function Viewer:show_commits(from, to)
 		self.commits:set_active(session:shown_commits())
 		self.explorer:set_files(session.files)
 		update_panels(self)
-		local first = self.explorer.files[1]
-		if first then
-			select_file(self, first)
-		end
+		select_file(self, self.explorer.files[1])
 	end)
 end
 
@@ -822,6 +997,7 @@ local function setup(viewer)
 		review_context = session.review_context,
 		review_data = session.review,
 		notes = session.notes and session.notes.items,
+		editing = session.source.edit ~= nil,
 		on_select = function(file, focus)
 			select_file(viewer, file, focus)
 		end,
@@ -836,6 +1012,9 @@ local function setup(viewer)
 	resize(viewer)
 
 	setup_autocmds(viewer)
+	if session.source.kind == "worktree" then
+		setup_live_reload(viewer)
+	end
 	keymaps.setup(viewer)
 
 	for _, pane in pairs({ renderer.left, renderer.right, viewer.explorer, viewer.commits, viewer.review_panel }) do
@@ -845,10 +1024,7 @@ local function setup(viewer)
 	local focus_win = explorer_options.initial_focus == "explorer" and viewer.explorer.win or renderer.right.win
 	vim.api.nvim_set_current_win(focus_win)
 
-	local first = viewer.explorer.files[1]
-	if first then
-		select_file(viewer, first)
-	end
+	select_file(viewer, viewer.explorer.files[1])
 end
 
 ---@param session AtlasDiffSessionInternal

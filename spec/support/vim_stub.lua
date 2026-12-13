@@ -54,7 +54,6 @@ _G.vim = {
 	o = { background = "dark" },
 	g = {},
 	deepcopy = deepcopy,
-	inspect = json_encode,
 
 	split = function(s, sep, opts)
 		local plain = opts and opts.plain
@@ -92,6 +91,10 @@ _G.vim = {
 		return value:match("^%s*(.-)%s*$")
 	end,
 
+	pesc = function(value)
+		return (value:gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"))
+	end,
+
 	fs = {
 		basename = function(path)
 			return path:match("[^/]*$")
@@ -102,22 +105,28 @@ _G.vim = {
 		joinpath = function(...)
 			return (table.concat({ ... }, "/"):gsub("//+", "/"))
 		end,
+		normalize = function(path)
+			return (path:gsub("^~", os.getenv("HOME") or ""))
+		end,
+	},
+
+	lsp = {
+		protocol = {
+			CompletionItemKind = { Text = 1, Reference = 18 },
+			ErrorCodes = { MethodNotFound = -32601, InternalError = -32603, RequestCancelled = -32800 },
+			Methods = {
+				initialize = "initialize",
+				shutdown = "shutdown",
+				exit = "exit",
+				dollar_cancelRequest = "$/cancelRequest",
+				textDocument_completion = "textDocument/completion",
+			},
+		},
 	},
 
 	filetype = {
 		match = function()
 			return nil
-		end,
-	},
-
-	treesitter = {
-		language = {
-			get_lang = function(filetype)
-				return filetype
-			end,
-		},
-		get_string_parser = function()
-			error("No Tree-sitter parsers in the test environment")
 		end,
 	},
 
@@ -132,11 +141,6 @@ _G.vim = {
 
 		nvim_create_autocmd = function()
 			return 1
-		end,
-
-		nvim_set_hl = function() end,
-		nvim_get_hl = function()
-			return {}
 		end,
 	},
 

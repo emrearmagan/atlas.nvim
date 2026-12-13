@@ -41,11 +41,12 @@ return {
 					or status_icons[status.statusCategory.key]
 					or icons.get("fallback")
 				items[#items + 1] = {
-					label = icon .. " " .. item.key,
+					label = item.key .. " " .. item.fields.summary,
+					icon = icon,
+					icon_hl = status.statusCategory.key == "done" and "AtlasTextPositive" or "AtlasTextMuted",
 					insert_text = is_server and item.key
 						or string.format("[%s](%s/browse/%s)", item.key, base_url, item.key),
 					filter_text = item.key .. " " .. item.fields.summary,
-					detail = item.fields.summary,
 				}
 			end
 			service.set_cache(cache_key, items)

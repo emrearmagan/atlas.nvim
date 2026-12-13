@@ -53,11 +53,13 @@ return {
 				elseif item.state == "closed" then
 					icon = "declined_pr"
 				end
+				local glyph, icon_hl = icons.get(icon)
 				items[#items + 1] = {
-					label = icons.get(icon) .. " " .. reference,
+					label = reference .. " " .. item.title,
+					icon = glyph,
+					icon_hl = icon_hl,
 					insert_text = reference,
 					filter_text = item.iid .. " " .. item.title,
-					detail = item.title,
 				}
 			end
 			client.set_cache(key, items)

@@ -141,13 +141,32 @@ end
 
 M.url_encode = utils.url_encode
 
+---@param url string
+---@param ref string|nil
+---@param on_done fun(content?: string, err?: string)
+---@return { job_id: integer, cancel: fun() }
+function M.download_image(url, ref, on_done)
+	local base = M.base_url()
+	local path = url:sub(1, #base + 1) == base .. "/" and url:sub(#base + 1) or url
+	local owner, secret, file = path:match("^/(.-)/?uploads/(%x+)/([^/?#]+)$")
+	local project = ref and (ref:match("^(.-)#%d+$") or ref)
+	local id = owner and owner ~= "" and (owner:match("^%-/project/(%d+)$") or owner) or project
+	if not secret or not id then
+		return http.download(url, {}, on_done)
+	end
+
+	local endpoint = string.format("%s/api/v4/projects/%s/uploads/%s/%s", base, M.url_encode(id), secret, file)
+	return http.download(endpoint, { ["PRIVATE-TOKEN"] = tostring(gitlab_config().token or "") }, on_done)
+end
+
 ---@param method string
 ---@param endpoint string
 ---@param data? table
 ---@param on_done fun(result: any, err: string|nil, status?: integer)
 ---@param ctx? table
+---@param opts? { file?: string }
 ---@return { job_id: integer, cancel: fun() }|nil
-function M.request(method, endpoint, data, on_done, ctx)
+function M.request(method, endpoint, data, on_done, ctx, opts)
 	local auth_err = auth_error()
 	if auth_err then
 		logger.logerror("GitLab auth missing", { error = auth_err })
@@ -170,11 +189,17 @@ function M.request(method, endpoint, data, on_done, ctx)
 		payload = encoded
 	end
 
+	local file = opts and opts.file
+	local headers = build_headers()
+	if file then
+		headers["Content-Type"] = nil
+	end
+
 	local message, log = log_request("GitLab request", { method = method, endpoint = endpoint }, ctx)
 	return http.curl_request(
 		method,
 		M.base_url() .. API_PATH .. endpoint,
-		build_headers(),
+		headers,
 		payload,
 		function(result, err, status)
 			if type(result) == "table" and not vim.islist(result) then
@@ -199,8 +224,20 @@ function M.request(method, endpoint, data, on_done, ctx)
 				M.clear_cache()
 			end
 			on_done(result, nil, status)
-		end
+		end,
+		{ file = file and { path = file, field = "file" } }
 	)
+end
+
+---@param path string
+---@param opts { repository?: string, issue?: IssueRef }
+---@param on_done fun(url?: string, err?: string)
+---@return { job_id: integer, cancel: fun() }|nil
+function M.upload_image(path, opts, on_done)
+	local project = opts.repository or opts.issue.key:match("^(.-)#%d+$")
+	return M.request("POST", "/projects/" .. M.url_encode(project) .. "/uploads", nil, function(result, err)
+		on_done(result and result.url, err)
+	end, { action = "Upload image", project = project }, { file = path })
 end
 
 ---@param method string

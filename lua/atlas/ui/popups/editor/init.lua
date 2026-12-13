@@ -128,6 +128,15 @@ function M.open(opts)
 	local source_win = vim.api.nvim_get_current_win()
 	local submit = keymaps.resolve("ui.submit")
 	local close = keymaps.resolve("ui.close")
+	local paste = opts.completion
+		and vim.tbl_get(
+			require("atlas.providers"),
+			opts.completion.context.provider,
+			"capabilities",
+			"images",
+			"upload"
+		)
+		and keymaps.resolve("editor.paste_image")
 	local submit_keys = submit and submit.key or {}
 	local close_keys = close and close.key or {}
 
@@ -176,6 +185,9 @@ function M.open(opts)
 	end
 	if submit then
 		table.insert(footer_items, string.format("%s %s", table.concat(submit.key, " / "), submit.label))
+	end
+	if opts.completion and paste then
+		table.insert(footer_items, string.format("%s %s", table.concat(paste.key, " / "), paste.label))
 	end
 	for _, action in ipairs(opts.actions or {}) do
 		local description = action.description
@@ -324,6 +336,15 @@ function M.open(opts)
 				notify.error(tostring(err or "Markdown action failed"))
 			end
 		end, { buffer = buf, silent = true, nowait = true, desc = action.description })
+	end
+
+	if opts.completion and paste then
+		local context = opts.completion.context
+		for _, paste_key in ipairs(paste.key) do
+			vim.keymap.set("n", paste_key, function()
+				require("atlas.ui.image").paste(buf, context)
+			end, { buffer = buf, silent = true, nowait = true, desc = paste.desc })
+		end
 	end
 
 	return buf, win

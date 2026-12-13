@@ -131,7 +131,7 @@ function M.setup(buf, refresh)
 	end
 	utils.insert_if(
 		items,
-		from_action("pulls.review.toggle_resolved", {
+		from_action("ui.comments.toggle_resolved", {
 			index = 40,
 			opts = { nowait = true, silent = true },
 			callback = function()
@@ -143,17 +143,6 @@ function M.setup(buf, refresh)
 			end,
 		})
 	)
-	utils.insert_if(
-		items,
-		from_action("ui.show_details", {
-			index = 1,
-			opts = { nowait = true, silent = true },
-			callback = function()
-				tab.show_details(cursor_entry(), buf)
-			end,
-		})
-	)
-
 	utils.insert_if(
 		items,
 		from_action("ui.toggle_fold", {

@@ -66,7 +66,7 @@ describe("Azure mention completion", function()
 		}
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
-				return name
+				return name, "hl_" .. name
 			end,
 		}
 		package.loaded[modules[5]] = {
@@ -130,10 +130,15 @@ describe("Azure mention completion", function()
 		assert.equal("POST", requests[1].method)
 		assert.equal("/Team%20Project/_apis/wit/wiql?$top=50", requests[1].endpoint)
 		assert.truthy(requests[1].payload.query:find("[System.TeamProject] = @project", 1, true))
-		assert.same(
-			{ { label = "issue #42", insert_text = "#42", filter_text = "42 Login fails", detail = "Login fails" } },
-			items
-		)
+		assert.same({
+			{
+				label = "#42 Login fails",
+				icon = "issue",
+				icon_hl = "hl_issue",
+				insert_text = "#42",
+				filter_text = "42 Login fails",
+			},
+		}, items)
 
 		issues.complete({ provider = "azure", issue = { key = "42" } }, "", function() end)
 		assert.equal("/_apis/wit/wiql?$top=50", requests[2].endpoint)
@@ -148,7 +153,10 @@ describe("Azure mention completion", function()
 			items = result
 		end)
 		assert.truthy(requests[1].endpoint:find("^/Team%%20Project/_apis/git/repositories/api/pullrequests%?"))
-		assert.same({ "draft_pr !7", "merged_pr !8" }, { items[1].label, items[2].label })
+		assert.same({ "draft_pr !7", "merged_pr !8" }, {
+			items[1].icon .. " " .. items[1].label:match("^%S+"),
+			items[2].icon .. " " .. items[2].label:match("^%S+"),
+		})
 		assert.equal("!7", items[1].insert_text)
 
 		pulls.complete({ provider = "azure", project = "Team" }, "", function() end)
