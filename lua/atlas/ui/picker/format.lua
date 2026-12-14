@@ -117,7 +117,7 @@ function M.pullrequest(pr, details, width, opts)
 		{ "Status", status },
 		{ "Repository", pr.repo_full_name },
 		{ "Author", names({ pr.author }) },
-		{ "Branches", pr.source.branch .. " → " .. pr.destination.branch },
+		{ "Branches", pr.source.branch ~= "" and pr.source.branch .. " → " .. pr.destination.branch },
 		{ "Reviewers", names(pr.reviewers) },
 		{ "Assignees", details and names(details.assignees) },
 		{ "Labels", details and names(details.labels) },
