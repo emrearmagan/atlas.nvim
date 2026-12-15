@@ -489,8 +489,9 @@ function M.show(opts)
 	vim.keymap.set("n", "<ESC>", cleanup_ui, { buffer = buf_id, nowait = true, silent = true })
 
 	local ns = vim.api.nvim_create_namespace("atlas_help_autoclose")
-	vim.on_key(function(_key)
-		if not state.ui.visible then
+	vim.on_key(function(_key, typed)
+		-- Keys from other plugins' :normal (e.g. scrollbars measuring folds) are not typed.
+		if not state.ui.visible or typed == "" then
 			return
 		end
 		vim.schedule(cleanup_ui)
