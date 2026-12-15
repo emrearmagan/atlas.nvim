@@ -6,10 +6,13 @@
 
 local actions = require("atlas.pulls.actions")
 local action_utils = require("atlas.pulls.actions.utils")
+local azure_search = require("atlas.providers.azure.completion.search")
 local icons = require("atlas.ui.shared.icons")
 local notify = require("atlas.core.notify")
+local picker = require("atlas.ui.picker")
 local pullrequests_api = require("atlas.pulls.providers.azure.api.pullrequests")
-local search = require("atlas.pulls.providers.azure.actions.search")
+local query = require("atlas.providers.azure.query")
+local repositories = require("atlas.providers.azure.repositories")
 local state = require("atlas.pulls.state")
 
 ---@type AtlasPullAction[]
@@ -18,6 +21,112 @@ local ACTIONS = {}
 ---@param action AtlasPullAction
 local function register(action)
 	table.insert(ACTIONS, action)
+end
+
+---@param title string
+---@param on_select fun(repo: { name: string, project: { name: string } })
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function select_repository(title, on_select, done)
+	notify.loading("Loading repositories...")
+	repositories.fetch_repositories(function(items, err)
+		if err then
+			notify.error(err)
+			done(nil, err)
+			return
+		end
+		---@cast items table[]
+		notify.clear()
+		picker.select({
+			title = title,
+			items = items,
+			format_item = function(repo)
+				return repo.project.name .. "/" .. repo.name
+			end,
+			on_select = function(repo)
+				if repo then
+					on_select(repo)
+				else
+					done(nil, nil)
+				end
+			end,
+		})
+	end)
+end
+
+---@param context AtlasPullActionContext
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function search(context, done)
+	select_repository("Search Pull Requests - Repository", function(repo)
+		local full_name = repo.project.name .. "/" .. repo.name
+		require("atlas.commands.search").open({
+			title = "Search " .. full_name .. " Pull Requests",
+			repository = full_name,
+			pulls = context.provider,
+		})
+		done(nil, nil)
+	end, done)
+end
+
+---@param context AtlasPullActionContext
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function open_view(context, done)
+	local current = state.provider == context.provider and state.query ~= "" and state.query or nil
+	local initial = current
+		or query.query({
+			name = "Search",
+			project = context.pr and context.pr.repo.owner,
+			repository = context.pr and context.pr.repo.repo_name,
+			scope = "all",
+		})
+	azure_search.edit("pulls", initial, function(input)
+		local filters, err = query.parse(input)
+		if not filters then
+			notify.warn(err)
+			return
+		end
+		require("atlas").open("pulls", "azure", { initial_view = filters })
+	end)
+	done(nil, nil)
+end
+
+---@param _ AtlasPullActionContext
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function edit_search(_, done)
+	local view = state.search_view()
+	if not view then
+		done(nil, nil)
+		return
+	end
+	---@cast view AtlasAzurePullsViewConfig
+	azure_search.edit("pulls", state.query, function(input)
+		local ok, err = query.apply(view, input)
+		if not ok then
+			notify.warn(err)
+			return
+		end
+		require("atlas.pulls.ui.dashboard.controller").refresh_view()
+	end)
+	done(nil, nil)
+end
+
+---@param context AtlasPullActionContext
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function browse_repositories(context, done)
+	select_repository("Browse Repository", function(repo)
+		local full_name = repo.project.name .. "/" .. repo.name
+		require("atlas.ui.repository").open(full_name, context.provider, { page = context.page })
+		done(nil, nil)
+	end, done)
+end
+
+---@param context AtlasPullActionContext
+---@param done fun(result: PullsActionResult|nil, err: string|nil)
+local function open_repo(context, done)
+	select_repository("Open Repository", function(repo)
+		local view = context.provider.search_view({ repository = repo.project.name .. "/" .. repo.name })
+		require("atlas").open("pulls", "azure", { initial_view = view })
+		done(nil, nil)
+	end, done)
 end
 
 register(actions.approve)
@@ -100,20 +209,20 @@ register(actions.ready_for_review)
 register(actions.convert_to_draft)
 register(actions.edit_reviewers)
 
-register({ id = "search", label = "Search Pull Requests", icon = icons.get("search", "actions"), run = search.search })
-register({ id = "open_repo", label = "Open Repository", icon = icons.get("search", "actions"), run = search.open_repo })
+register({ id = "search", label = "Search Pull Requests", icon = icons.get("search", "actions"), run = search })
+register({ id = "open_repo", label = "Open Repository", icon = icons.get("search", "actions"), run = open_repo })
 register(actions.browse_repository)
 register({
 	id = "browse_repositories",
 	label = "Browse Repository",
 	icon = icons.get("overview"),
-	run = search.browse_repositories,
+	run = browse_repositories,
 })
 register({
 	id = "search_pull_requests",
 	label = "Open Search View",
 	icon = icons.get("search", "actions"),
-	run = search.open_view,
+	run = open_view,
 })
 register({
 	id = "edit_search",
@@ -122,7 +231,7 @@ register({
 	is_available = function(context)
 		return state.provider == context.provider and state.search_view() ~= nil
 	end,
-	run = search.edit,
+	run = edit_search,
 })
 
 register(actions.open_pipelines)

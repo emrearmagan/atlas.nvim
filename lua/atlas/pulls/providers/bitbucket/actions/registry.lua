@@ -1,7 +1,6 @@
 local actions = require("atlas.pulls.actions")
 local icons = require("atlas.ui.shared.icons")
 local notify = require("atlas.core.notify")
-local bitbucket_query = require("atlas.providers.bitbucket.query")
 local bitbucket_search = require("atlas.providers.bitbucket.completion.search")
 local picker = require("atlas.ui.picker")
 local state = require("atlas.pulls.state")
@@ -94,16 +93,12 @@ register({
 	id = "search",
 	label = "Search repositories",
 	icon = icons.get("search", "actions"),
-	run = function(_, done)
+	run = function(ctx, done)
 		select_repository(function(repo)
-			---@type AtlasBitbucketViewConfig
-			local search_view = {
-				name = "Search",
-				layout = "compact",
-				search = bitbucket_query.for_repo(repo.full_name),
-			}
 			notify.success(string.format("Search view -> %s", repo.full_name))
-			require("atlas").open("pulls", "bitbucket", { initial_view = search_view })
+			require("atlas").open("pulls", "bitbucket", {
+				initial_view = ctx.provider.search_view({ repository = repo.full_name }),
+			})
 			done({ changed_pr = false }, nil)
 		end, done)
 	end,

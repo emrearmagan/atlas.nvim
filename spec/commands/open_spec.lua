@@ -54,8 +54,8 @@ describe("commands.open", function()
 		}
 
 		local pull_provider = {
-			repository_view = function(target, branch)
-				return { target = target, branch = branch }
+			search_view = function(opts)
+				return opts
 			end,
 			capabilities = {
 				core = {
@@ -104,6 +104,8 @@ describe("commands.open", function()
 			info = function(message)
 				table.insert(calls.infos, message)
 			end,
+			loading = function() end,
+			clear = function() end,
 		}
 		package.loaded["atlas.config"] = {
 			provider_options = function()
@@ -191,7 +193,7 @@ describe("commands.open", function()
 		command.open(".")
 
 		assert.are.equal("feature/x", calls.fetch[1].view.branch)
-		assert.are.equal(repository, calls.fetch[1].view.target)
+		assert.are.equal("owner/repo", calls.fetch[1].view.repository)
 		assert.are.equal(pr, calls.pull_detail[1].entity)
 	end)
 
@@ -222,6 +224,20 @@ describe("commands.open", function()
 
 		assert.are.equal(issue_result, calls.issue_detail[1].entity)
 		assert.are.equal(0, #calls.pull_detail)
+	end)
+
+	it("opens other/project#7 in that project, on the host of the given repository", function()
+		local given = repository
+		repository = nil
+		pull_result = { id = 7, title = "PR" }
+		pull_error = nil
+		local back = function() end
+
+		command.open("other/project#7", { repository = given, back = back })
+
+		assert.are.same({ id = 7, repo_full_name = "other/project" }, calls.fetch[1].ref)
+		assert.are.equal(pull_result, calls.pull_detail[1].entity)
+		assert.are.equal(back, calls.pull_detail[1].opts.back)
 	end)
 
 	it("requires local repository context for a number", function()

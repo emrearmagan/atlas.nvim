@@ -4,7 +4,7 @@ local icons = require("atlas.ui.shared.icons")
 local issues_api = require("atlas.issues.providers.azure.api.issues")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
-local search = require("atlas.issues.providers.azure.actions.search")
+local projects_api = require("atlas.issues.providers.azure.api.projects")
 local users = require("atlas.providers.azure.users")
 
 ---@type AtlasIssueAction[]
@@ -37,6 +37,36 @@ local function update(issue, fields, done)
 	end)
 end
 
+---@param title string
+---@param on_select fun(project: string)
+---@param done fun(result: IssuesActionResult|nil, err: string|nil)
+local function select_project(title, on_select, done)
+	notify.loading("Loading projects...")
+	projects_api.fetch_projects(function(projects, err)
+		if err then
+			notify.error(err)
+			done(nil, err)
+			return
+		end
+		notify.clear()
+		---@cast projects table[]
+		picker.select({
+			title = title,
+			items = projects,
+			format_item = function(project)
+				return project.name
+			end,
+			on_select = function(project)
+				if project then
+					on_select(project.name)
+				else
+					done(nil, nil)
+				end
+			end,
+		})
+	end)
+end
+
 ---@param context AtlasIssueActionContext
 ---@param on_select fun(project: string)
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
@@ -51,7 +81,7 @@ local function with_project(context, on_select, done)
 		on_select(project)
 		return
 	end
-	search.select_project("Project", on_select, done)
+	select_project("Project", on_select, done)
 end
 
 register({
@@ -224,14 +254,29 @@ register({
 	id = "search",
 	label = "Search Work Items",
 	icon = icons.get("search", "actions"),
-	run = search.issues,
+	run = function(context, done)
+		select_project("Search Work Items - Project", function(project)
+			require("atlas.commands.search").open({
+				title = "Search " .. project .. " Work Items",
+				repository = project,
+				issues = context.provider,
+			})
+			done(nil, nil)
+		end, done)
+	end,
 })
 
 register({
 	id = "open_project",
 	label = "Open Project",
 	icon = icons.get("search", "actions"),
-	run = search.project,
+	run = function(context, done)
+		select_project("Open Project", function(project)
+			local view = context.provider.search_view({ repository = project })
+			require("atlas").open("issues", "azure", { initial_view = view })
+			done(nil, nil)
+		end, done)
+	end,
 })
 
 register({

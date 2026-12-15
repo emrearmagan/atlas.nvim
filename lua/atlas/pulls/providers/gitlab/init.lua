@@ -89,22 +89,24 @@ local function fetch_pullrequests(view, opts, on_done)
 	return requests
 end
 
----@param repository AtlasTarget
----@param branch string|nil
----@return AtlasPullsViewConfig
-local function repository_view(repository, branch)
+---@param opts { repository?: string, query?: string, branch?: string }
+---@return AtlasGitLabPullsViewConfig
+local function search_view(opts)
+	local query = vim.trim(opts.query or "")
 	return {
 		name = "Search",
 		layout = "compact",
-		project = repository.repo_full_name,
+		project = opts.repository,
 		scope = "all",
-		source_branch = branch,
+		source_branch = opts.branch,
+		search = query ~= "" and query or nil,
+		_states = query ~= "" and { "open", "merged", "declined" } or nil,
 	}
 end
 
 return {
 	views = views,
-	repository_view = repository_view,
+	search_view = search_view,
 	resolve_search = gitlab_query.query,
 	capabilities = {
 		actions = require("atlas.pulls.providers.gitlab.actions.registry"),

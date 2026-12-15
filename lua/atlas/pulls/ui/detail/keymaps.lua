@@ -1,7 +1,6 @@
 local M = {}
 
 local help = require("atlas.ui.popups.help")
-local image = require("atlas.ui.image")
 local detail_window = require("atlas.pulls.ui.detail.window")
 local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
@@ -37,7 +36,7 @@ local function is_selectable(lnum)
 		return tab_mod.is_selectable_line(lnum, entry)
 	end
 
-	return true
+	return false
 end
 
 ---@param pr PullRequest
@@ -83,15 +82,14 @@ local function open_current_line()
 		return false
 	end
 
-	local url = utils.url_at_cursor(win)
-	if url then
-		links.open(url, require("atlas.pulls.ui.detail").way_back())
+	local pr = state.current_pr
+	local back = require("atlas.pulls.ui.detail").way_back()
+	if links.open_at_cursor(win, { back = back, repository_url = pr and pr.link.html }) then
 		return true
 	end
 
 	local lnum = vim.api.nvim_win_get_cursor(win)[1]
 	local entry = state.line_map[lnum]
-	local pr = state.current_pr
 	if not entry or not pr then
 		return false
 	end
@@ -174,9 +172,8 @@ function M.register(buf)
 					return
 				end
 
-				local url = utils.image_at_cursor(win)
-				if url then
-					image.open(url, { provider = provider.id, ref = pr.repo_full_name })
+				local link_context = { provider = provider.id, ref = pr.repo_full_name, repository_url = pr.link.html }
+				if links.preview_at_cursor(win, link_context) then
 					return
 				end
 

@@ -21,7 +21,7 @@
 ---@field icon string
 ---@field hl_group string
 ---@field views fun(): AtlasPullsViewConfig[]
----@field repository_view fun(repository: AtlasTarget, branch: string|nil): AtlasPullsViewConfig
+---@field search_view fun(opts: { repository?: string, query?: string, branch?: string }): AtlasPullsViewConfig Without a query, the view lists the open pull requests.
 ---@field resolve_search fun(view: AtlasPullsViewConfig): string, PullsStateFilter[]
 ---@field capabilities PullsProviderCapabilities
 ---@field shared AtlasProviderCapabilities

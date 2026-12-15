@@ -469,6 +469,19 @@ describe("Markdown parsing", function()
 		assert.are.same({}, markdown.parse("`https://example.com`").targets)
 	end)
 
+	it("highlights issue and pull request references, but not inside words, URLs, code or headings", function()
+		local result = markdown.parse("See #12, !3 and owner/repo#45.")
+		has_span(result, span(0, #"See ", #"See #12", "AtlasMarkdownReference"))
+		has_span(result, span(0, #"See #12, ", #"See #12, !3", "AtlasMarkdownReference"))
+		has_span(result, span(0, #"See #12, !3 and ", #"See #12, !3 and owner/repo#45", "AtlasMarkdownReference"))
+
+		for _, source in ipairs({ "C#12", "issue#12", "#12abc", "`#12`", "https://example.com/a#12", "# Heading" }) do
+			for _, highlight in ipairs(markdown.parse(source).highlights) do
+				assert.are_not.equal("AtlasMarkdownReference", highlight.hl_group)
+			end
+		end
+	end)
+
 	it("does not return targets for links inside literal code or comments", function()
 		for _, source in ipairs({
 			"`[link](url) ![image](image.png) <img src='image.png'>`",

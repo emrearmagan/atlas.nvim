@@ -123,9 +123,26 @@ local function issue_ref(target)
 	end
 end
 
+---@param opts { repository?: string, query?: string }
+---@return AtlasGitHubIssuesViewConfig
+local function search_view(opts)
+	local query = vim.trim(opts.query or "")
+	local parts = { query ~= "" and query or "is:open sort:created-desc" }
+	if opts.repository then
+		table.insert(parts, 1, "repo:" .. opts.repository)
+	end
+
+	return {
+		name = "Search",
+		layout = "compact",
+		search = table.concat(parts, " "),
+	}
+end
+
 return {
 	views = views,
 	issue_ref = issue_ref,
+	search_view = search_view,
 	capabilities = {
 		actions = require("atlas.issues.providers.github.actions.registry"),
 		core = {

@@ -19,44 +19,76 @@ local function copied_file()
 	return path and vim.uv.fs_stat(path) and path or nil
 end
 
+---@param cmd string[]
+---@return boolean
+local function run(cmd)
+	return vim.fn.executable(cmd[1]) == 1 and vim.system(cmd):wait().code == 0
+end
+
 -- The clipboard commands follow opencode.nvim:
 -- https://github.com/sudo-tee/opencode.nvim/blob/main/lua/opencode/image_handler.lua
 ---@param path string
----@return string[]
-local function command(path)
-	local system = vim.uv.os_uname().sysname
-	if system == "Darwin" then
-		return {
-			"osascript",
-			"-e",
-			'set imageData to the clipboard as "PNGf"',
-			"-e",
-			string.format('set fileRef to open for access POSIX file "%s" with write permission', path),
-			"-e",
-			"set eof fileRef to 0",
-			"-e",
-			"write imageData to fileRef",
-			"-e",
-			"close access fileRef",
-		}
-	elseif system == "Windows_NT" then
-		return {
-			"powershell.exe",
-			"-STA",
-			"-command",
-			string.format(
-				"$img = Get-Clipboard -Format Image; if ($img) { $img.Save('%s', [System.Drawing.Imaging.ImageFormat]::Png) } else { exit 1 }",
-				path
-			),
-		}
-	end
+---@return boolean
+local function mac(path)
+	return run({
+		"osascript",
+		"-e",
+		'set imageData to the clipboard as "PNGf"',
+		"-e",
+		string.format('set fileRef to open for access POSIX file "%s" with write permission', path),
+		"-e",
+		"set eof fileRef to 0",
+		"-e",
+		"write imageData to fileRef",
+		"-e",
+		"close access fileRef",
+	})
+end
 
+---@param path string
+---@return boolean
+local function windows(path)
+	return run({
+		"powershell.exe",
+		"-STA",
+		"-command",
+		string.format(
+			"$img = Get-Clipboard -Format Image; if ($img) { $img.Save('%s', [System.Drawing.Imaging.ImageFormat]::Png) } else { exit 1 }",
+			path
+		),
+	})
+end
+
+---@param path string
+---@return boolean
+local function wsl(path)
+	local result = vim.system({ "wslpath", "-w", path }, { text = true }):wait()
+	return windows(result.code == 0 and vim.trim(result.stdout) or path)
+end
+
+---@param path string
+---@return boolean
+local function linux(path)
 	local file = vim.fn.shellescape(path)
-	return {
+	return run({
 		"sh",
 		"-c",
 		string.format("wl-paste -t image/png > %s || xclip -selection clipboard -t image/png -o > %s", file, file),
-	}
+	})
+end
+
+---@param path string
+---@return boolean
+local function save_clipboard(path)
+	if vim.fn.has("mac") == 1 then
+		return mac(path)
+	elseif vim.fn.has("win32") == 1 then
+		return windows(path)
+	elseif vim.fn.has("wsl") == 1 then
+		return wsl(path)
+	end
+
+	return linux(path)
 end
 
 ---@param file string
@@ -80,10 +112,7 @@ function M.save_image()
 	end
 
 	local path = temp_path("png")
-	local ok = pcall(function()
-		vim.system(command(path)):wait()
-	end)
-	if ok and vim.fn.getfsize(path) > 0 then
+	if save_clipboard(path) and vim.fn.getfsize(path) > 0 then
 		return path
 	end
 	os.remove(path)

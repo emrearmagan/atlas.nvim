@@ -38,7 +38,7 @@ local function open_repository(repository, branch)
 	local provider = assert(providers.load(repository.provider, "pulls"))
 	---@cast provider PullsProvider
 	local repo_full_name = assert(repository.repo_full_name, "Repository target missing repo_full_name")
-	local view = provider.repository_view(repository, branch)
+	local view = provider.search_view({ repository = repo_full_name, branch = branch })
 	local label = branch and (branch .. " in " .. repo_full_name) or repo_full_name
 	notify.info("Fetching pull requests for " .. label .. "...", { vim_notify = true })
 	requests.run(function(done)
@@ -71,11 +71,7 @@ local function open_repository(repository, branch)
 			key = function(pr)
 				return tostring(pr.id)
 			end,
-			format_item = function(pr)
-				local title = pr.title .. " - "
-				local id = "#" .. tostring(pr.id)
-				return title .. id, { { title }, { id, "AtlasTextMuted" } }
-			end,
+			format_item = picker_format.pullrequest_item,
 			preview_item = function(pr, done, width)
 				return provider.capabilities.core.fetch_pullrequest(
 					pr,

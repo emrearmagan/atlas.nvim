@@ -88,11 +88,12 @@ function M.load(id, domain)
 	return implementation
 end
 
----True for "#12", "!12" or "12": a number that can only be resolved against a repository.
+---True for "#12", "!12", "12" or "owner/repo#12": a number that can only be resolved against a repository.
 ---@param value string
 ---@return boolean
 function M.is_reference(value)
-	return vim.trim(value):match("^[#!]?%d+$") ~= nil
+	value = vim.trim(value)
+	return value:match("^[#!]?%d+$") ~= nil or value:match("^[%w_.-]+/[%w_./-]+#%d+$") ~= nil
 end
 
 ---@param value string
@@ -103,11 +104,18 @@ function M.resolve(value, opts)
 	local cleaned = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	cleaned = cleaned:match("^<(.*)>$") or cleaned
 
-	local prefix, number = cleaned:match("^([#!]?)(%d+)$")
+	local repo_full_name, prefix, number = cleaned:match("^([%w_.-]+/[%w_./-]+)(#)(%d+)$")
+	if not number then
+		prefix, number = cleaned:match("^([#!]?)(%d+)$")
+	end
 	if number then
 		local repository = opts.repository
 		if not repository then
 			return nil, "A numeric reference requires a supported local Git repository"
+		end
+		if repo_full_name then
+			-- owner/repo#12 points to another repository on the same host.
+			repository = vim.tbl_extend("force", {}, repository, { repo_full_name = repo_full_name })
 		end
 		local domain = opts.domain or repository.domain
 		if prefix == "!" and (repository.provider ~= "gitlab" or domain ~= "pulls") then

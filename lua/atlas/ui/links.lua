@@ -2,13 +2,17 @@ local M = {}
 
 local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
+local image = require("atlas.ui.image")
+local markdown_highlights = require("atlas.formats.markdown.highlights")
 local notify = require("atlas.core.notify")
 local open = require("atlas.commands.open")
 local picker_format = require("atlas.ui.picker.format")
 local providers = require("atlas.providers")
 local request_scope = require("atlas.core.requests")
+local view = require("atlas.ui.popups.view")
 
 local fetch_requests = request_scope.new()
+local preview_requests = request_scope.new()
 
 ---@type table<AtlasRelationship, string>
 local relationship_highlights = {
@@ -35,6 +39,32 @@ local function link_preview(link, err)
 	return { title = link.key or title, lines = lines }
 end
 
+-- Loads the details too, the list data alone has no description or labels.
+---@param target AtlasTarget
+---@param item PullRequest|Issue
+---@param width integer
+---@param done fun(preview: AtlasPickerPreview)
+---@return { cancel: fun() }|nil
+local function item_preview(target, item, width, done)
+	local provider = providers.load(target.provider, target.domain)
+	if target.entity == "pr" then
+		---@cast provider PullsProvider
+		---@cast item PullRequest
+		return provider.capabilities.core.fetch_pullrequest(item, { force_refresh = false }, function(details)
+			done(picker_format.pullrequest(item, details, width))
+		end)
+	end
+
+	---@cast provider IssuesProvider
+	---@cast item Issue
+	return provider.capabilities.core.fetch_issue(item, nil, function(details)
+		done(picker_format.issue(item, details, width, {
+			provider = target.provider,
+			fields = { { "Repository", target.repo_full_name } },
+		}))
+	end)
+end
+
 ---@param link AtlasLink
 ---@param done fun(preview: AtlasPickerPreview)
 ---@param width integer
@@ -49,21 +79,29 @@ local function preview(link, done, width)
 		return nil
 	end
 
+	local scope = request_scope.new()
+	local function show(item, err)
+		if not item then
+			done(picker_format.markdown(link_preview(link, err), width))
+			return
+		end
+		scope.run(function(loaded)
+			return item_preview(target, item, width, loaded)
+		end, done)
+	end
+
 	if target.entity == "pr" and target.id and target.repo_full_name then
 		---@cast provider PullsProvider
 		local core = provider.capabilities.core
 		---@type PullRequestRef
 		local ref = { id = target.id, repo_full_name = target.repo_full_name }
 
-		return core.fetch_by_refs({ ref }, { force_refresh = false }, function(pulls, err)
-			local pr = pulls and pulls[1]
-			if not pr then
-				done(picker_format.markdown(link_preview(link, err or "Pull request not found"), width))
-				return
-			end
-
-			done(picker_format.pullrequest(pr, nil, width))
+		scope.run(function(fetched)
+			return core.fetch_by_refs({ ref }, { force_refresh = false }, fetched)
+		end, function(pulls, err)
+			show(pulls and pulls[1], err or "Pull request not found")
 		end)
+		return { cancel = scope.cancel }
 	end
 
 	---@cast provider IssuesProvider
@@ -74,18 +112,136 @@ local function preview(link, done, width)
 	end
 
 	local core = provider.capabilities.core
-	return core.fetch_by_refs({ ref }, { force_refresh = false }, function(issues, err)
-		local issue = issues and issues[1]
-		if not issue then
-			done(picker_format.markdown(link_preview(link, err or "Issue not found"), width))
+	scope.run(function(fetched)
+		return core.fetch_by_refs({ ref }, { force_refresh = false }, fetched)
+	end, function(issues, err)
+		show(issues and issues[1], err or "Issue not found")
+	end)
+	return { cancel = scope.cancel }
+end
+
+---@param win integer
+---@return { url?: string, image?: boolean, reference?: string }|nil
+local function link_at_cursor(win)
+	local buf = vim.api.nvim_win_get_buf(win)
+	local row, col = unpack(vim.api.nvim_win_get_cursor(win))
+	-- We pad most of our UI with a space, so on that padding use the first character after it.
+	local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
+	col = math.max(col, #line:match("^%s*"))
+
+	local marks = vim.api.nvim_buf_get_extmarks(
+		buf,
+		-1,
+		{ row - 1, col },
+		{ row - 1, col },
+		{ details = true, type = "highlight", overlap = true }
+	)
+	for _, mark in ipairs(marks) do
+		local details = mark[4] or {}
+		if details.url then
+			return { url = details.url, image = details.hl_group == markdown_highlights.groups.image }
+		elseif details.hl_group == markdown_highlights.groups.reference then
+			local text = vim.api.nvim_buf_get_text(buf, mark[2], mark[3], mark[2], details.end_col or mark[3], {})
+			return { reference = text[1] }
+		end
+	end
+end
+
+---@param load fun(done: fun(preview: AtlasPickerPreview|nil, err: string|nil)): { cancel: fun() }|nil
+local function show_preview(load)
+	preview_requests.cancel()
+	preview_requests = request_scope.new()
+	notify.loading("Loading preview...")
+	preview_requests.run(load, function(content, err)
+		notify.clear()
+		if not content then
+			notify.error(err or "Nothing to preview")
 			return
 		end
 
-		done(picker_format.issue(issue, nil, width, {
-			provider = provider.id,
-			fields = { { "Repository", target.repo_full_name } },
-		}))
+		view.open({
+			title = { { content.title or "" } },
+			text = table.concat(content.lines, "\n"),
+			highlights = content.highlights,
+		})
 	end)
+end
+
+---@param win integer
+---@param opts { back?: fun(), repository_url?: string } References like #12 resolve against the repository of `repository_url`.
+---@return boolean opened False when there is no link under the cursor.
+function M.open_at_cursor(win, opts)
+	local link = link_at_cursor(win)
+	if not link then
+		return false
+	end
+
+	if link.reference then
+		local repository = opts.repository_url and providers.resolve(opts.repository_url)
+		if not repository then
+			return false
+		end
+		open.open(link.reference, { back = opts.back, repository = repository })
+		return true
+	end
+
+	local url = link.url
+	if not url then
+		return false
+	end
+	M.open(url, opts.back)
+	return true
+end
+
+---@param win integer
+---@param opts { provider: AtlasProviderId, ref?: string, repository_url?: string } References like #12 resolve against the repository of `repository_url`.
+---@return boolean previewed False when there is nothing to preview under the cursor.
+function M.preview_at_cursor(win, opts)
+	local link = link_at_cursor(win)
+	if not link then
+		return false
+	end
+
+	local width = math.min(100, vim.o.columns - 4)
+	if link.reference then
+		local repository = opts.repository_url and providers.resolve(opts.repository_url)
+		if not repository or not config.provider_options(repository.provider) then
+			return false
+		end
+		show_preview(function(done)
+			return open.find_reference(link.reference, repository, function(target, item, err)
+				if not target or not item then
+					done(nil, err)
+					return
+				end
+				preview_requests.run(function(loaded)
+					return item_preview(target, item, width, loaded)
+				end, done)
+			end)
+		end)
+		return true
+	end
+
+	local url = link.url
+	if not url then
+		return false
+	end
+	if link.image then
+		image.open(url, opts)
+		return true
+	end
+
+	local target = providers.resolve(url)
+	if not target or not config.provider_options(target.provider) then
+		return false
+	end
+	if target.entity ~= "pr" and target.entity ~= "issue" then
+		return false
+	end
+	show_preview(function(done)
+		return preview({ url = url }, done, width)
+	end)
+	return true
 end
 
 ---@param url string

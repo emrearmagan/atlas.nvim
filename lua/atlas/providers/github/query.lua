@@ -71,6 +71,13 @@ local function search_parts(view)
 	return query, states
 end
 
+---@param search string
+---@return PullsStateFilter[]|nil states nil when the search has no state qualifier like "is:merged".
+function M.states(search)
+	local _, states = search_parts({ name = "", search = search })
+	return states
+end
+
 ---@param view AtlasPullsViewConfig
 ---@return string[]
 function M.queries(view)

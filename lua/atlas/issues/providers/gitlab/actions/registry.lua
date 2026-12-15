@@ -9,7 +9,6 @@ local actions = require("atlas.issues.actions")
 local utils = require("atlas.issues.actions.utils")
 local icons = require("atlas.ui.shared.icons")
 local picker = require("atlas.ui.picker")
-local picker_format = require("atlas.ui.picker.format")
 local notify = require("atlas.core.notify")
 local request_scope = require("atlas.core.requests")
 local issues_api = require("atlas.issues.providers.gitlab.api.issues")
@@ -324,61 +323,6 @@ local function select_project(opts)
 	})
 end
 
----@param project string
----@param ctx AtlasIssueActionContext
----@param done fun(result: IssuesActionResult|nil, err: string|nil)
-local function search_issues(project, ctx, done)
-	picker.search({
-		title = project ~= "" and "Search " .. project .. " Issues" or "Search GitLab Issues",
-		fetch_on_open = false,
-		format_item = function(item)
-			local title = item.value.title .. " - "
-			return title .. item.id, { { title }, { item.id, "AtlasTextMuted" } }
-		end,
-		preview_item = function(item, preview_done, width)
-			local issue = item.value
-			return issues_api.fetch_issue(issue, nil, function(details, err)
-				if err or details == nil then
-					preview_done({ title = issue.key, lines = { err or "Failed to load issue" } })
-					return
-				end
-				preview_done(picker_format.issue(issue, details, width))
-			end)
-		end,
-		fetch = function(query, fetch_done)
-			query = vim.trim(query)
-			if query == "" then
-				fetch_done({}, nil)
-				return
-			end
-
-			---@type AtlasGitLabIssuesViewConfig
-			local view = { name = "Search", scope = "all", state = "all", search = query }
-			if project ~= "" then
-				view.project = project
-			end
-			return issues_api.list_issues(view, { force_refresh = false, pagelen = 30 }, function(page, err)
-				if err then
-					fetch_done(nil, err or "Search failed")
-					return
-				end
-				local items = {}
-				for _, issue in ipairs(page.items) do
-					table.insert(items, { id = issue.key, value = issue })
-				end
-				fetch_done(items, nil)
-			end)
-		end,
-		on_select = function(item)
-			require("atlas.issues.ui.detail").open(item.value, { provider = ctx.provider })
-			done(nil, nil)
-		end,
-		on_cancel = function()
-			done(nil, nil)
-		end,
-	})
-end
-
 ---@param ctx AtlasIssueActionContext
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function search(ctx, done)
@@ -386,7 +330,12 @@ local function search(ctx, done)
 		title = "Search Issues - Project",
 		include_all = true,
 		on_select = function(project)
-			search_issues(project, ctx, done)
+			require("atlas.commands.search").open({
+				title = project ~= "" and "Search " .. project .. " Issues" or "Search GitLab Issues",
+				repository = project ~= "" and project or nil,
+				issues = ctx.provider,
+			})
+			done(nil, nil)
 		end,
 		on_cancel = function()
 			done(nil, nil)
@@ -394,22 +343,15 @@ local function search(ctx, done)
 	})
 end
 
----@param _ AtlasIssueActionContext
+---@param ctx AtlasIssueActionContext
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
-local function open_project(_, done)
+local function open_project(ctx, done)
 	select_project({
 		title = "Open Project",
 		include_all = false,
 		on_select = function(project)
-			require("atlas").open("issues", "gitlab", {
-				initial_view = {
-					name = "Search",
-					layout = "compact",
-					project = project,
-					scope = "all",
-					state = "all",
-				},
-			})
+			local view = ctx.provider.search_view({ repository = project })
+			require("atlas").open("issues", "gitlab", { initial_view = view })
 			done(nil, nil)
 		end,
 		on_cancel = function()

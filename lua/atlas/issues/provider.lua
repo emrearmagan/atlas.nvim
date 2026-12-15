@@ -29,6 +29,7 @@
 ---@field hl_group string
 ---@field views fun(): IssuesViewConfig[]
 ---@field issue_ref fun(target: AtlasTarget): IssueRef|nil
+---@field search_view fun(opts: { repository?: string, query?: string }): IssuesViewConfig For Jira, `repository` is a project key. Without a query, the view lists the open issues.
 ---@field capabilities IssuesProviderCapabilities
 ---@field shared AtlasProviderCapabilities
 

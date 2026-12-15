@@ -13,6 +13,7 @@ local keymaps = require("atlas.pulls.ui.detail.tabs.overview.keymaps")
 local presentation = require("atlas.pulls.ui.presentation")
 local pipeline_api = require("atlas.pulls.pipelines")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
+local view = require("atlas.ui.popups.view")
 
 local PADDING_X = 1
 local MAX_DESCRIPTION_LINES = 15
@@ -393,7 +394,8 @@ end
 ---@param width integer
 ---@param lines string[]
 ---@param spans table[]
-local function render_description(details, width, lines, spans)
+---@param line_map table<integer, table>
+local function render_description(details, width, lines, spans, line_map)
 	local desc_text = details.description or ""
 	local truncated = false
 	if vim.trim(desc_text) == "" then
@@ -407,7 +409,11 @@ local function render_description(details, width, lines, spans)
 				return span.line < MAX_DESCRIPTION_LINES
 			end, block.highlights)
 		end
+		local first = #lines + 1
 		utils.append_block(lines, spans, block)
+		for row = first, #lines do
+			line_map[row] = { kind = "description", text = desc_text }
+		end
 	end
 
 	local reaction_text, reaction_spans = reactions.format(details.reactions)
@@ -564,7 +570,7 @@ function M.render(pr, details, width)
 	local line_map = {}
 
 	if details then
-		render_description(details, width, lines, spans)
+		render_description(details, width, lines, spans, line_map)
 	elseif not detail.details_loading then
 		utils.push(lines, spans, "Pull request details unavailable.", "AtlasTextMuted", PADDING_X)
 		table.insert(lines, "")
@@ -593,12 +599,18 @@ end
 ---@param pr PullRequest
 ---@param entry table|nil
 function M.show_details(pr, entry)
-	if entry and entry.pipeline then
+	if not entry then
+		return
+	end
+
+	if entry.pipeline then
 		pipeline_api.open(pr, detail.provider, {
 			selected_pipeline = entry.pipeline,
 			selected_stage = entry.stage,
 			selected_job = entry.job,
 		})
+	elseif entry.kind == "description" then
+		view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
 	end
 end
 

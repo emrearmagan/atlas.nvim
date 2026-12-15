@@ -91,27 +91,33 @@ local function fetch_pullrequests(view, opts, on_done)
 	return requests
 end
 
----@param repository AtlasTarget
----@param branch string|nil
----@return AtlasPullsViewConfig
-local function repository_view(repository, branch)
-	local search = string.format("repo:%s is:pr", repository.repo_full_name)
-	if repository.id then
-		search = search .. " " .. tostring(repository.id)
+---@param opts { repository?: string, query?: string, branch?: string }
+---@return AtlasGitHubViewConfig
+local function search_view(opts)
+	local query = vim.trim(opts.query or "")
+	local parts = { "is:pr" }
+	if opts.repository then
+		table.insert(parts, 1, "repo:" .. opts.repository)
 	end
-	if branch then
-		search = search .. " head:" .. branch
+	if opts.branch then
+		table.insert(parts, "head:" .. opts.branch)
 	end
+	if query ~= "" then
+		table.insert(parts, query)
+	end
+	local all_states = query ~= "" and search_query.states(query) == nil
+
 	return {
 		name = "Search",
 		layout = "compact",
-		search = search,
+		search = table.concat(parts, " "),
+		_states = all_states and { "open", "merged", "declined" } or nil,
 	}
 end
 
 return {
 	views = views,
-	repository_view = repository_view,
+	search_view = search_view,
 	resolve_search = search_query.query,
 	capabilities = {
 		actions = require("atlas.pulls.providers.github.actions.registry"),
