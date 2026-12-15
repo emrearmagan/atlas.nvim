@@ -13,7 +13,6 @@ local icons = require("atlas.ui.shared.icons")
 local notify = require("atlas.core.notify")
 local cli = require("atlas.providers.github.client")
 local picker = require("atlas.ui.picker")
-local picker_format = require("atlas.ui.picker.format")
 local pullrequests = require("atlas.pulls.providers.github.api.pullrequests")
 local users_api = require("atlas.providers.github.users")
 local merge_buffer = require("atlas.pulls.ui.merge")
@@ -307,59 +306,6 @@ local function select_repository(opts)
 	})
 end
 
----@param repo string
----@param ctx AtlasPullActionContext
----@param done fun(result: PullsActionResult|nil, err: string|nil)
-local function search_results(repo, ctx, done)
-	picker.search({
-		title = repo ~= "" and "Search " .. repo .. " Pull Requests" or "Search GitHub Pull Requests",
-		fetch_on_open = false,
-		format_item = function(item)
-			local title = item.value.title .. " - "
-			return title .. item.id, { { title }, { item.id, "AtlasTextMuted" } }
-		end,
-		preview_item = function(item, preview_done, width)
-			local pr = item.value
-			return pullrequests.fetch_pullrequest(pr, nil, function(details, err)
-				if err or details == nil then
-					preview_done({ title = item.id, lines = { err or "Failed to load pull request" } })
-					return
-				end
-				preview_done(picker_format.pullrequest(pr, details, width))
-			end)
-		end,
-		fetch = function(query, fetch_done)
-			query = vim.trim(query)
-			if query == "" then
-				fetch_done({}, nil)
-				return
-			end
-			local search = query .. " is:pr"
-			if repo ~= "" then
-				search = "repo:" .. repo .. " " .. search
-			end
-			return pullrequests.fetch_search({ search }, { force_refresh = false, pagelen = 30 }, function(page, errors)
-				if errors then
-					fetch_done(nil, table.concat(errors, "\n"))
-					return
-				end
-				local items = {}
-				for _, pr in ipairs(page.items) do
-					table.insert(items, { id = string.format("%s#%s", pr.repo_full_name, tostring(pr.id)), value = pr })
-				end
-				fetch_done(items, nil)
-			end)
-		end,
-		on_select = function(item)
-			require("atlas.pulls.ui.detail").open(item.value, { provider = ctx.provider })
-			done(nil, nil)
-		end,
-		on_cancel = function()
-			done(nil, nil)
-		end,
-	})
-end
-
 ---@param ctx AtlasPullActionContext
 ---@param done fun(result: PullsActionResult|nil, err: string|nil)
 local function search(ctx, done)
@@ -367,7 +313,12 @@ local function search(ctx, done)
 		title = "Search Pull Requests - Repository",
 		include_all = true,
 		on_select = function(repo)
-			search_results(repo, ctx, done)
+			require("atlas.commands.search").open({
+				title = repo ~= "" and "Search " .. repo .. " Pull Requests" or "Search GitHub Pull Requests",
+				repository = repo ~= "" and repo or nil,
+				pulls = ctx.provider,
+			})
+			done(nil, nil)
 		end,
 		on_cancel = function()
 			done(nil, nil)
@@ -375,20 +326,15 @@ local function search(ctx, done)
 	})
 end
 
----@param _ AtlasPullActionContext
+---@param ctx AtlasPullActionContext
 ---@param done fun(result: PullsActionResult|nil, err: string|nil)
-local function open_repo(_, done)
+local function open_repo(ctx, done)
 	select_repository({
 		title = "Open Repository",
 		include_all = false,
 		on_select = function(repo)
-			require("atlas").open("pulls", "github", {
-				initial_view = {
-					name = "Search",
-					layout = "compact",
-					search = "repo:" .. repo .. " is:pr",
-				},
-			})
+			local view = ctx.provider.search_view({ repository = repo })
+			require("atlas").open("pulls", "github", { initial_view = view })
 			done(nil, nil)
 		end,
 		on_cancel = function()

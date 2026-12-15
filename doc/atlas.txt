@@ -890,8 +890,9 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         provider.
 
 :Atlas search [provider|.]
-        Search configured pull-request and issue providers. `.` uses the
-        current repository's provider.
+        Search configured pull-request and issue providers. `.` searches the
+        current repository's pull requests and issues, starting with the open
+        ones.
 
 :Atlas open [target|.]
         Open a provider URL, Jira key, PR/issue number, or `owner/repo#12`.

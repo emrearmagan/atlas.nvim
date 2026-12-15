@@ -66,7 +66,7 @@ function M.open(request)
 		local total_width = math.max(1, math.min(math.floor(vim.o.columns * request.size.width), vim.o.columns - 4))
 		local height = math.max(3, math.min(math.floor(vim.o.lines * request.size.height), vim.o.lines - 6))
 		local item_height = height - 2
-		local main_width = has_preview and math.floor(total_width * 0.42) or total_width
+		local main_width = has_preview and math.floor(total_width * 0.5) or total_width
 		local preview_width = has_preview and total_width - main_width - 1 or 0
 		local outer_width = has_preview and main_width + preview_width + 4 or main_width + 2
 		return {

@@ -78,9 +78,25 @@ local function issue_ref(target)
 	end
 end
 
+---@param opts { repository?: string, query?: string }
+---@return AtlasAzureIssuesViewConfig
+local function search_view(opts)
+	local query = vim.trim(opts.query or "")
+	local title = query ~= "" and (" AND [System.Title] CONTAINS '" .. query:gsub("'", "''") .. "'") or ""
+	return {
+		name = "Search",
+		layout = "compact",
+		project = (opts.repository or ""):match("^[^/]+"),
+		search = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project"
+			.. title
+			.. " ORDER BY [System.ChangedDate] DESC",
+	}
+end
+
 return {
 	views = views,
 	issue_ref = issue_ref,
+	search_view = search_view,
 	capabilities = {
 		core = {
 			fetch_issues = fetch_issues,

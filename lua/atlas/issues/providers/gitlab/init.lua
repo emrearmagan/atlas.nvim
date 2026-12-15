@@ -75,9 +75,26 @@ local function issue_ref(target)
 	end
 end
 
+---@param opts { repository?: string, query?: string }
+---@return AtlasGitLabIssuesViewConfig
+local function search_view(opts)
+	local query = vim.trim(opts.query or "")
+	return {
+		name = "Search",
+		layout = "compact",
+		project = opts.repository,
+		scope = "all",
+		state = query ~= "" and "all" or "opened",
+		search = query ~= "" and query or nil,
+		order_by = "created_at",
+		sort = "desc",
+	}
+end
+
 return {
 	views = views,
 	issue_ref = issue_ref,
+	search_view = search_view,
 	capabilities = {
 		actions = require("atlas.issues.providers.gitlab.actions.registry"),
 		core = {

@@ -83,6 +83,7 @@
 ---@field author_username string|nil
 ---@field source_branch string|nil
 ---@field target_branch string|nil
+---@field search string|nil
 ---@field sort "asc"|"desc"|nil
 ---@field order_by "created_at"|"updated_at"|"title"|nil
 

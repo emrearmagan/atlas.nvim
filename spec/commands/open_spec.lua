@@ -54,8 +54,8 @@ describe("commands.open", function()
 		}
 
 		local pull_provider = {
-			repository_view = function(target, branch)
-				return { target = target, branch = branch }
+			search_view = function(opts)
+				return opts
 			end,
 			capabilities = {
 				core = {
@@ -193,7 +193,7 @@ describe("commands.open", function()
 		command.open(".")
 
 		assert.are.equal("feature/x", calls.fetch[1].view.branch)
-		assert.are.equal(repository, calls.fetch[1].view.target)
+		assert.are.equal("owner/repo", calls.fetch[1].view.repository)
 		assert.are.equal(pr, calls.pull_detail[1].entity)
 	end)
 

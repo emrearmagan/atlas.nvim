@@ -4,6 +4,7 @@ local config = require("atlas.config")
 local git = require("atlas.core.git")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local providers = require("atlas.providers")
 local request_scope = require("atlas.core.requests")
 
@@ -154,7 +155,7 @@ local function open_current_branch()
 
 		---@cast provider PullsProvider
 		requests.run(function(done)
-			local view = provider.repository_view(repository, branch)
+			local view = provider.search_view({ repository = repository.repo_full_name, branch = branch })
 			return provider.capabilities.core.fetch_pullrequests(view, { force_refresh = true, pagelen = 50 }, done)
 		end, function(page, fetch_errors)
 			if fetch_errors and #fetch_errors > 0 then
@@ -174,11 +175,7 @@ local function open_current_branch()
 				picker.select({
 					title = "Open pull request",
 					items = pulls,
-					format_item = function(pr)
-						local title = pr.title .. " - "
-						local id = "#" .. tostring(pr.id)
-						return title .. id, { { title }, { id, "AtlasTextMuted" } }
-					end,
+					format_item = picker_format.pullrequest_item,
 					on_select = function(pr)
 						if pr then
 							require("atlas.pulls.ui.detail").open(pr, { provider = provider })

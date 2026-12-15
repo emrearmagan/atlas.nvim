@@ -40,7 +40,7 @@ local picker_modules = {
 
 local sizes = {
 	compact = { width = 0.6, height = 0.45 },
-	preview = { width = 0.7, height = 0.7 },
+	preview = { width = 0.85, height = 0.7 },
 }
 
 ---@param request AtlasPickerRequest
