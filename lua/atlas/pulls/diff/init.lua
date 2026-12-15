@@ -135,7 +135,7 @@ local function start_loading(message, context, on_done)
 				return
 			end
 
-			local opened, open_err = pcall(viewer.open, session, options)
+			local opened, open_err = pcall(viewer.open, session, options, context.path)
 			if not opened then
 				session:close()
 				fail("Unable to open diff", open_err)
@@ -154,15 +154,21 @@ local function start_loading(message, context, on_done)
 end
 
 -- Accepts a PR reference: provider ID, repository name and PR ID.
----@param ref { provider: string, repo_full_name: string, id: string|number, root?: string }
+---@param ref { provider: AtlasProviderId, repo_full_name: string, id: string|number }
+---@param opts? {
+--- root?: string,
+--- path?: string, -- File to show first, relative to the repository.
+---}
 ---@param on_done (fun(err: string|nil))|nil
-function M.open_pr(ref, on_done)
-	local cwd = ref.root or git.default_cwd()
+function M.open_pr(ref, opts, on_done)
+	opts = opts or {}
+	local cwd = opts.root or git.default_cwd()
 	local view, requests, fail, on_prepared = start_loading("Loading pull request...", {
 		kind = "pr",
 		provider = ref.provider,
 		repo = ref.repo_full_name,
 		pr_id = ref.id,
+		path = opts.path,
 	}, on_done)
 
 	if not config.provider_options(ref.provider) then
@@ -203,7 +209,11 @@ function M.open_pr(ref, on_done)
 end
 
 -- Accepts a commit revision and an optional repository path.
----@param opts { commit: string, root?: string }
+---@param opts {
+--- commit: string,
+--- root?: string,
+--- path?: string, -- File to show first, relative to the repository.
+---}
 ---@param on_done (fun(err: string|nil))|nil
 function M.open_commit(opts, on_done)
 	local cwd = opts.root or git.default_cwd()
@@ -211,6 +221,7 @@ function M.open_commit(opts, on_done)
 		kind = "commit",
 		root = cwd,
 		commit = opts.commit,
+		path = opts.path,
 	}, on_done)
 
 	requests.run(function(done)
@@ -291,7 +302,7 @@ function M.reopen(session)
 	local root = session.range.root
 	if source.kind == "pr" then
 		local pr = source.pr
-		M.open_pr({ provider = pr.provider, repo_full_name = pr.repo_full_name, id = pr.id, root = root })
+		M.open_pr(pr, { root = root })
 		return
 	end
 	if source.kind == "worktree" then

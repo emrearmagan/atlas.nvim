@@ -50,10 +50,11 @@ function M.run()
 			notify.info("Not committed yet", { vim_notify = true })
 			return
 		end
+		local file = values.blame:match("\nfilename ([^\n]+)")
 
 		local repository = values.repository
 		if not repository or not config.provider_options(repository.provider) then
-			diff.open_commit({ commit = sha, root = cwd })
+			diff.open_commit({ commit = sha, root = cwd, path = file })
 			return
 		end
 
@@ -61,7 +62,7 @@ function M.run()
 		---@cast provider PullsProvider
 		local fetch_commit_pull = provider.capabilities.core.fetch_commit_pull
 		if not fetch_commit_pull then
-			diff.open_commit({ commit = sha, root = cwd })
+			diff.open_commit({ commit = sha, root = cwd, path = file })
 			return
 		end
 
@@ -75,16 +76,14 @@ function M.run()
 			end
 
 			if not id then
-				diff.open_commit({ commit = sha, root = cwd })
+				diff.open_commit({ commit = sha, root = cwd, path = file })
 				return
 			end
 
-			diff.open_pr({
-				provider = repository.provider,
-				repo_full_name = repository.repo_full_name,
-				id = id,
-				root = cwd,
-			})
+			diff.open_pr(
+				{ provider = repository.provider, repo_full_name = repository.repo_full_name, id = id },
+				{ root = cwd, path = file }
+			)
 		end)
 	end)
 end
