@@ -45,16 +45,22 @@ function M.run()
 			return
 		end
 
+		-- values.blame looks like:
+		-- 1a2b3c4d5e6f 3 5 1    <- commit, line in that commit, line now, count
+		-- author alice
+		-- ...
+		-- filename lua/atlas/commands/search/init.lua
 		local sha = values.blame:match("^%x+")
 		if sha:match("^0+$") then
 			notify.info("Not committed yet", { vim_notify = true })
 			return
 		end
 		local file = values.blame:match("\nfilename ([^\n]+)")
+		local commit_line = tonumber(values.blame:match("^%x+ (%d+)"))
 
 		local repository = values.repository
 		if not repository or not config.provider_options(repository.provider) then
-			diff.open_commit({ commit = sha, root = cwd, path = file })
+			diff.open_commit({ commit = sha, root = cwd, path = file, line = commit_line })
 			return
 		end
 
@@ -62,7 +68,7 @@ function M.run()
 		---@cast provider PullsProvider
 		local fetch_commit_pull = provider.capabilities.core.fetch_commit_pull
 		if not fetch_commit_pull then
-			diff.open_commit({ commit = sha, root = cwd, path = file })
+			diff.open_commit({ commit = sha, root = cwd, path = file, line = commit_line })
 			return
 		end
 
@@ -76,13 +82,13 @@ function M.run()
 			end
 
 			if not id then
-				diff.open_commit({ commit = sha, root = cwd, path = file })
+				diff.open_commit({ commit = sha, root = cwd, path = file, line = commit_line })
 				return
 			end
 
 			diff.open_pr(
 				{ provider = repository.provider, repo_full_name = repository.repo_full_name, id = id },
-				{ root = cwd, path = file }
+				{ root = cwd, path = file, line = commit_line }
 			)
 		end)
 	end)

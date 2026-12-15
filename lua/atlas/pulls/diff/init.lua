@@ -135,7 +135,7 @@ local function start_loading(message, context, on_done)
 				return
 			end
 
-			local opened, open_err = pcall(viewer.open, session, options, context.path)
+			local opened, open_err = pcall(viewer.open, session, options, { path = context.path, line = context.line })
 			if not opened then
 				session:close()
 				fail("Unable to open diff", open_err)
@@ -158,6 +158,7 @@ end
 ---@param opts? {
 --- root?: string,
 --- path?: string, -- File to show first, relative to the repository.
+--- line?: integer, -- Line to put the cursor on in that file.
 ---}
 ---@param on_done (fun(err: string|nil))|nil
 function M.open_pr(ref, opts, on_done)
@@ -169,6 +170,7 @@ function M.open_pr(ref, opts, on_done)
 		repo = ref.repo_full_name,
 		pr_id = ref.id,
 		path = opts.path,
+		line = opts.line,
 	}, on_done)
 
 	if not config.provider_options(ref.provider) then
@@ -213,6 +215,7 @@ end
 --- commit: string,
 --- root?: string,
 --- path?: string, -- File to show first, relative to the repository.
+--- line?: integer, -- Line to put the cursor on in that file.
 ---}
 ---@param on_done (fun(err: string|nil))|nil
 function M.open_commit(opts, on_done)
@@ -222,6 +225,7 @@ function M.open_commit(opts, on_done)
 		root = cwd,
 		commit = opts.commit,
 		path = opts.path,
+		line = opts.line,
 	}, on_done)
 
 	requests.run(function(done)

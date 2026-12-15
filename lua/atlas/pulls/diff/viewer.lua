@@ -962,8 +962,8 @@ local function open_renderer(viewer, module)
 end
 
 ---@param viewer AtlasDiffViewer
----@param path string|nil
-local function setup(viewer, path)
+---@param initial { path?: string, line?: integer }
+local function setup(viewer, initial)
 	local session = viewer.session
 	local options = viewer.options
 	local renderer = viewer.renderer
@@ -1027,15 +1027,24 @@ local function setup(viewer, path)
 
 	local file = vim.iter(viewer.explorer.files):find(function(item)
 		---@cast item AtlasDiffFile
-		return item.path == path
+		return item.path == initial.path
 	end)
-	select_file(viewer, file or viewer.explorer.files[1])
+	select_file(viewer, file or viewer.explorer.files[1], false, function()
+		if file and initial.line then
+			local win = renderer.right.win
+			local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+			vim.api.nvim_win_set_cursor(win, { math.min(initial.line, last), 0 })
+		end
+	end)
 end
 
 ---@param session AtlasDiffSessionInternal
 ---@param options AtlasPullsDiffConfig
----@param path string|nil Repository path of the file to show first.
-function Viewer.open(session, options, path)
+---@param initial? {
+--- path?: string, -- File to show first, relative to the repository.
+--- line?: integer, -- Line to put the cursor on in that file.
+---}
+function Viewer.open(session, options, initial)
 	local module = renderers[options.open_cmd]
 	if not module then
 		local opened, err = open_command(session, options.open_cmd)
@@ -1063,7 +1072,7 @@ function Viewer.open(session, options, path)
 
 	open_renderer(viewer, module)
 
-	local opened, err = pcall(setup, viewer, path)
+	local opened, err = pcall(setup, viewer, initial or {})
 	if not opened then
 		viewer:close()
 		error(err, 0)
