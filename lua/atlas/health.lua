@@ -203,6 +203,13 @@ local function check_linear()
 		return
 	end
 	check_credentials(provider, { "token" }, "Linear")
+	-- The client refuses such a key, so every request would fail.
+	if type(provider.token) == "string" and provider.token:find("[%s%c]") then
+		vim.health.error(
+			"providers.linear.token contains whitespace or control characters",
+			{ "Remove them, e.g. token = vim.trim(vim.env.LINEAR_TOKEN or '')" }
+		)
+	end
 	check_provider_views("linear")
 end
 
