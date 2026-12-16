@@ -3,8 +3,9 @@
 --     providers = {
 --       ---@type AtlasLinearConfig
 --       linear = {
+--         -- Personal API key: https://linear.app/settings/account/security
 --         token = vim.env.LINEAR_TOKEN,
---         cache_ttl = 300, -- Seconds; 0 disables caching.
+--         cache_ttl = 300, -- Set to 0 to disable caching.
 --       },
 --     },
 --     issues = {
@@ -23,11 +24,14 @@
 --             name = "Team",
 --             key = "2",
 --             filter = { team = { key = { eq = "ENG" } } },
---             -- search = "login", -- Optional text search within these filters.
+--             -- search = "login", -- Optional text search within the filter.
 --           },
 --         },
 --         bookmarks = {
+--           key = "S", -- default
+--           label = "Search", -- default
 --           items = {
+--             ["Login"] = "login", -- A string is a text search.
 --             ["High priority"] = { filter = { priority = { lte = 2, neq = 0 } } },
 --           },
 --         },
@@ -51,7 +55,7 @@
 ---@class AtlasLinearIssuesBookmarksConfig
 ---@field key string|nil
 ---@field label string|nil
----@field items table<string, AtlasLinearIssuesBookmarkConfig>|nil
+---@field items table<string, string|AtlasLinearIssuesBookmarkConfig>|nil
 
 ---@class AtlasLinearIssuesConfig
 ---@field views AtlasLinearIssuesViewConfig[]|nil
