@@ -2,6 +2,7 @@ local client = require("atlas.providers.linear.client")
 local resolver = require("atlas.providers.linear.resolve")
 local users = require("atlas.providers.linear.users")
 local links = require("atlas.providers.linear.links")
+local notifications = require("atlas.providers.linear.notifications")
 
 ---@type AtlasProvider
 return {
@@ -21,7 +22,7 @@ return {
 	},
 	capabilities = {
 		-- repository = nil,
-		-- notifications = nil,
+		notifications = notifications,
 		users = users,
 		images = { download = client.download_image, upload = client.upload_image },
 		completion = require("atlas.providers.linear.completion"),
