@@ -44,6 +44,9 @@
 ---@field cycle LinearCycle|nil
 ---@field labels LinearLabel[]
 
+---@class LinearIssueComment : IssueComment
+---@field reaction_ids table<string, string>|nil The viewer's reaction id per Linear emoji
+
 local config = require("atlas.config")
 local request_scope = require("atlas.core.requests")
 local issues_api = require("atlas.issues.providers.linear.api.issues")
@@ -127,6 +130,11 @@ return {
 			add_comment = comments_api.add_comment,
 			edit_comment = comments_api.edit_comment,
 			delete_comment = comments_api.delete_comment,
+			reactions = {
+				options = comments_api.reactions,
+				add = comments_api.add_reaction,
+				remove = comments_api.remove_reaction,
+			},
 		},
 		ui = {
 			detail = require("atlas.issues.providers.linear.ui.detail"),

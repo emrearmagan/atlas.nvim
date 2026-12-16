@@ -92,6 +92,8 @@ describe("Linear comments", function()
 			author_roles = { "Author" },
 			body = "Issue body",
 			created_at = "2026-01-01T00:00:00Z",
+			reactions = {},
+			reaction_ids = {},
 		}, result.description)
 		assert.same({}, result.activities)
 		assert.equals(2, #result.comments)
@@ -151,16 +153,88 @@ describe("Linear comments", function()
 		assert.is_nil(memory_cache.get("linear:issue:ROB-1"))
 	end)
 
-	it("edits a comment and keeps its reactions", function()
-		local reactions = { { name = "heart", count = 1 } }
+	it("edits a comment and maps the reactions Linear returns", function()
 		local updated
-		api.edit_comment(issue, { id = "c1", reactions = reactions }, "New", function(comment)
+		api.edit_comment(issue, { id = "c1", reactions = {} }, "New", function(comment)
 			updated = comment
 		end)
 		assert.same({ id = "c1", input = { body = "New" } }, calls[1].variables)
-		calls[1].done({ commentUpdate = { success = true, comment = { id = "c1", body = "New" } } }, nil)
+		calls[1].done({
+			commentUpdate = {
+				success = true,
+				comment = {
+					id = "c1",
+					body = "New",
+					reactions = { { id = "r1", emoji = "heart", user = { id = "u-me", isMe = true } } },
+				},
+			},
+		}, nil)
 		assert.equals("New", updated.body)
-		assert.equals(reactions, updated.reactions)
+		assert.same({
+			{
+				name = "heart",
+				count = 1,
+				users = { { id = "u-me", name = "u-me", username = "u-me" } },
+				reacted = true,
+			},
+		}, updated.reactions)
+		assert.same({ heart = "r1" }, updated.reaction_ids)
+	end)
+
+	it("adds a reaction to a comment and keeps its id so it can be removed", function()
+		local comment = { id = "c1", reaction_ids = {} }
+		local ok, failure
+		api.add_reaction(issue, comment, "+1", function(value, err)
+			ok, failure = value, err
+		end)
+		assert.is_truthy(calls[1].query:find("reactionCreate(input: $input)", 1, true))
+		assert.same({ input = { emoji = "+1", commentId = "c1" } }, calls[1].variables)
+		calls[1].done({ reactionCreate = { success = true, reaction = { id = "r9" } } }, nil)
+		assert.is_true(ok)
+		assert.is_nil(failure)
+		assert.same({ ["+1"] = "r9" }, comment.reaction_ids)
+
+		api.remove_reaction(issue, comment, "+1", function(value, err)
+			ok, failure = value, err
+		end)
+		assert.is_truthy(calls[2].query:find("reactionDelete(id: $id)", 1, true))
+		assert.same({ id = "r9" }, calls[2].variables)
+		calls[2].done({ reactionDelete = { success = true } }, nil)
+		assert.is_true(ok)
+		assert.same({}, comment.reaction_ids)
+	end)
+
+	it("reacts to the issue when the comment is the description", function()
+		local memory_cache = require("atlas.core.memory_cache")
+		memory_cache.set("linear:issue:ROB-1", {}, 60)
+		local linear_issue = vim.tbl_extend("force", issue, { id = "issue-uuid" })
+		local description = { id = "issue-uuid" }
+		local ok
+		api.add_reaction(linear_issue, description, "heart", function(value)
+			ok = value
+		end)
+		assert.same({ input = { emoji = "heart", issueId = "issue-uuid" } }, calls[1].variables)
+		calls[1].done({ reactionCreate = { success = true, reaction = { id = "r1" } } }, nil)
+		assert.is_true(ok)
+		assert.same({ heart = "r1" }, description.reaction_ids)
+		assert.is_nil(memory_cache.get("linear:issue:ROB-1"))
+	end)
+
+	it("fails to remove a reaction whose id is unknown, without a request", function()
+		local ok, failure
+		api.remove_reaction(issue, { id = "c1" }, "heart", function(value, err)
+			ok, failure = value, err
+		end)
+		assert.is_false(ok)
+		assert.is_truthy(failure:find("not found", 1, true))
+		assert.equals(0, #calls)
+
+		api.add_reaction(issue, { id = "c1" }, "heart", function(value, err)
+			ok, failure = value, err
+		end)
+		calls[1].done({ reactionCreate = { success = false } }, nil)
+		assert.is_false(ok)
+		assert.equals("Failed to add Linear reaction", failure)
 	end)
 
 	it("fails when a mutation does not succeed", function()
