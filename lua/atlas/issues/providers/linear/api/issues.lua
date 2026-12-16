@@ -3,6 +3,7 @@ local M = {}
 local service = require("atlas.providers.linear.client")
 local mapper = require("atlas.issues.providers.linear.api.mapper")
 local json = require("atlas.core.json")
+local memory_cache = require("atlas.core.memory_cache")
 local request_scope = require("atlas.core.requests")
 
 local ISSUE_FIELDS = [[
@@ -176,6 +177,82 @@ function M.fetch_issue(ref, opts, on_done)
 	return fetch_raw_issue(ref, opts, function(raw, err)
 		on_done(mapper.to_issue_details(raw), err)
 	end)
+end
+
+---@param query string
+---@param variables table
+---@param field "issueCreate"|"issueUpdate"
+---@param on_done fun(issue: LinearIssue|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+local function mutate_issue(query, variables, field, on_done)
+	return service.graphql(string.format(query, ISSUE_FIELDS), variables, function(data, err)
+		if err then
+			on_done(nil, err)
+			return
+		end
+		local payload = json.safe_table(json.safe_table(data)[field])
+		local issue = mapper.to_issue(payload.issue)
+		if payload.success ~= true or not issue then
+			on_done(nil, "Failed to save Linear issue")
+			return
+		end
+		-- Clears both "linear:issue:<KEY>" and the "linear:issues:" list pages.
+		memory_cache.clear_prefix("linear:issue")
+		on_done(issue, nil)
+	end, { action = field == "issueCreate" and "Create issue" or "Update issue", issue_key = variables.id })
+end
+
+---@param input table IssueCreateInput
+---@param on_done fun(issue: LinearIssue|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.create_issue(input, on_done)
+	return mutate_issue(
+		[[mutation AtlasLinearCreateIssue($input: IssueCreateInput!) {
+  issueCreate(input: $input) { success issue { %s } }
+}]],
+		{ input = input },
+		"issueCreate",
+		on_done
+	)
+end
+
+---@param key string
+---@param input table IssueUpdateInput
+---@param on_done fun(issue: LinearIssue|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.update_issue(key, input, on_done)
+	return mutate_issue(
+		[[mutation AtlasLinearUpdateIssue($id: String!, $input: IssueUpdateInput!) {
+  issueUpdate(id: $id, input: $input) { success issue { %s } }
+}]],
+		{ id = key, input = input },
+		"issueUpdate",
+		on_done
+	)
+end
+
+---Moves the issue to Linear's trash, where it can be restored for 30 days.
+---@param key string
+---@param on_done fun(ok: boolean, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.delete_issue(key, on_done)
+	return service.graphql(
+		"mutation AtlasLinearDeleteIssue($id: String!) { issueDelete(id: $id) { success } }",
+		{ id = key },
+		function(data, err)
+			if err then
+				on_done(false, err)
+				return
+			end
+			if json.safe_table(json.safe_table(data).issueDelete).success ~= true then
+				on_done(false, "Failed to delete Linear issue")
+				return
+			end
+			memory_cache.clear_prefix("linear:issue")
+			on_done(true, nil)
+		end,
+		{ action = "Delete issue", issue_key = key }
+	)
 end
 
 return M

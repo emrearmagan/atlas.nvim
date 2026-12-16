@@ -178,4 +178,35 @@ describe("Linear issues", function()
 		assert.equal("Missing issue key", failure)
 		assert.equal(0, #calls)
 	end)
+
+	it("creates, updates and deletes issues and drops cached issue data", function()
+		local memory_cache = require("atlas.core.memory_cache")
+		local saved, failure, deleted
+		memory_cache.set("linear:issue:ROB-1", {}, 60)
+		api.create_issue({ teamId = "team", title = "New" }, function(issue, err)
+			saved, failure = issue, err
+		end)
+		assert.same({ input = { teamId = "team", title = "New" } }, calls[1].variables)
+		assert.is_truthy(calls[1].query:find("issueCreate(input: $input)", 1, true))
+		calls[1].done({ issueCreate = { success = true, issue = raw_issue("ROB-9") } }, nil)
+		assert.is_nil(failure)
+		assert.equal("ROB-9", saved.key)
+		assert.is_nil(memory_cache.get("linear:issue:ROB-1"))
+
+		api.update_issue("ROB-9", { assigneeId = vim.NIL }, function(issue, err)
+			saved, failure = issue, err
+		end)
+		assert.same({ id = "ROB-9", input = { assigneeId = vim.NIL } }, calls[2].variables)
+		calls[2].done({ issueUpdate = { success = false } }, nil)
+		assert.is_nil(saved)
+		assert.equal("Failed to save Linear issue", failure)
+
+		api.delete_issue("ROB-9", function(ok, err)
+			deleted, failure = ok, err
+		end)
+		assert.same({ id = "ROB-9" }, calls[3].variables)
+		calls[3].done({ issueDelete = { success = true } }, nil)
+		assert.is_true(deleted)
+		assert.is_nil(failure)
+	end)
 end)
