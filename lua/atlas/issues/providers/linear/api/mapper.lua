@@ -375,4 +375,18 @@ function M.to_statuses(raw_states)
 	return statuses
 end
 
+---@param states LinearState[]
+---@return IssueTransition[]
+function M.to_transitions(states)
+	return vim.tbl_map(function(state)
+		local icon, hl_group = icons.get(STATE_ICONS[state.type] or "fallback")
+		return {
+			id = state.id,
+			name = state.name,
+			icon = { icon = icon, hl_group = hl_group },
+			to_status_name = state.name,
+		}
+	end, states)
+end
+
 return M

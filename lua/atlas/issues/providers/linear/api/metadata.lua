@@ -2,14 +2,22 @@ local M = {}
 
 local service = require("atlas.providers.linear.client")
 local json = require("atlas.core.json")
+local mapper = require("atlas.issues.providers.linear.api.mapper")
 local requests = require("atlas.core.requests")
 local users = require("atlas.providers.linear.users")
 
+---@param cache_key string
 ---@param query string
 ---@param variables table
 ---@param on_done fun(items: table[]|nil, err: string|nil)
----@return AtlasRequestScope
-local function fetch_all(query, variables, on_done)
+---@return AtlasRequestScope|nil
+local function fetch_all(cache_key, query, variables, on_done)
+	cache_key = "linear:metadata:" .. cache_key
+	local cached, hit = service.get_cache(cache_key)
+	if hit then
+		on_done(vim.deepcopy(cached), nil)
+		return nil
+	end
 	local scope = requests.new()
 	local items = {}
 	local function fetch_page()
@@ -35,6 +43,7 @@ local function fetch_all(query, variables, on_done)
 				end
 				fetch_page()
 			else
+				service.set_cache(cache_key, vim.deepcopy(items))
 				on_done(items, nil)
 			end
 		end)
@@ -47,7 +56,7 @@ end
 ---@param field string
 ---@param selection string
 ---@param on_done fun(items: table[]|nil, err: string|nil)
----@return AtlasRequestScope
+---@return AtlasRequestScope|nil
 local function team_items(team_id, field, selection, on_done)
 	local query = string.format(
 		[[query AtlasLinearTeamMetadata($id: String!, $after: String) {
@@ -61,13 +70,14 @@ local function team_items(team_id, field, selection, on_done)
 		field,
 		selection
 	)
-	return fetch_all(query, { id = team_id }, on_done)
+	return fetch_all(field .. ":" .. team_id, query, { id = team_id }, on_done)
 end
 
 ---@param on_done fun(teams: LinearTeam[]|nil, err: string|nil)
----@return AtlasRequestScope
+---@return AtlasRequestScope|nil
 function M.list_teams(on_done)
 	return fetch_all(
+		"teams",
 		[[query AtlasLinearTeams($after: String) {
   items: teams(first: 100, after: $after, includeArchived: false) {
     nodes { id key name }
@@ -81,7 +91,7 @@ end
 
 ---@param team_id string
 ---@param on_done fun(states: LinearState[]|nil, err: string|nil)
----@return AtlasRequestScope
+---@return AtlasRequestScope|nil
 function M.list_states(team_id, on_done)
 	return team_items(team_id, "states", "id name type color position", function(items, err)
 		if not items then
@@ -100,9 +110,19 @@ function M.list_states(team_id, on_done)
 	end)
 end
 
+---Workflow states as transitions: any state of the team is a valid target.
+---@param team_id string
+---@param on_done fun(transitions: IssueTransition[]|nil, err: string|nil)
+---@return AtlasRequestScope|nil
+function M.list_transitions(team_id, on_done)
+	return M.list_states(team_id, function(states, err)
+		on_done(states and mapper.to_transitions(states), err)
+	end)
+end
+
 ---@param team_id string
 ---@param on_done fun(members: AtlasUser[]|nil, err: string|nil)
----@return AtlasRequestScope
+---@return AtlasRequestScope|nil
 function M.list_members(team_id, on_done)
 	return team_items(team_id, "members", "id name displayName", function(items, err)
 		if not items then
@@ -119,16 +139,17 @@ end
 
 ---@param team_id string
 ---@param on_done fun(projects: LinearProject[]|nil, err: string|nil)
----@return AtlasRequestScope
+---@return AtlasRequestScope|nil
 function M.list_projects(team_id, on_done)
 	return team_items(team_id, "projects", "id name", on_done)
 end
 
 ---@param team_id string
 ---@param on_done fun(labels: LinearLabel[]|nil, err: string|nil)
----@return AtlasRequestScope
+---@return AtlasRequestScope|nil
 function M.list_labels(team_id, on_done)
 	return fetch_all(
+		"labels:" .. team_id,
 		[[query AtlasLinearLabels($filter: IssueLabelFilter!, $after: String) {
   items: issueLabels(filter: $filter, first: 100, after: $after, includeArchived: false) {
     nodes { id name color }
