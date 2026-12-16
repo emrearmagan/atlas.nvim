@@ -374,7 +374,7 @@ describe("providers.resolve", function()
 			providers_options.jira, providers_options.linear = nil, nil
 			local none, err = provider_of("ROB-1")
 			assert.is_nil(none)
-			assert.are.equal("An issue key needs providers.jira.base_url or providers.linear", err)
+			assert.are.equal("Missing Jira base_url", err)
 		end)
 
 		it("go to Linear when Jira is configured but the prefix is a cached Linear team key", function()

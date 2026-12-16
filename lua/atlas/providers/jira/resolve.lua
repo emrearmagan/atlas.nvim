@@ -9,9 +9,8 @@ function M.resolve(value, parsed)
 	local reference = value:upper():match("^([A-Z][A-Z0-9_]*%-%d+)$")
 	local base = url.configured_base("jira")
 	if reference then
-		-- Leave the key to the next resolver (Linear) when Jira is not configured.
 		if base == nil then
-			return nil, nil
+			return nil, "Missing Jira base_url"
 		end
 		local base_url = url.base_url("jira", base.host)
 		return {
