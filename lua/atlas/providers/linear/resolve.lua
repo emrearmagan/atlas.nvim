@@ -25,9 +25,9 @@ end
 function M.resolve(value, parsed)
 	local reference = value:upper():match("^([A-Z][A-Z0-9_]*%-%d+)$")
 	if reference then
-		-- Jira resolves bare keys first when it is configured; Linear gets the ones Jira leaves.
+		-- Bare keys are shared by every issue tracker: without Linear configured, leave them to the others.
 		if config.provider_options("linear") == nil then
-			return nil, "An issue key needs providers.jira.base_url or providers.linear"
+			return nil, nil
 		end
 		return {
 			provider = "linear",
