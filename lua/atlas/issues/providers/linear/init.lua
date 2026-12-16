@@ -115,6 +115,7 @@ return {
 	issue_ref = issue_ref,
 	search_view = search_view,
 	capabilities = {
+		actions = require("atlas.issues.providers.linear.actions.registry"),
 		core = {
 			fetch_issues = fetch_issues,
 			fetch_by_refs = issues_api.fetch_by_refs,
