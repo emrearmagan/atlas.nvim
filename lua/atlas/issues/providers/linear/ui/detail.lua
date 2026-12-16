@@ -49,12 +49,19 @@ end
 ---@return IssuesDetailTabDefinition[]
 function M.tabs()
 	local overview_icon, overview_hl = icons.get("overview")
+	local conversation_icon, conversation_hl = icons.get("conversation")
 	return {
 		{
 			key = "overview",
 			label = "Overview",
 			icon = { icon = overview_icon, hl_group = overview_hl },
 			mod = require("atlas.issues.ui.detail.tabs.overview"),
+		},
+		{
+			key = "conversation",
+			label = "Conversation",
+			icon = { icon = conversation_icon, hl_group = conversation_hl },
+			mod = require("atlas.issues.ui.detail.tabs.conversation"),
 		},
 	}
 end
