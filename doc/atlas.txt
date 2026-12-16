@@ -959,8 +959,11 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         ones.
 
 :Atlas open [target|.]
-        Open a provider URL, Jira key, PR/issue number, or `owner/repo#12`.
+        Open a provider URL, issue key, PR/issue number, or `owner/repo#12`.
         `.` opens the current branch's pull request.
+        An issue key such as `ENG-123` opens in Jira when Jira is configured,
+        unless `ENG` is a Linear team key Atlas has already loaded; otherwise
+        it opens in Linear.
 
 :Atlas browse [repository URL|.|page] [page]
         Open the repository browser. Use `.` for the current repository.
