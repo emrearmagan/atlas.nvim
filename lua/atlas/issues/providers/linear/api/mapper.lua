@@ -277,7 +277,8 @@ end
 function M.to_history_entries(raw)
 	raw = json.safe_table(raw)
 	local actor = user_or_bot(raw.actor, raw.botActor)
-	local date = json.safe_str(raw.createdAt)
+	-- Linear merges an actor's quick successive changes into one node and bumps updatedAt.
+	local date = json.safe_str(raw.updatedAt) or json.safe_str(raw.createdAt)
 	local entries = {}
 	local function add(kind, label, body)
 		table.insert(entries, { kind = kind, actor = actor, date = date, label = label, body = body })

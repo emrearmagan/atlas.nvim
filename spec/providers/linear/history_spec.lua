@@ -22,6 +22,10 @@ describe("Linear history mapper", function()
 		local entries = mapper.to_history_entries(node({ fromTitle = "Old", toTitle = "New" }))
 		assert.same({ id = "u-alice", name = "Alice", username = "alice" }, entries[1].actor)
 		assert.equals("2026-01-02T00:00:00Z", entries[1].date)
+
+		entries =
+			mapper.to_history_entries(node({ fromTitle = "Old", toTitle = "New", updatedAt = "2026-01-02T00:04:00Z" }))
+		assert.equals("2026-01-02T00:04:00Z", entries[1].date)
 	end)
 
 	it("names a bot actor", function()

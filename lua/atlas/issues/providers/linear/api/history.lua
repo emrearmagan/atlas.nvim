@@ -12,7 +12,7 @@ query AtlasLinearHistory($id: String!, $after: String) {
   issue(id: $id) {
     history(first: 100, after: $after) {
       nodes {
-        createdAt
+        createdAt updatedAt
         actor { id name displayName }
         botActor { id name userDisplayName }
         fromTitle toTitle
