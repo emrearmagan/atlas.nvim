@@ -202,12 +202,22 @@ local function check_linear()
 		vim.health.info("Linear not configured")
 		return
 	end
-	check_credentials(provider, { "token" }, "Linear")
+	local token, source = require("atlas.providers.linear.client").token()
+	if source == nil then
+		vim.health.warn("Linear API key missing (providers.linear.token or ATLAS_LINEAR_API_KEY)")
 	-- The client refuses such a key, so every request would fail.
-	if type(provider.token) == "string" and provider.token:find("[%s%c]") then
+	elseif token:find("[%s%c]") then
 		vim.health.error(
-			"providers.linear.token contains whitespace or control characters",
-			{ "Remove them, e.g. token = vim.trim(vim.env.LINEAR_TOKEN or '')" }
+			source == "env" and "ATLAS_LINEAR_API_KEY contains whitespace or control characters"
+				or "providers.linear.token contains whitespace or control characters",
+			{
+				source == "env" and "Export the key without surrounding whitespace"
+					or "Remove them, e.g. token = vim.trim(vim.env.LINEAR_TOKEN or '')",
+			}
+		)
+	else
+		vim.health.ok(
+			"Linear API key configured " .. (source == "env" and "from ATLAS_LINEAR_API_KEY" or "from config")
 		)
 	end
 	check_provider_views("linear")
