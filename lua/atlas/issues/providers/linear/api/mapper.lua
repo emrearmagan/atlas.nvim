@@ -113,6 +113,12 @@ function M.to_issue_details(raw)
 	local state = json.safe_table(raw.state)
 	local milestone_name = json.safe_str(json.safe_table(raw.projectMilestone).name)
 	local cycle = issue.cycle
+	-- The query filters subscribers to the viewer; lists do not select them at all.
+	local subscribers = json.nilify(json.safe_table(raw.subscribers).nodes)
+	local is_subscribed = nil
+	if type(subscribers) == "table" then
+		is_subscribed = #subscribers > 0
+	end
 	---@type LinearIssueDetails
 	local details = {
 		id = issue.id,
@@ -136,6 +142,7 @@ function M.to_issue_details(raw)
 		assignees = assignee and { assignee } or {},
 		labels = labels,
 		reactions = (M.to_reactions(raw.reactions)),
+		is_subscribed = is_subscribed,
 		milestone = milestone_name and { title = milestone_name } or cycle and {
 			title = cycle.name or ("Cycle " .. cycle.number),
 		} or nil,

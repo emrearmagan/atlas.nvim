@@ -209,4 +209,26 @@ describe("Linear issues", function()
 		assert.is_true(deleted)
 		assert.is_nil(failure)
 	end)
+
+	it("subscribes and unsubscribes the viewer and drops the cached issue", function()
+		local memory_cache = require("atlas.core.memory_cache")
+		local subscribed, failure
+		memory_cache.set("linear:issue:ROB-2", {}, 60)
+		api.set_subscription("ROB-2", true, function(value, err)
+			subscribed, failure = value, err
+		end)
+		assert.same({ id = "ROB-2" }, calls[1].variables)
+		assert.is_truthy(calls[1].query:find("issueSubscribe(id: $id)", 1, true))
+		calls[1].done({ issueSubscribe = { success = true } }, nil)
+		assert.is_true(subscribed)
+		assert.is_nil(memory_cache.get("linear:issue:ROB-2"))
+
+		api.set_subscription("ROB-2", false, function(value, err)
+			subscribed, failure = value, err
+		end)
+		assert.is_truthy(calls[2].query:find("issueUnsubscribe(id: $id)", 1, true))
+		calls[2].done({ issueUnsubscribe = { success = false } }, nil)
+		assert.is_nil(subscribed)
+		assert.equal("Failed to update Linear subscription", failure)
+	end)
 end)

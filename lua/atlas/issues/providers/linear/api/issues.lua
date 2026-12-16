@@ -48,6 +48,7 @@ query AtlasLinearIssue($id: String!) {
     projectMilestone { name }
     labels(first: 100) { nodes { id name color } }
     reactions { id emoji user { id name displayName isMe } }
+    subscribers(filter: { isMe: { eq: true } }) { nodes { id } }
   }
 }
 ]]
@@ -255,6 +256,31 @@ function M.delete_issue(key, on_done)
 			on_done(true, nil)
 		end,
 		{ action = "Delete issue", issue_key = key }
+	)
+end
+
+---@param key string
+---@param subscribe boolean
+---@param on_done fun(subscribed: boolean|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.set_subscription(key, subscribe, on_done)
+	local field = subscribe and "issueSubscribe" or "issueUnsubscribe"
+	return service.graphql(
+		string.format("mutation AtlasLinearSubscription($id: String!) { %s(id: $id) { success } }", field),
+		{ id = key },
+		function(data, err)
+			if err then
+				on_done(nil, err)
+				return
+			end
+			if json.safe_table(json.safe_table(data)[field]).success ~= true then
+				on_done(nil, "Failed to update Linear subscription")
+				return
+			end
+			memory_cache.delete("linear:issue:" .. key)
+			on_done(subscribe, nil)
+		end,
+		{ action = subscribe and "Subscribe to issue" or "Unsubscribe from issue", issue_key = key }
 	)
 end
 

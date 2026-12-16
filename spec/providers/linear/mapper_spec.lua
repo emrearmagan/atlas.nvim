@@ -134,6 +134,11 @@ describe("Linear issue mapping", function()
 		assert.same({ title = "Beta" }, mapper.to_issue_details(raw).milestone)
 		raw.projectMilestone = vim.NIL
 		assert.same({ title = "Cycle 2" }, mapper.to_issue_details(raw).milestone)
+		assert.is_nil(mapper.to_issue_details(raw).is_subscribed)
+		raw.subscribers = { nodes = {} }
+		assert.is_false(mapper.to_issue_details(raw).is_subscribed)
+		raw.subscribers = { nodes = { { id = "me" } } }
+		assert.is_true(mapper.to_issue_details(raw).is_subscribed)
 	end)
 
 	it("groups reactions by emoji under atlas names and keeps the viewer's reaction ids", function()
