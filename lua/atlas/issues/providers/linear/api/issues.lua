@@ -47,6 +47,7 @@ query AtlasLinearIssue($id: String!) {
     description
     projectMilestone { name }
     labels(first: 100) { nodes { id name color } }
+    reactions { id emoji user { id name displayName isMe } }
   }
 }
 ]]

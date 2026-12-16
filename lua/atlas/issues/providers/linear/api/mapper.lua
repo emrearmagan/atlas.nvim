@@ -121,6 +121,7 @@ function M.to_issue_details(raw)
 		cycle = cycle,
 		assignees = assignee and { assignee } or {},
 		labels = labels,
+		reactions = (M.to_reactions(raw.reactions)),
 		milestone = milestone_name and { title = milestone_name } or cycle and {
 			title = cycle.name or ("Cycle " .. cycle.number),
 		} or nil,
@@ -130,7 +131,7 @@ end
 
 ---@param raw any GraphQL `Comment`
 ---@param reporter AtlasUser|nil Issue creator, tagged as "Author" on their comments.
----@return IssueComment|nil
+---@return LinearIssueComment|nil
 function M.to_comment(raw, reporter)
 	raw = json.safe_table(raw)
 	local id = json.safe_str(raw.id)
@@ -146,6 +147,7 @@ function M.to_comment(raw, reporter)
 	end
 	-- Linear threads are one level deep: a reply's parent is the thread root.
 	local parent_id = json.safe_str(json.safe_table(raw.parent).id)
+	local reactions, reaction_ids = M.to_reactions(raw.reactions)
 	return {
 		id = id,
 		url = json.safe_str(raw.url),
@@ -155,17 +157,20 @@ function M.to_comment(raw, reporter)
 		created_at = json.safe_str(raw.createdAt) or "",
 		parent_id = parent_id,
 		thread_id = parent_id or id,
+		reactions = reactions,
+		reaction_ids = reaction_ids,
 	}
 end
 
----@param raw any GraphQL `Issue` with description, creator and createdAt.
----@return IssueComment|nil
+---@param raw any GraphQL `Issue` with description, creator, createdAt and reactions.
+---@return LinearIssueComment|nil
 function M.to_description(raw)
 	raw = json.safe_table(raw)
 	local id = json.safe_str(raw.id)
 	if not id or id == "" then
 		return nil
 	end
+	local reactions, reaction_ids = M.to_reactions(raw.reactions)
 	return {
 		id = id,
 		url = json.safe_str(raw.url),
@@ -173,7 +178,40 @@ function M.to_description(raw)
 		author_roles = { "Author" },
 		body = json.safe_str(raw.description) or "",
 		created_at = json.safe_str(raw.createdAt) or "",
+		reactions = reactions,
+		reaction_ids = reaction_ids,
 	}
+end
+
+-- Linear stores these two under GitHub-style names; the rest already match atlas emoji names.
+local EMOJI_NAMES = { ["+1"] = "thumbsup", ["-1"] = "thumbsdown" }
+
+---Groups `reactions { id emoji user { ... isMe } }` by emoji, in the order they were first given.
+---@param raw_list any
+---@return AtlasReaction[] reactions
+---@return table<string, string> reaction_ids The viewer's reaction id per Linear emoji, needed to remove it.
+function M.to_reactions(raw_list)
+	local reactions, by_emoji, reaction_ids = {}, {}, {}
+	for _, raw in ipairs(json.safe_table(raw_list)) do
+		raw = json.safe_table(raw)
+		local emoji = json.safe_str(raw.emoji)
+		if emoji and emoji ~= "" then
+			local reaction = by_emoji[emoji]
+			if not reaction then
+				reaction = { name = EMOJI_NAMES[emoji] or emoji, count = 0, users = {}, reacted = false }
+				by_emoji[emoji] = reaction
+				table.insert(reactions, reaction)
+			end
+			reaction.count = reaction.count + 1
+			local user = json.safe_table(raw.user)
+			table.insert(reaction.users, users.to_user(user))
+			if user.isMe == true then
+				reaction.reacted = true
+				reaction_ids[emoji] = json.safe_str(raw.id)
+			end
+		end
+	end
+	return reactions, reaction_ids
 end
 
 ---@param raw_list any

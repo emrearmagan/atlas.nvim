@@ -121,7 +121,7 @@ describe("Linear issue mapping", function()
 		assert.equal("Ada", details.assignees[1].name)
 		assert.same({ { id = "label-id", name = "Bug", color = "#ff0000" } }, details.labels)
 		assert.same(
-			{ description = "", assignees = {}, labels = {} },
+			{ description = "", assignees = {}, labels = {}, reactions = {} },
 			mapper.to_issue_details({
 				title = vim.NIL,
 				description = vim.NIL,
@@ -134,5 +134,42 @@ describe("Linear issue mapping", function()
 		assert.same({ title = "Beta" }, mapper.to_issue_details(raw).milestone)
 		raw.projectMilestone = vim.NIL
 		assert.same({ title = "Cycle 2" }, mapper.to_issue_details(raw).milestone)
+	end)
+
+	it("groups reactions by emoji under atlas names and keeps the viewer's reaction ids", function()
+		local me = { id = "u-me", name = "Me", displayName = "me", isMe = true }
+		local bob = { id = "u-bob", name = "Bob", displayName = "bob", isMe = false }
+		local reactions, ids = mapper.to_reactions({
+			{ id = "r1", emoji = "+1", user = bob },
+			{ id = "r2", emoji = "heart", user = bob },
+			{ id = "r3", emoji = "+1", user = me },
+			{ id = "r4", emoji = "-1", user = vim.NIL },
+			{ id = "r5", emoji = vim.NIL, user = me },
+		})
+		assert.same({
+			{
+				name = "thumbsup",
+				count = 2,
+				users = {
+					{ id = "u-bob", name = "Bob", username = "bob" },
+					{ id = "u-me", name = "Me", username = "me" },
+				},
+				reacted = true,
+			},
+			{
+				name = "heart",
+				count = 1,
+				users = { { id = "u-bob", name = "Bob", username = "bob" } },
+				reacted = false,
+			},
+			{ name = "thumbsdown", count = 1, users = {}, reacted = false },
+		}, reactions)
+		assert.same({ ["+1"] = "r3" }, ids)
+		assert.same(
+			{ { name = "eyes", count = 1, users = {}, reacted = false } },
+			mapper.to_issue_details({
+				reactions = { { id = "r6", emoji = "eyes", user = vim.NIL } },
+			}).reactions
+		)
 	end)
 end)
