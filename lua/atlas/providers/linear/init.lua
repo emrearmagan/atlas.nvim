@@ -1,5 +1,6 @@
 local resolver = require("atlas.providers.linear.resolve")
 local users = require("atlas.providers.linear.users")
+local links = require("atlas.providers.linear.links")
 
 ---@type AtlasProvider
 return {
@@ -21,5 +22,6 @@ return {
 		-- repository = nil,
 		-- notifications = nil,
 		users = users,
+		fetch_links = links.fetch,
 	},
 }
