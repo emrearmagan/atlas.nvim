@@ -88,6 +88,16 @@ describe("Linear client", function()
 		end)
 	end)
 
+	it("reports the GraphQL errors of a non-2xx response", function()
+		package.loaded["atlas.core.http"].curl_request = function(_, _, _, _, on_done)
+			on_done({ errors = { { message = "Argument Validation Error" } } }, 'HTTP 400: {"errors":[]}')
+		end
+		client.graphql("query { viewer { id } }", nil, function(result, err)
+			assert.is_nil(result)
+			assert.equal("Argument Validation Error", err)
+		end)
+	end)
+
 	it("treats JSON null data as an error and JSON null errors as success", function()
 		for _, value in ipairs({ vim.NIL, { data = vim.NIL } }) do
 			response = value

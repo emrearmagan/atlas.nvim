@@ -104,7 +104,10 @@ function M.graphql(query, variables, on_done, ctx)
 		encoded,
 		function(result, err)
 			result = json.nilify(result)
-			if not err then
+			-- Linear answers validation and auth errors with HTTP 400 and a GraphQL errors body.
+			if err and type(result) == "table" then
+				err = graphql_error(result.errors) or err
+			elseif not err then
 				if type(result) ~= "table" then
 					err = "Linear response is not a JSON object"
 				else
