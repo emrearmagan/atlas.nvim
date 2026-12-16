@@ -9,13 +9,14 @@ local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
 local requests = require("atlas.core.requests")
 
-local PRIORITIES = {
+M.PRIORITIES = {
 	{ value = 0, label = "No priority" },
 	{ value = 1, label = "Urgent" },
 	{ value = 2, label = "High" },
 	{ value = 3, label = "Medium" },
 	{ value = 4, label = "Low" },
 }
+local PRIORITIES = M.PRIORITIES
 
 ---@class LinearIssueEditorState
 ---@field team LinearTeam
@@ -183,7 +184,7 @@ end
 
 ---@param priority integer
 ---@return string, string|nil
-local function format_priority(priority)
+function M.format_priority(priority)
 	local label = PRIORITIES[priority + 1] and PRIORITIES[priority + 1].label or "No priority"
 	if priority == 0 then
 		return label, "AtlasTextMuted"
@@ -242,7 +243,7 @@ local function select_priority(state, editor)
 		title = "Priority",
 		items = PRIORITIES,
 		format_item = function(item)
-			return format_priority(item.value)
+			return M.format_priority(item.value)
 		end,
 		on_select = function(item)
 			if item then
@@ -371,7 +372,7 @@ local function render_meta(state)
 		end
 	end
 
-	local priority_value, priority_hl = format_priority(state.priority)
+	local priority_value, priority_hl = M.format_priority(state.priority)
 	local assignee =
 		meta_field("Assignee:", state.assignee and state.assignee.name, "Unassigned", state.loading.assignee)
 	assignee.value = icons.get("user") .. " " .. assignee.value
