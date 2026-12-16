@@ -9,8 +9,12 @@ describe("Linear issues", function()
 		return { id = key .. "-uuid", identifier = key, title = key .. " title", description = "Details" }
 	end
 
-	local function respond(index, key)
-		calls[index].done({ issue = raw_issue(key) }, nil)
+	local function respond(index, ...)
+		local nodes = {}
+		for _, key in ipairs({ ... }) do
+			table.insert(nodes, raw_issue(key))
+		end
+		calls[index].done({ issues = { nodes = nodes } }, nil)
 	end
 
 	before_each(function()
@@ -140,17 +144,86 @@ describe("Linear issues", function()
 		assert.equal(8, #calls)
 	end)
 
-	it("fetches identifier-only references and keeps input order after asynchronous replies", function()
+	it("fetches missing references in one request, keeps input order and skips unknown keys", function()
 		local result, failure
+		local handle = api.fetch_by_refs(
+			{ { key = "ENG-1" }, { key = "ENG-404" }, { key = "ENG-2" } },
+			nil,
+			function(issues, err)
+				result, failure = issues, err
+			end
+		)
+		assert.equal(1, #calls)
+		assert.truthy(handle)
+		assert.same({ ids = { "ENG-1", "ENG-404", "ENG-2" }, first = 3 }, calls[1].variables)
+		assert.is_truthy(calls[1].query:find("issues(filter: { id: { in: $ids } }", 1, true))
+		respond(1, "ENG-2", "ENG-1")
+		assert.is_nil(failure)
+		assert.same(
+			{ "ENG-1", "ENG-2" },
+			vim.tbl_map(function(issue)
+				return issue.key
+			end, result)
+		)
+	end)
+
+	it("requests only references missing from the cache", function()
+		local result
+		api.fetch_by_refs({ { key = "ENG-1" } }, nil, function() end)
+		respond(1, "ENG-1")
+		api.fetch_by_refs({ { key = "ENG-2" }, { key = "ENG-1" }, { key = "ENG-3" } }, nil, function(issues)
+			result = issues
+		end)
+		assert.equal(2, #calls)
+		assert.same({ "ENG-2", "ENG-3" }, calls[2].variables.ids)
+		respond(2, "ENG-3", "ENG-2")
+		assert.same(
+			{ "ENG-2", "ENG-1", "ENG-3" },
+			vim.tbl_map(function(issue)
+				return issue.key
+			end, result)
+		)
+		assert.is_nil(api.fetch_by_refs({ { key = "ENG-3" }, { key = "ENG-1" } }, nil, function(issues)
+			result = issues
+		end))
+		assert.equal(2, #calls)
+		assert.equal(2, #result)
+	end)
+
+	it("splits references past Linear's page limit across requests", function()
+		local refs = {}
+		for index = 1, 251 do
+			refs[index] = { key = "ENG-" .. index }
+		end
+		local result
+		api.fetch_by_refs(refs, nil, function(issues)
+			result = issues
+		end)
+		assert.equal(2, #calls)
+		assert.equal(250, calls[1].variables.first)
+		assert.same({ ids = { "ENG-251" }, first = 1 }, calls[2].variables)
+		respond(2, "ENG-251")
+		assert.is_nil(result)
+		respond(1, "ENG-1")
+		assert.same(
+			{ "ENG-1", "ENG-251" },
+			vim.tbl_map(function(issue)
+				return issue.key
+			end, result)
+		)
+	end)
+
+	it("reports request errors with the cached references it has", function()
+		local result, failure
+		api.fetch_by_refs({ { key = "ENG-1" } }, nil, function() end)
+		respond(1, "ENG-1")
 		api.fetch_by_refs({ { key = "ENG-1" }, { key = "ENG-2" } }, nil, function(issues, err)
 			result, failure = issues, err
 		end)
-		for index = #calls, 1, -1 do
-			respond(index, calls[index].variables.id)
-		end
-		assert.is_nil(failure)
+		calls[2].done(nil, "API failure")
+		assert.equal("API failure", failure)
+		assert.equal(1, #result)
 		assert.equal("ENG-1", result[1].key)
-		assert.equal("ENG-2", result[2].key)
 	end)
 
 	it("shares fetched issue data with details but refreshes when requested", function()

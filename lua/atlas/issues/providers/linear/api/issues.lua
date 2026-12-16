@@ -40,18 +40,30 @@ query AtlasLinearSearchIssues($term: String!, $filter: IssueFilter, $first: Int!
 }
 ]]
 
-local ISSUE_QUERY = [[
-query AtlasLinearIssue($id: String!) {
-  issue(id: $id) {
-    %s
+local DETAIL_FIELDS = ISSUE_FIELDS
+	.. [[
     description
     projectMilestone { name }
     labels(first: 100) { nodes { id name color } }
     reactions { id emoji user { id name displayName isMe } }
     subscribers(filter: { isMe: { eq: true } }) { nodes { id } }
-  }
+]]
+
+local ISSUE_QUERY = [[
+query AtlasLinearIssue($id: String!) {
+  issue(id: $id) { %s }
 }
 ]]
+
+-- The id comparator also matches identifiers such as "ROB-1"; includeArchived keeps parity with issue(id:).
+local ISSUES_BY_KEY_QUERY = [[
+query AtlasLinearIssuesByKey($ids: [ID!], $first: Int!) {
+  issues(filter: { id: { in: $ids } }, first: $first, includeArchived: true) { nodes { %s } }
+}
+]]
+
+-- Linear rejects pages larger than this.
+local MAX_PAGE = 250
 
 ---@param ref IssueRef
 ---@param opts IssuesFetchOpts|nil
@@ -71,7 +83,7 @@ local function fetch_raw_issue(ref, opts, on_done)
 			return nil
 		end
 	end
-	return service.graphql(string.format(ISSUE_QUERY, ISSUE_FIELDS), { id = key }, function(data, err)
+	return service.graphql(string.format(ISSUE_QUERY, DETAIL_FIELDS), { id = key }, function(data, err)
 		if err then
 			on_done(nil, err)
 			return
@@ -140,35 +152,79 @@ function M.list_issues(view, opts, on_done)
 	end, { action = "List issues" })
 end
 
+---Serves cached refs from the per-issue cache and fetches the rest in one request.
 ---@param refs IssueRef[]
 ---@param opts IssuesFetchOpts|nil
 ---@param on_done fun(issues: LinearIssue[], err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch_by_refs(refs, opts, on_done)
-	if #refs == 0 then
-		on_done({}, nil)
-		return nil
-	end
-	local starts = {}
-	for index, ref in ipairs(refs) do
-		starts[tostring(index)] = function(done)
-			return fetch_raw_issue(ref, opts, done)
+	local raws, missing, err = {}, {}, nil
+	for _, ref in ipairs(refs) do
+		local key = json.safe_str(ref.key) or ""
+		if key == "" then
+			err = err or "Missing issue key"
+		elseif raws[key] == nil then
+			local cached, hit
+			if not (opts and opts.force_refresh) then
+				cached, hit = service.get_cache("linear:issue:" .. key)
+			end
+			raws[key] = hit and cached or false
+			if not hit then
+				table.insert(missing, key)
+			end
 		end
 	end
-	local requests = request_scope.new()
-	requests.all(starts, function(values, errors)
+
+	local function finish()
 		---@type LinearIssue[]
 		local issues = {}
-		local err
-		for index in ipairs(refs) do
-			local key = tostring(index)
-			err = err or errors[key]
-			local issue = mapper.to_issue(values[key])
+		for _, ref in ipairs(refs) do
+			local issue = mapper.to_issue(raws[json.safe_str(ref.key) or ""] or nil)
 			if issue then
 				table.insert(issues, issue)
 			end
 		end
 		on_done(issues, err)
+	end
+
+	if #missing == 0 then
+		finish()
+		return nil
+	end
+	local starts = {}
+	for first = 1, #missing, MAX_PAGE do
+		local ids = { unpack(missing, first, math.min(first + MAX_PAGE - 1, #missing)) }
+		starts[tostring(first)] = function(done)
+			return service.graphql(
+				string.format(ISSUES_BY_KEY_QUERY, DETAIL_FIELDS),
+				{ ids = ids, first = #ids },
+				done,
+				{ action = "Fetch issues" }
+			)
+		end
+	end
+	local requests = request_scope.new()
+	requests.all(starts, function(values, errors)
+		local by_identifier = {}
+		for first = 1, #missing, MAX_PAGE do
+			err = err or errors[tostring(first)]
+			local nodes = json.safe_table(json.safe_table(json.safe_table(values[tostring(first)]).issues).nodes)
+			for _, raw in ipairs(nodes) do
+				local identifier = mapper.to_issue(raw) and json.safe_str(raw.identifier)
+				if identifier then
+					by_identifier[identifier:upper()] = raw
+				end
+			end
+		end
+		-- Refs Linear does not find stay out of the result, like a failed single fetch.
+		for _, key in ipairs(missing) do
+			local raw = by_identifier[key:upper()]
+			if raw then
+				service.set_cache("linear:issue:" .. key, raw)
+				raws[key] = raw
+			end
+		end
+		finish()
 	end)
 	return requests
 end
