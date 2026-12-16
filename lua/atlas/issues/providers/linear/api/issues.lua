@@ -183,6 +183,12 @@ function M.fetch_issue(ref, opts, on_done)
 	end)
 end
 
+local function clear_cache()
+	-- "linear:issue" also matches the "linear:issues:" list pages; conversations hold the description.
+	memory_cache.clear_prefix("linear:issue")
+	memory_cache.clear_prefix("linear:comments:")
+end
+
 ---@param query string
 ---@param variables table
 ---@param field "issueCreate"|"issueUpdate"
@@ -200,8 +206,7 @@ local function mutate_issue(query, variables, field, on_done)
 			on_done(nil, "Failed to save Linear issue")
 			return
 		end
-		-- Clears both "linear:issue:<KEY>" and the "linear:issues:" list pages.
-		memory_cache.clear_prefix("linear:issue")
+		clear_cache()
 		on_done(issue, nil)
 	end, { action = field == "issueCreate" and "Create issue" or "Update issue", issue_key = variables.id })
 end
@@ -252,7 +257,7 @@ function M.delete_issue(key, on_done)
 				on_done(false, "Failed to delete Linear issue")
 				return
 			end
-			memory_cache.clear_prefix("linear:issue")
+			clear_cache()
 			on_done(true, nil)
 		end,
 		{ action = "Delete issue", issue_key = key }

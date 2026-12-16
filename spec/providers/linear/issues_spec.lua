@@ -183,6 +183,7 @@ describe("Linear issues", function()
 		local memory_cache = require("atlas.core.memory_cache")
 		local saved, failure, deleted
 		memory_cache.set("linear:issue:ROB-1", {}, 60)
+		memory_cache.set("linear:comments:ROB-1", {}, 60)
 		api.create_issue({ teamId = "team", title = "New" }, function(issue, err)
 			saved, failure = issue, err
 		end)
@@ -192,6 +193,7 @@ describe("Linear issues", function()
 		assert.is_nil(failure)
 		assert.equal("ROB-9", saved.key)
 		assert.is_nil(memory_cache.get("linear:issue:ROB-1"))
+		assert.is_nil(memory_cache.get("linear:comments:ROB-1"))
 
 		api.update_issue("ROB-9", { assigneeId = vim.NIL }, function(issue, err)
 			saved, failure = issue, err
