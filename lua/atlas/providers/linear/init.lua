@@ -24,6 +24,7 @@ return {
 		-- notifications = nil,
 		users = users,
 		images = { download = client.download_image, upload = client.upload_image },
+		completion = require("atlas.providers.linear.completion"),
 		fetch_links = links.fetch,
 	},
 }
