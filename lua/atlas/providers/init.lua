@@ -36,7 +36,7 @@ local M = {}
 ---@field id AtlasProviderId
 ---@field name string
 ---@field hostname fun(): string|nil
----@field resolver { resolve: fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil }
+---@field resolver { resolve: fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil, owns_key: (fun(value: string): boolean)|nil }
 ---@field domains table<"pulls"|"issues", AtlasProviderDomain>
 ---@field capabilities AtlasProviderCapabilities|nil
 
@@ -135,6 +135,12 @@ function M.resolve(value, opts)
 	end
 
 	local parsed, parse_err = url.parse(cleaned)
+	-- A resolver that owns a bare key (Linear, for a cached team key) takes it before the registry order applies.
+	for _, provider in ipairs(all) do
+		if provider.resolver.owns_key and provider.resolver.owns_key(cleaned) then
+			return provider.resolver.resolve(cleaned, parsed)
+		end
+	end
 	local resolve_err
 	for _, provider in ipairs(all) do
 		local target, err = provider.resolver.resolve(cleaned, parsed)

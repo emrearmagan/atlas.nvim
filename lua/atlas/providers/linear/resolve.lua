@@ -3,14 +3,14 @@ local M = {}
 local config = require("atlas.config")
 local url = require("atlas.providers.url")
 
----True when the key's prefix is a Linear team key already in the cache; never sends a request.
----@param key string
+---True when the value is a bare key whose prefix is a Linear team key already in the cache; never sends a request.
+---@param value string
 ---@return boolean
-function M.owns_key(key)
+function M.owns_key(value)
 	if config.provider_options("linear") == nil then
 		return false
 	end
-	local prefix = key:upper():match("^(.-)%-%d+$")
+	local prefix = value:upper():match("^([A-Z][A-Z0-9_]*)%-%d+$")
 	for _, team in ipairs(require("atlas.issues.providers.linear.api.metadata").cached_teams() or {}) do
 		if type(team.key) == "string" and team.key:upper() == prefix then
 			return true

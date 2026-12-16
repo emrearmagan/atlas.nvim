@@ -1,6 +1,5 @@
 local M = {}
 
-local linear = require("atlas.providers.linear.resolve")
 local url = require("atlas.providers.url")
 
 ---@param value string
@@ -10,8 +9,8 @@ function M.resolve(value, parsed)
 	local reference = value:upper():match("^([A-Z][A-Z0-9_]*%-%d+)$")
 	local base = url.configured_base("jira")
 	if reference then
-		-- Leave the key to the next resolver (Linear) when Jira is not configured or the key is a known Linear team's.
-		if base == nil or linear.owns_key(reference) then
+		-- Leave the key to the next resolver (Linear) when Jira is not configured.
+		if base == nil then
 			return nil, nil
 		end
 		local base_url = url.base_url("jira", base.host)
