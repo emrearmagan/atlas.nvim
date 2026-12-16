@@ -29,6 +29,7 @@ describe("Linear issue mapping", function()
 			updatedAt = "2026-10-02T00:00:00Z",
 			completedAt = vim.NIL,
 			canceledAt = "2026-10-03T00:00:00Z",
+			comments = { nodes = { { id = "c1" }, { id = "c2" } } },
 		})
 
 		assert.equal("issue-uuid", issue.id)
@@ -50,6 +51,7 @@ describe("Linear issue mapping", function()
 		assert.equal("2026-10-01T00:00:00Z", issue.created_at)
 		assert.equal("2026-10-02T00:00:00Z", issue.updated_at)
 		assert.equal("2026-10-03T00:00:00Z", issue.closed_at)
+		assert.equal(2, issue.comment_count)
 	end)
 
 	it("handles GraphQL nulls without creating users or parent references", function()

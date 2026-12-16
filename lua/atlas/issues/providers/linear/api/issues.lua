@@ -6,6 +6,7 @@ local json = require("atlas.core.json")
 local memory_cache = require("atlas.core.memory_cache")
 local request_scope = require("atlas.core.requests")
 
+-- shortcut: Linear connections have no totalCount, so comment_count stops at 100; page if that matters.
 local ISSUE_FIELDS = [[
   id identifier title url
   createdAt updatedAt completedAt canceledAt dueDate estimate priority priorityLabel
@@ -16,6 +17,7 @@ local ISSUE_FIELDS = [[
   team { id key name }
   project { id name }
   cycle { id name number }
+  comments(first: 100) { nodes { id } }
 ]]
 
 local LIST_QUERY = [[

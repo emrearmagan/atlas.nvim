@@ -75,6 +75,7 @@ function M.to_issue(raw)
 		created_at = json.safe_str(raw.createdAt),
 		updated_at = json.safe_str(raw.updatedAt),
 		closed_at = json.safe_str(raw.completedAt) or json.safe_str(raw.canceledAt),
+		comment_count = type(json.nilify(raw.comments)) == "table" and #json.safe_table(raw.comments.nodes) or nil,
 	}
 	return issue
 end
