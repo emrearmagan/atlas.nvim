@@ -345,6 +345,45 @@ describe("providers.resolve", function()
 		end)
 	end)
 
+	describe("bare issue keys", function()
+		local memory_cache = require("atlas.core.memory_cache")
+
+		after_each(function()
+			memory_cache.clear_all()
+		end)
+
+		local function provider_of(value)
+			local target, err = providers.resolve(value)
+			return target and target.provider, err
+		end
+
+		it("go to the configured issue provider, Jira first", function()
+			local providers_options = config.options.providers
+			local jira_options, linear_options = providers_options.jira, providers_options.linear
+
+			providers_options.jira = nil
+			local target = assert(providers.resolve("rob-1"))
+			assert.same({ "linear", "ROB-1" }, { target.provider, target.id })
+
+			providers_options.jira, providers_options.linear = jira_options, nil
+			assert.are.equal("jira", provider_of("ROB-1"))
+
+			providers_options.linear = linear_options
+			assert.are.equal("jira", provider_of("ROB-1"))
+
+			providers_options.jira, providers_options.linear = nil, nil
+			local none, err = provider_of("ROB-1")
+			assert.is_nil(none)
+			assert.are.equal("An issue key needs providers.jira.base_url or providers.linear", err)
+		end)
+
+		it("go to Linear when Jira is configured but the prefix is a cached Linear team key", function()
+			require("atlas.providers.linear.client").set_cache("linear:metadata:teams", { { id = "t1", key = "ROB" } })
+			assert.are.equal("linear", provider_of("rob-1"))
+			assert.are.equal("jira", provider_of("ATLAS-1"))
+		end)
+	end)
+
 	describe("Azure DevOps", function()
 		it("resolves a pull request", function()
 			local target = assert(providers.resolve("https://dev.azure.com/acme/platform/_git/api/pullrequest/17"))

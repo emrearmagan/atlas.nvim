@@ -89,6 +89,13 @@ function M.list_teams(on_done)
 	)
 end
 
+---Teams already in the cache, without a request.
+---@return LinearTeam[]|nil
+function M.cached_teams()
+	local teams, hit = service.get_cache("linear:metadata:teams")
+	return hit and teams or nil
+end
+
 ---@param team_id string
 ---@param on_done fun(states: LinearState[]|nil, err: string|nil)
 ---@return AtlasRequestScope|nil
