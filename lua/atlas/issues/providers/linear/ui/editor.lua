@@ -294,8 +294,9 @@ end
 local function edit_estimate(state, editor)
 	input("Estimate (empty to clear): ", state.estimate and tostring(state.estimate), function(text)
 		local value = tonumber(text)
-		if not value then
-			return nil, "Estimate must be a number"
+		-- IssueUpdateInput.estimate is an Int.
+		if not value or value % 1 ~= 0 then
+			return nil, "Estimate must be a whole number"
 		end
 		return value
 	end, setter(state, editor, "estimate"), editor)
