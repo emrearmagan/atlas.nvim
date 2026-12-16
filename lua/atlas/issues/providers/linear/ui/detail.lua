@@ -50,6 +50,7 @@ end
 function M.tabs()
 	local overview_icon, overview_hl = icons.get("overview")
 	local conversation_icon, conversation_hl = icons.get("conversation")
+	local activity_icon, activity_hl = icons.get("activity")
 	return {
 		{
 			key = "overview",
@@ -62,6 +63,12 @@ function M.tabs()
 			label = "Conversation",
 			icon = { icon = conversation_icon, hl_group = conversation_hl },
 			mod = require("atlas.issues.ui.detail.tabs.conversation"),
+		},
+		{
+			key = "activity",
+			label = "History",
+			icon = { icon = activity_icon, hl_group = activity_hl },
+			mod = require("atlas.issues.ui.detail.tabs.activity"),
 		},
 	}
 end

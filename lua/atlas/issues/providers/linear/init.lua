@@ -51,6 +51,7 @@ local config = require("atlas.config")
 local request_scope = require("atlas.core.requests")
 local issues_api = require("atlas.issues.providers.linear.api.issues")
 local comments_api = require("atlas.issues.providers.linear.api.comments")
+local history_api = require("atlas.issues.providers.linear.api.history")
 
 ---@return AtlasLinearIssuesViewConfig[]
 local function views()
@@ -126,6 +127,7 @@ return {
 			fetch_issue = issues_api.fetch_issue,
 		},
 		comments = {
+			fetch_activity = history_api.fetch,
 			fetch_conversation = comments_api.fetch_conversation,
 			add_comment = comments_api.add_comment,
 			edit_comment = comments_api.edit_comment,
