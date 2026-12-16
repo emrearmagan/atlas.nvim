@@ -118,6 +118,13 @@ function M.list_members(team_id, on_done)
 end
 
 ---@param team_id string
+---@param on_done fun(projects: LinearProject[]|nil, err: string|nil)
+---@return AtlasRequestScope
+function M.list_projects(team_id, on_done)
+	return team_items(team_id, "projects", "id name", on_done)
+end
+
+---@param team_id string
 ---@param on_done fun(labels: LinearLabel[]|nil, err: string|nil)
 ---@return AtlasRequestScope
 function M.list_labels(team_id, on_done)

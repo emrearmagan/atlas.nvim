@@ -95,6 +95,7 @@ function M.to_issue_details(raw)
 			table.insert(labels, { id = json.safe_str(label.id), name = name, color = json.safe_str(label.color) })
 		end
 	end
+	local state = json.safe_table(raw.state)
 	local milestone_name = json.safe_str(json.safe_table(raw.projectMilestone).name)
 	local cycle = issue.cycle
 	---@type LinearIssueDetails
@@ -104,6 +105,15 @@ function M.to_issue_details(raw)
 		title = json.safe_str(raw.title),
 		description = json.safe_str(raw.description) or "",
 		team = issue.team,
+		state = json.safe_str(state.id) and {
+			id = state.id,
+			name = json.safe_str(state.name) or "",
+			type = json.safe_str(state.type) or "",
+			color = json.safe_str(state.color) or "",
+		} or nil,
+		parent = issue.parent,
+		story_points = issue.story_points,
+		duedate = issue.duedate,
 		priority_value = issue.priority_value,
 		priority = issue.priority,
 		project = issue.project,

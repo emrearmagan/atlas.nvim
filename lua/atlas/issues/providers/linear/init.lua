@@ -34,6 +34,10 @@
 ---@field id string|nil
 ---@field key string|nil
 ---@field team LinearTeam|nil
+---@field state LinearState|nil
+---@field parent IssueRef|nil
+---@field story_points number|nil
+---@field duedate string|nil
 ---@field priority string|nil
 ---@field priority_value number|nil
 ---@field project LinearProject|nil
