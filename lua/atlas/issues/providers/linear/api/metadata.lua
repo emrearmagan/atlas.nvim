@@ -102,9 +102,10 @@ function M.list_states(team_id, on_done)
 			{ triage = 1, backlog = 2, unstarted = 3, started = 4, completed = 5, canceled = 6, duplicate = 7 }
 		table.sort(items, function(a, b)
 			if a.type == b.type then
-				return a.position < b.position
+				return (tonumber(a.position) or 0) < (tonumber(b.position) or 0)
 			end
-			return order[a.type] < order[b.type]
+			-- A state type Linear adds later sorts last instead of breaking the sort.
+			return (order[a.type] or 99) < (order[b.type] or 99)
 		end)
 		on_done(items, nil)
 	end)
