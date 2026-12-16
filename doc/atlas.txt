@@ -1,4 +1,4 @@
-*atlas.txt*  Pull requests and issues in Neovim   Last change: 2026 Oct 04
+*atlas.txt*  Pull requests and issues in Neovim   Last change: 2026 Dec 16
 
 Author: Emre Armagan
 License: MIT
@@ -26,6 +26,7 @@ CONTENTS                                                       *atlas-contents*
      GitHub ................................. |atlas-issues-github|
      GitLab ................................. |atlas-issues-gitlab|
      Azure DevOps ........................... |atlas-issues-azure|
+     Linear ................................. |atlas-issues-linear|
   6. Highlights ............................. |atlas-highlights|
   7. Commands ............................... |atlas-commands|
   8. Events ................................. |atlas-events|
@@ -35,7 +36,7 @@ CONTENTS                                                       *atlas-contents*
 1. INTRODUCTION                              *atlas* *atlas.nvim* *atlas-introduction*
 
 Review pull requests and manage issues across GitHub, GitLab, Bitbucket,
-Azure DevOps and Jira without leaving your editor.
+Azure DevOps, Jira and Linear without leaving your editor.
 
 ==============================================================================
 2. INSTALLATION                                            *atlas-installation*
@@ -75,6 +76,7 @@ REQUIREMENTS                                               *atlas-requirements*
   - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope
   - For Azure DevOps: Personal Access Token (`dev.azure.com`)
   - For Jira: Cloud REST API v3 or Server REST API v2
+  - For Linear: a personal API key (`api.linear.app`)
   - For images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 CodeDiff requires v3.0.0 or newer. Diffview and Diffview-plus are also supported.
@@ -134,6 +136,12 @@ up and what's missing.
         token = "your_jira_api_token",
         auth_method = "basic", -- "basic" or "bearer"
         api_type = "cloud", -- "cloud" (v3) or "server" (v2)
+        cache_ttl = 300, -- Set to 0 to disable caching.
+      },
+      ---@type AtlasLinearConfig
+      linear = {
+        -- Personal API key: https://linear.app/settings/account/security
+        token = vim.env.LINEAR_TOKEN,
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
     },
@@ -603,8 +611,8 @@ AZURE DEVOPS PULLS                                          *atlas-pulls-azure*
 5. ISSUES                                                        *atlas-issues*
 
 Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab,
-and Azure DevOps issues. Shared authentication and endpoints are configured in
-|atlas-configuration|.
+Azure DevOps, and Linear issues. Shared authentication and endpoints are
+configured in |atlas-configuration|.
 
 ISSUES CONFIGURATION                            *atlas-issues-configuration*
 
@@ -825,6 +833,57 @@ Comments: https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/g
   }
 <
 
+------------------------------------------------------------------------------
+LINEAR ISSUES                                            *atlas-issues-linear*
+
+Uses the shared `providers.linear` authentication from |atlas-configuration|.
+Views use Linear's GraphQL `IssueFilter` input, and `search` adds a text
+search. Without views, Atlas shows your open assigned issues.
+Filters: https://linear.app/developers/filtering
+
+View and bookmark fields:
+  `filter`            An `IssueFilter` table.
+  `search`            Text search within the filter.
+  `order_by`          "createdAt" or "updatedAt".
+  `include_archived`  Include archived issues. Defaults to false.
+
+A string bookmark is a text search. A table bookmark takes the view fields.
+
+`:Atlas search linear` asks for a team when you have more than one. Press `N`
+in the dashboard to open your Linear notifications, grouped per issue. Team
+metadata (states, members, labels and projects) is cached for
+`providers.linear.cache_ttl` seconds.
+
+>lua
+  issues = {
+    ---@type AtlasLinearIssuesConfig
+    linear = {
+      views = {
+        {
+          name = "Assigned",
+          key = "1",
+          layout = "compact",
+          filter = { assignee = { isMe = { eq = true } } },
+          order_by = "updatedAt",
+          include_archived = false,
+        },
+        { name = "Team", key = "2",
+          filter = { team = { key = { eq = "ENG" } } },
+          -- search = "login", -- Optional text search within the filter.
+        },
+      },
+      bookmarks = {
+        -- key   = "S",      -- default
+        -- label = "Search", -- default
+        items = {
+          ["Login"]         = "login",
+          ["High priority"] = { filter = { priority = { lte = 2, neq = 0 } } },
+        },
+      },
+    },
+  }
+<
+
 ==============================================================================
 6. HIGHLIGHTS                                               *atlas-highlights*
 
@@ -878,11 +937,12 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
                                                         *atlas-completion*
         In descriptions and comments, `#` completes issues and pull requests,
         `@` mentions people and `:` inserts emoji. GitLab and Azure DevOps use
-        `!` for merge requests and pull requests. Atlas provides these through
-        an in-process language server named "atlas". Issue and pull request
-        items also carry their status icon and its highlight group in the
-        keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`,
-        `cmp.kind_hl_group`) read.
+        `!` for merge requests and pull requests. Linear also completes
+        issues after a team key such as `ENG-`, and inserts a link to the
+        issue. Atlas provides these through an in-process language server
+        named "atlas". Issue and pull request items also carry their status
+        icon and its highlight group in the keys blink.cmp (`kind_icon`,
+        `kind_hl`) and nvim-cmp (`cmp.kind_text`, `cmp.kind_hl_group`) read.
 
 :Atlas create issue [provider|.]
         Create an issue. Without a provider, it uses the only one that can
