@@ -1,3 +1,4 @@
+local client = require("atlas.providers.linear.client")
 local resolver = require("atlas.providers.linear.resolve")
 local users = require("atlas.providers.linear.users")
 local links = require("atlas.providers.linear.links")
@@ -22,6 +23,7 @@ return {
 		-- repository = nil,
 		-- notifications = nil,
 		users = users,
+		images = { download = client.download_image, upload = client.upload_image },
 		fetch_links = links.fetch,
 	},
 }

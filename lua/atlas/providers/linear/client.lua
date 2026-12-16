@@ -5,6 +5,7 @@ local http = require("atlas.core.http")
 local json = require("atlas.core.json")
 local logger = require("atlas.core.logger")
 local memory_cache = require("atlas.core.memory_cache")
+local request_scope = require("atlas.core.requests")
 
 ---@return AtlasLinearConfig
 local function provider_options()
@@ -121,6 +122,61 @@ function M.graphql(query, variables, on_done, ctx)
 			on_done(result.data, nil)
 		end
 	)
+end
+
+---@param url string
+---@param _ref string|nil
+---@param on_done fun(content?: string, err?: string)
+---@return { cancel: fun() }
+function M.download_image(url, _ref, on_done)
+	local own = url:match("^https://uploads%.linear%.app/")
+	return http.download(url, own and { Authorization = provider_options().token } or {}, on_done)
+end
+
+local UPLOAD_MUTATION = [[
+mutation FileUpload($contentType: String!, $filename: String!, $size: Int!) {
+  fileUpload(contentType: $contentType, filename: $filename, size: $size) {
+    success
+    uploadFile { uploadUrl assetUrl headers { key value } }
+  }
+}
+]]
+
+---@param path string
+---@param _opts { issue?: IssueRef }
+---@param on_done fun(url?: string, err?: string)
+---@return { cancel: fun() }|nil
+function M.upload_image(path, _opts, on_done)
+	local extension = vim.fn.fnamemodify(path, ":e"):lower()
+	local content_type = "image/" .. (extension == "jpg" and "jpeg" or extension)
+	local variables =
+		{ contentType = content_type, filename = vim.fn.fnamemodify(path, ":t"), size = vim.fn.getfsize(path) }
+
+	local scope = request_scope.new()
+	scope.run(function(done)
+		return M.graphql(UPLOAD_MUTATION, variables, done, { action = "Upload image" })
+	end, function(data, err)
+		local file = data and json.safe_table(json.safe_table(data.fileUpload).uploadFile)
+		if not file or not json.safe_str(file.uploadUrl) then
+			on_done(nil, err or "Linear returned no upload URL")
+			return
+		end
+
+		local headers = { ["Content-Type"] = content_type, ["Cache-Control"] = "public, max-age=31536000" }
+		for _, header in ipairs(json.safe_table(file.headers)) do
+			headers[header.key] = header.value
+		end
+		scope.run(function(done)
+			return http.curl_request("PUT", file.uploadUrl, headers, nil, done, { file = { path = path } })
+		end, function(_, upload_err)
+			if upload_err then
+				on_done(nil, upload_err)
+				return
+			end
+			on_done(file.assetUrl)
+		end)
+	end)
+	return scope
 end
 
 return M

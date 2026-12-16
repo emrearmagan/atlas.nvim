@@ -115,4 +115,63 @@ describe("Linear client", function()
 		assert.is_nil(value)
 		assert.is_false(hit)
 	end)
+
+	it("sends the API key only to Linear upload URLs", function()
+		local downloads = {}
+		package.loaded["atlas.core.http"].download = function(url, headers, on_done)
+			table.insert(downloads, { url = url, headers = headers })
+			on_done("png")
+			return handle
+		end
+		client.download_image("https://uploads.linear.app/a/b/c", "ENG-1", function() end)
+		client.download_image("https://example.com/c.png", "ENG-1", function() end)
+		assert.equal("lin_api_secret", downloads[1].headers.Authorization)
+		assert.same({}, downloads[2].headers)
+	end)
+
+	it("uploads an image to the signed URL and returns the asset URL", function()
+		local fn = vim.fn
+		vim.fn = setmetatable({
+			fnamemodify = function(path, modifier)
+				return modifier == ":e" and "PNG" or path:match("[^/]+$")
+			end,
+			getfsize = function()
+				return 68
+			end,
+		}, { __index = fn })
+		response = {
+			data = {
+				fileUpload = {
+					success = true,
+					uploadFile = {
+						uploadUrl = "https://storage.example/signed",
+						assetUrl = "https://uploads.linear.app/asset",
+						headers = { { key = "x-goog-meta", value = "1" } },
+					},
+				},
+			},
+		}
+		local url, err
+		package.loaded["atlas.core.http"].curl_request = function(method, target, headers, body, on_done, opts)
+			table.insert(calls, { method = method, url = target, headers = headers, body = body, opts = opts })
+			on_done(method == "PUT" and {} or response, nil)
+			return handle
+		end
+		client.upload_image("/tmp/shot.png", { issue = { key = "ENG-1" } }, function(value, message)
+			url, err = value, message
+		end)
+		vim.fn = fn
+
+		assert.is_nil(err)
+		assert.equal("https://uploads.linear.app/asset", url)
+		for _, field in ipairs({ '"contentType":"image/png"', '"filename":"shot.png"', '"size":68' }) do
+			assert.truthy(calls[1].body:find(field, 1, true))
+		end
+		assert.equal("PUT", calls[2].method)
+		assert.equal("https://storage.example/signed", calls[2].url)
+		assert.equal("image/png", calls[2].headers["Content-Type"])
+		assert.equal("1", calls[2].headers["x-goog-meta"])
+		assert.is_nil(calls[2].headers.Authorization)
+		assert.same({ path = "/tmp/shot.png" }, calls[2].opts.file)
+	end)
 end)
