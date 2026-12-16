@@ -196,6 +196,8 @@ M.azure = {
 	end,
 }
 
+M.linear = M.jira
+
 M.default = {
 	columns = {
 		{ key = "name", name = "Issue", min_width = 42 },

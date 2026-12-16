@@ -81,6 +81,7 @@ local ICONS = {
 ---@type table<string, table<string, AtlasIconStyle>>
 local SECTIONS = {
 	priority = {
+		urgent = { icon = "", hl_group = "AtlasLogError" },
 		highest = { icon = "", hl_group = "AtlasLogError" },
 		blocker = { icon = "", hl_group = "AtlasLogError" },
 		high = { icon = "", hl_group = "AtlasLogError" },

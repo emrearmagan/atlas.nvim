@@ -13,6 +13,7 @@ describe("providers.resolve", function()
 				gitlab = { base_url = "https://gitlab.example.com", token = "token" },
 				bitbucket = { user = "user", token = "token" },
 				jira = { base_url = "https://jira.example.com", token = "token" },
+				linear = { token = "token" },
 			},
 			pulls = {
 				azure = {},
@@ -24,6 +25,7 @@ describe("providers.resolve", function()
 				github = {},
 				gitlab = {},
 				jira = {},
+				linear = {},
 			},
 		}
 	end)
@@ -307,6 +309,39 @@ describe("providers.resolve", function()
 			local target, err = providers.resolve("https://jira.other.example.com/browse/ATLAS-123")
 			assert.is_nil(target)
 			assert.are.equal("Unsupported Atlas URL", err)
+		end)
+	end)
+
+	describe("Linear", function()
+		it("resolves issue URLs", function()
+			for _, value in ipairs({
+				"https://linear.app/acme/issue/ENG-123/fix-login",
+				"https://linear.app/acme/issue/ENG-123",
+				"https://LINEAR.APP/acme/issue/eng-123/fix-login/?view=board#comment-1",
+			}) do
+				local target = assert(providers.resolve(" <" .. value .. "> "))
+				assert.same({
+					provider = "linear",
+					domain = "issues",
+					entity = "issue",
+					host = "linear.app",
+					id = "ENG-123",
+					url = value,
+				}, target)
+				assert.same({ key = "ENG-123" }, assert(providers.load("linear", "issues")).issue_ref(target))
+			end
+		end)
+
+		it("rejects unsupported URLs", function()
+			for _, value in ipairs({
+				"https://linear.app/acme/issue/ENG-123abc",
+				"https://linear.app/acme/issue/ENG-",
+				"https://linear.app/acme/team/ENG/active",
+				"https://linear.app.evil.test/acme/issue/ENG-123",
+				"git@linear.app:acme/issue/ENG-123",
+			}) do
+				assert.is_nil(providers.resolve(value), value)
+			end
 		end)
 	end)
 
