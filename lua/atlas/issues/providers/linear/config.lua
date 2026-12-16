@@ -4,7 +4,9 @@
 --       ---@type AtlasLinearConfig
 --       linear = {
 --         -- Personal API key: https://linear.app/settings/account/security
---         token = vim.env.LINEAR_TOKEN,
+--         -- Read from ATLAS_LINEAR_API_KEY by default, so `linear = {}` is enough.
+--         -- Set token to override it.
+--         -- token = vim.env.LINEAR_TOKEN,
 --         cache_ttl = 300, -- Set to 0 to disable caching.
 --       },
 --     },

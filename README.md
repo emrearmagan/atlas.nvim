@@ -389,7 +389,9 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     ---@type AtlasLinearConfig
     linear = {
       -- Personal API key: https://linear.app/settings/account/security
-      token = vim.env.LINEAR_TOKEN,
+      -- Read from ATLAS_LINEAR_API_KEY by default, so `linear = {}` is enough.
+      -- Set token to override it.
+      -- token = vim.env.LINEAR_TOKEN,
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
   },
@@ -1015,7 +1017,7 @@ issues = {
 <details>
 <summary><strong>Linear</strong></summary>
 
-Uses the shared `providers.linear` authentication. Views use Linear's [`IssueFilter`](https://linear.app/developers/filtering), and `search` adds a text search. Without views, Atlas shows your open assigned issues. `:Atlas search linear` asks for a team when you have more than one.
+Uses the shared `providers.linear` authentication. Set `ATLAS_LINEAR_API_KEY` and add `providers = { linear = {} }`, or set `providers.linear.token`, which wins over the variable. Views use Linear's [`IssueFilter`](https://linear.app/developers/filtering), and `search` adds a text search. Without views, Atlas shows your open assigned issues. `:Atlas search linear` asks for a team when you have more than one.
 
 Press `N` in the dashboard to open your Linear notifications, grouped per issue. Team metadata (states, members, labels and projects) is cached for `cache_ttl` seconds.
 

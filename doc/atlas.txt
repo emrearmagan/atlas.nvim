@@ -141,7 +141,9 @@ up and what's missing.
       ---@type AtlasLinearConfig
       linear = {
         -- Personal API key: https://linear.app/settings/account/security
-        token = vim.env.LINEAR_TOKEN,
+        -- Read from ATLAS_LINEAR_API_KEY by default, so `linear = {}` is enough.
+        -- Set token to override it.
+        -- token = vim.env.LINEAR_TOKEN,
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
     },
@@ -837,6 +839,8 @@ Comments: https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/g
 LINEAR ISSUES                                            *atlas-issues-linear*
 
 Uses the shared `providers.linear` authentication from |atlas-configuration|.
+Set `ATLAS_LINEAR_API_KEY` and add `providers = { linear = {} }`, or set
+`providers.linear.token`, which wins over the variable.
 Views use Linear's GraphQL `IssueFilter` input, and `search` adds a text
 search. Without views, Atlas shows your open assigned issues.
 Filters: https://linear.app/developers/filtering
