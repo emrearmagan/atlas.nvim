@@ -53,6 +53,11 @@ local issues_api = require("atlas.issues.providers.linear.api.issues")
 local comments_api = require("atlas.issues.providers.linear.api.comments")
 local history_api = require("atlas.issues.providers.linear.api.history")
 
+---@return table filter Matches issues in an open workflow state
+local function open_state_filter()
+	return { type = { ["in"] = { "triage", "backlog", "unstarted", "started" } } }
+end
+
 ---@return AtlasLinearIssuesViewConfig[]
 local function views()
 	local configured = (config.domain_options("linear", "issues") or {}).views
@@ -64,7 +69,7 @@ local function views()
 				layout = "compact",
 				filter = {
 					assignee = { isMe = { eq = true } },
-					state = { type = { ["in"] = { "triage", "backlog", "unstarted", "started" } } },
+					state = open_state_filter(),
 				},
 			},
 		}
@@ -106,11 +111,19 @@ end
 ---@return AtlasLinearIssuesViewConfig
 local function search_view(opts)
 	local query = vim.trim(opts.query or "")
+	local filter = {}
+	-- `repository` is a team key, like the Jira project key.
+	if opts.repository then
+		filter.team = { key = { eq = opts.repository } }
+	end
+	-- A query searches every state, so a closed issue can still be found by key or text.
+	if query == "" then
+		filter.state = open_state_filter()
+	end
 	return {
 		name = "Search",
 		layout = "compact",
-		-- `repository` is a team key, like the Jira project key.
-		filter = opts.repository and { team = { key = { eq = opts.repository } } } or nil,
+		filter = next(filter) and filter or nil,
 		search = query ~= "" and query or nil,
 	}
 end
