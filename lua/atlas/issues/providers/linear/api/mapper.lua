@@ -128,6 +128,54 @@ function M.to_issue_details(raw)
 	return details
 end
 
+---@param raw any GraphQL `Comment`
+---@param reporter AtlasUser|nil Issue creator, tagged as "Author" on their comments.
+---@return IssueComment|nil
+function M.to_comment(raw, reporter)
+	raw = json.safe_table(raw)
+	local id = json.safe_str(raw.id)
+	if not id or id == "" then
+		return nil
+	end
+	local author = users.to_user(raw.user)
+	if not author then
+		-- Integrations (GitHub, Slack, ...) post as a bot actor without a user.
+		local bot = json.safe_table(raw.botActor)
+		local name = json.safe_str(bot.userDisplayName) or json.safe_str(bot.name)
+		author = users.to_user({ id = json.safe_str(bot.id) or name, name = name })
+	end
+	-- Linear threads are one level deep: a reply's parent is the thread root.
+	local parent_id = json.safe_str(json.safe_table(raw.parent).id)
+	return {
+		id = id,
+		url = json.safe_str(raw.url),
+		author = author,
+		author_roles = author and reporter and author.id == reporter.id and { "Author" } or nil,
+		body = json.safe_str(raw.body) or "",
+		created_at = json.safe_str(raw.createdAt) or "",
+		parent_id = parent_id,
+		thread_id = parent_id or id,
+	}
+end
+
+---@param raw any GraphQL `Issue` with description, creator and createdAt.
+---@return IssueComment|nil
+function M.to_description(raw)
+	raw = json.safe_table(raw)
+	local id = json.safe_str(raw.id)
+	if not id or id == "" then
+		return nil
+	end
+	return {
+		id = id,
+		url = json.safe_str(raw.url),
+		author = users.to_user(raw.creator),
+		author_roles = { "Author" },
+		body = json.safe_str(raw.description) or "",
+		created_at = json.safe_str(raw.createdAt) or "",
+	}
+end
+
 ---@param raw_list any
 ---@return LinearIssue[]
 function M.to_issues_list(raw_list)
