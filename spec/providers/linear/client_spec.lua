@@ -7,9 +7,11 @@ local dependencies = {
 }
 
 describe("Linear client", function()
-	local saved, options, calls, logs, client, response, handle
+	local saved, saved_env, options, calls, logs, client, response, handle
 
 	before_each(function()
+		saved_env = vim.env.ATLAS_LINEAR_API_KEY
+		vim.env.ATLAS_LINEAR_API_KEY = nil
 		saved = {}
 		for _, name in ipairs(dependencies) do
 			saved[name] = { loaded = package.loaded[name], preload = package.preload[name] }
@@ -40,6 +42,7 @@ describe("Linear client", function()
 	end)
 
 	after_each(function()
+		vim.env.ATLAS_LINEAR_API_KEY = saved_env
 		for _, name in ipairs(dependencies) do
 			package.loaded[name] = saved[name].loaded
 			package.preload[name] = saved[name].preload
@@ -77,6 +80,36 @@ describe("Linear client", function()
 		client.graphql("query { viewer { id } }", nil, function(_, err)
 			assert.matches("providers.linear.token", err, 1, true)
 		end)
+		assert.equal(0, #calls)
+	end)
+
+	it("reads the API key from ATLAS_LINEAR_API_KEY when the config has none", function()
+		vim.env.ATLAS_LINEAR_API_KEY = "lin_api_env"
+		for _, token in ipairs({ vim.NIL, "" }) do
+			options.token = token ~= vim.NIL and token or nil
+			assert.same({ "lin_api_env", "env" }, { client.token() })
+			client.graphql("query { viewer { id } }", nil, function() end, { action = "Viewer" })
+			assert.equal("lin_api_env", calls[#calls].headers.Authorization)
+		end
+		assert.equal(2, #calls)
+		assert.is_nil(vim.json.encode(logs):find("lin_api_env", 1, true))
+	end)
+
+	it("prefers the config token over ATLAS_LINEAR_API_KEY", function()
+		vim.env.ATLAS_LINEAR_API_KEY = "lin_api_env"
+		assert.same({ "lin_api_secret", "config" }, { client.token() })
+		client.graphql("query { viewer { id } }", nil, function() end)
+		assert.equal("lin_api_secret", calls[1].headers.Authorization)
+	end)
+
+	it("rejects whitespace in ATLAS_LINEAR_API_KEY", function()
+		options.token = nil
+		vim.env.ATLAS_LINEAR_API_KEY = "lin_api_env\n"
+		local err
+		assert.is_nil(client.graphql("query { viewer { id } }", nil, function(_, value)
+			err = value
+		end))
+		assert.matches("ATLAS_LINEAR_API_KEY", err, 1, true)
 		assert.equal(0, #calls)
 	end)
 

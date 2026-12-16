@@ -12,6 +12,20 @@ local function provider_options()
 	return config.provider_options("linear") or {}
 end
 
+-- A config token wins; the env var only fills in when the config has none.
+---@return any key, "config"|"env"|nil source
+function M.token()
+	local token = provider_options().token
+	if type(token) == "string" and token ~= "" then
+		return token, "config"
+	end
+	local env = vim.env.ATLAS_LINEAR_API_KEY
+	if env ~= nil and env ~= "" then
+		return env, "env"
+	end
+	return token, nil
+end
+
 ---@return number
 local function cache_ttl()
 	return tonumber(provider_options().cache_ttl) or 300
@@ -69,9 +83,9 @@ end
 ---@param ctx table|nil
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.graphql(query, variables, on_done, ctx)
-	local token = provider_options().token
+	local token = M.token()
 	if type(token) ~= "string" or token == "" or token:find("[%s%c]") then
-		on_done(nil, "Missing or invalid Linear API key in config (providers.linear.token)")
+		on_done(nil, "Missing or invalid Linear API key (providers.linear.token or ATLAS_LINEAR_API_KEY)")
 		return nil
 	end
 
@@ -133,7 +147,7 @@ end
 ---@return { cancel: fun() }
 function M.download_image(url, _ref, on_done)
 	local own = url:match("^https://uploads%.linear%.app/")
-	return http.download(url, own and { Authorization = provider_options().token } or {}, on_done)
+	return http.download(url, own and { Authorization = M.token() } or {}, on_done)
 end
 
 local UPLOAD_MUTATION = [[
