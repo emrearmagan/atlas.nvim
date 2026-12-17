@@ -400,7 +400,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 
 Atlas keeps personal access tokens and the `gh` CLI as the default sign-in methods. Providers that support a browser sign-in can use OAuth instead.
 
-Set `providers.<id>.auth_method` to `"oauth"` and `providers.<id>.oauth.client_id` to the client id of your own OAuth application, then run `:Atlas auth <id>`. Atlas opens the provider's verification page and stores the token under `stdpath("data")/atlas/oauth` with owner-only permissions. Tokens refresh automatically when the provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the stored token, or `:Atlas auth` to see the current status.
+Set `providers.<id>.auth_method` to `"oauth"` and `providers.<id>.oauth.client_id` to the client id of your own OAuth application, then run `:Atlas auth <id>`. Atlas opens the provider's verification page and stores the token under `stdpath("data")/atlas-oauth` with owner-only permissions. Tokens refresh automatically when the provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the stored token, or `:Atlas auth` to see the current status.
 
 Atlas ships no OAuth client secret. Create your own OAuth application for each provider and use its public client id.
 

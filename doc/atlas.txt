@@ -159,7 +159,7 @@ methods. Providers that support a browser sign-in can use OAuth instead.
 Set `providers.<id>.auth_method` to `"oauth"` and
 `providers.<id>.oauth.client_id` to the client id of your own OAuth
 application, then run `:Atlas auth <id>`. Atlas opens the provider's
-verification page and stores the token in `stdpath("data")/atlas/oauth`
+verification page and stores the token in `stdpath("data")/atlas-oauth`
 with owner-only permissions. Atlas refreshes tokens automatically when the
 provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the
 stored token, or `:Atlas auth` to see the current status.

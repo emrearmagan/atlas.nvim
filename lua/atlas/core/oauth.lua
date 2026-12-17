@@ -71,9 +71,10 @@ local function error_text(result, err, status)
 	return "OAuth request failed"
 end
 
+---OAuth tokens live beside the pruned Atlas data directory, not inside it.
 ---@return string
 local function token_dir()
-	return vim.fs.joinpath(storage.root(), "oauth")
+	return vim.fs.joinpath(vim.fs.dirname(storage.root()), "atlas-oauth")
 end
 
 ---@param value string
@@ -170,6 +171,30 @@ function M.not_signed_in(source)
 	return string.format("Not signed in to %s. Run :Atlas auth %s", source.id, source.id)
 end
 
+---@param key string
+---@param state { waiters: table[], request?: { cancel: fun() }|nil }
+---@param waiter table
+---@return { cancel: fun() }
+local function waiter_handle(key, state, waiter)
+	return {
+		cancel = function()
+			waiter.cancelled = true
+			if refreshing[key] ~= state then
+				return
+			end
+			for _, item in ipairs(state.waiters) do
+				if not item.cancelled then
+					return
+				end
+			end
+			refreshing[key] = nil
+			if state.request ~= nil then
+				pcall(state.request.cancel)
+			end
+		end,
+	}
+end
+
 ---@param source AtlasOAuthSource
 ---@param token AtlasOAuthToken
 ---@param callback fun(token: string|nil, err: string|nil)
@@ -180,14 +205,11 @@ local function refresh(source, token, callback)
 	if state ~= nil then
 		local waiter = { callback = callback, cancelled = false }
 		table.insert(state.waiters, waiter)
-		return {
-			cancel = function()
-				waiter.cancelled = true
-			end,
-		}
+		return waiter_handle(key, state, waiter)
 	end
 
-	state = { waiters = { { callback = callback, cancelled = false } } }
+	local waiter = { callback = callback, cancelled = false }
+	state = { waiters = { waiter } }
 	refreshing[key] = state
 
 	local function finish(new_token, err)
@@ -196,12 +218,12 @@ local function refresh(source, token, callback)
 		end
 		refreshing[key] = nil
 		state.request = nil
-		for _, waiter in ipairs(state.waiters) do
-			if not waiter.cancelled then
+		for _, item in ipairs(state.waiters) do
+			if not item.cancelled then
 				if new_token ~= nil then
-					waiter.callback(new_token.access_token, nil)
+					item.callback(new_token.access_token, nil)
 				else
-					waiter.callback(nil, err)
+					item.callback(nil, err)
 				end
 			end
 		end
@@ -238,20 +260,7 @@ local function refresh(source, token, callback)
 		end
 	)
 
-	return {
-		cancel = function()
-			if refreshing[key] ~= state then
-				return
-			end
-			for _, waiter in ipairs(state.waiters) do
-				waiter.cancelled = true
-			end
-			refreshing[key] = nil
-			if state.request ~= nil then
-				pcall(state.request.cancel)
-			end
-		end,
-	}
+	return waiter_handle(key, state, waiter)
 end
 
 ---@param source AtlasOAuthSource
@@ -267,7 +276,11 @@ function M.ensure(source, callback)
 		return refresh(source, token, callback)
 	end
 
-	callback(nil, M.not_signed_in(source))
+	if token ~= nil then
+		callback(nil, "OAuth session expired. Run :Atlas auth " .. source.id)
+	else
+		callback(nil, M.not_signed_in(source))
+	end
 	return { cancel = function() end }
 end
 

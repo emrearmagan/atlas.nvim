@@ -11,7 +11,7 @@ describe("core.oauth", function()
 		token_url = "https://github.test/login/oauth/access_token",
 	}
 
-	local token_path = "/data/atlas/oauth/github-github.test.json"
+	local token_path = "/data/atlas-oauth/github-github.test.json"
 
 	local function install_http()
 		package.loaded["atlas.core.http"] = {
@@ -287,5 +287,62 @@ describe("core.oauth", function()
 
 		assert.equal("OAuth session expired. Run :Atlas auth github", err)
 		assert.is_nil(files[token_path])
+	end)
+
+	it("keeps a shared refresh alive when one caller cancels", function()
+		local oauth = require("atlas.core.oauth")
+		files[token_path] = {
+			access_token = "old",
+			refresh_token = "refresh-1",
+			client_id = "client-123",
+			expires_at = os.time() - 10,
+		}
+
+		local first, second
+		local handle = oauth.ensure(source, function(value)
+			first = value
+		end)
+		oauth.ensure(source, function(value)
+			second = value
+		end)
+
+		handle.cancel()
+		requests[1].callback({ access_token = "new", expires_in = 3600 }, nil, 200)
+
+		assert.is_nil(first)
+		assert.equal("new", second)
+	end)
+
+	it("cancels the refresh when every caller cancels", function()
+		local oauth = require("atlas.core.oauth")
+		files[token_path] = {
+			access_token = "old",
+			refresh_token = "refresh-1",
+			client_id = "client-123",
+			expires_at = os.time() - 10,
+		}
+
+		local first = oauth.ensure(source, function() end)
+		local second = oauth.ensure(source, function() end)
+		first.cancel()
+		assert.is_false(requests[1].cancelled)
+		second.cancel()
+		assert.is_true(requests[1].cancelled)
+	end)
+
+	it("reports an expired token that cannot be refreshed", function()
+		local oauth = require("atlas.core.oauth")
+		files[token_path] = {
+			access_token = "old",
+			client_id = "client-123",
+			expires_at = os.time() - 10,
+		}
+
+		local err
+		oauth.ensure(source, function(_, value)
+			err = value
+		end)
+
+		assert.equal("OAuth session expired. Run :Atlas auth github", err)
 	end)
 end)
