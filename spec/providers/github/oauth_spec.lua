@@ -129,7 +129,7 @@ describe("github oauth", function()
 		)
 	end)
 
-	it("passes the oauth token to gh through GH_TOKEN", function()
+	it("passes the oauth token to gh through GH_ENTERPRISE_TOKEN on GHES", function()
 		local client = require("atlas.providers.github.client")
 		local result, err
 
@@ -138,12 +138,24 @@ describe("github oauth", function()
 		end)
 
 		assert.equal(1, #system_calls)
-		assert.equal("oauth-token", system_calls[1].opts.env.GH_TOKEN)
+		assert.equal("oauth-token", system_calls[1].opts.env.GH_ENTERPRISE_TOKEN)
+		assert.is_nil(system_calls[1].opts.env.GH_TOKEN)
 		assert.equal("ghe.test", system_calls[1].opts.env.GH_HOST)
 
 		system_calls[1].on_exit({ code = 0, stdout = '{"login":"demo"}' })
 		assert.same({ login = "demo" }, result)
 		assert.is_nil(err)
+	end)
+
+	it("passes the oauth token to gh through GH_TOKEN on github.com", function()
+		options.hostname = "github.com"
+		local client = require("atlas.providers.github.client")
+
+		client.gh({ "api", "user" }, function() end)
+
+		assert.equal(1, #system_calls)
+		assert.equal("oauth-token", system_calls[1].opts.env.GH_TOKEN)
+		assert.is_nil(system_calls[1].opts.env.GH_ENTERPRISE_TOKEN)
 	end)
 
 	it("reports an oauth error without starting gh", function()

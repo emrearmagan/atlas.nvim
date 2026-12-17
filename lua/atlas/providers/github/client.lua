@@ -81,6 +81,17 @@ local function oauth_enabled()
 	return (config.provider_options("github") or {}).auth_method == "oauth"
 end
 
+---gh reads GH_TOKEN for github.com, ghe.com tenants, and github.localhost, and
+---GH_ENTERPRISE_TOKEN for every other host.
+---@param host string
+---@return string
+local function token_env(host)
+	if host == DEFAULT_HOST or host == "github.localhost" or host:match("%.ghe%.com$") ~= nil then
+		return "GH_TOKEN"
+	end
+	return "GH_ENTERPRISE_TOKEN"
+end
+
 ---@return number
 local function cache_ttl()
 	local options = config.provider_options("github") or {}
@@ -202,7 +213,7 @@ local function run(args, parse_json, callback, ctx)
 
 		local env = { GH_HOST = hostname }
 		if token ~= nil then
-			env.GH_TOKEN = token
+			env[token_env(hostname)] = token
 		end
 
 		local started, handle = pcall(vim.system, cmd, { text = true, env = env }, on_exit)
