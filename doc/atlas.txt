@@ -110,7 +110,7 @@ up and what's missing.
       github = {
         -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
         -- Sign in through the browser with an OAuth app that has device flow
-        -- enabled, then run :Atlas auth github.
+        -- enabled, then run :Atlas auth github. The gh CLI still runs the requests.
         -- auth_method = "oauth",
         -- oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
         cache_ttl = 300, -- Set to 0 to disable caching.
