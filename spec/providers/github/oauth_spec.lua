@@ -67,7 +67,9 @@ describe("github oauth", function()
 			logerror = function() end,
 		}
 		package.loaded["atlas.core.oauth"] = {
-			login = function() end,
+			login = function(_, _, callback)
+				callback(nil, "Not Found")
+			end,
 			ensure = function(_, callback)
 				return oauth_ensure(callback)
 			end,
@@ -111,6 +113,20 @@ describe("github oauth", function()
 
 		assert.is_nil(source)
 		assert.equal('providers.github.auth_method is not "oauth"', err)
+	end)
+
+	it("explains a rejected oauth app", function()
+		local oauth = require("atlas.providers.github.oauth")
+		local err
+
+		oauth.login({}, function(_, login_err)
+			err = login_err
+		end)
+
+		assert.equal(
+			"GitHub rejected the OAuth app. Check providers.github.oauth.client_id and enable Device flow for the app.",
+			err
+		)
 	end)
 
 	it("passes the oauth token to gh through GH_TOKEN", function()

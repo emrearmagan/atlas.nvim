@@ -5,6 +5,12 @@ local core = require("atlas.core.oauth")
 
 local DEFAULT_SCOPES = { "repo", "read:org", "gist" }
 
+local LOGIN_ERRORS = {
+	["Not Found"] = "GitHub rejected the OAuth app. Check providers.github.oauth.client_id and enable Device flow for the app.",
+	device_flow_disabled = "Enable Device flow for the GitHub OAuth app.",
+	incorrect_client_credentials = "Check providers.github.oauth.client_id.",
+}
+
 ---@return AtlasGitHubConfig
 local function options()
 	return config.provider_options("github") or {}
@@ -59,7 +65,12 @@ function M.login(opts, callback)
 		callback(nil, err)
 		return nil
 	end
-	return core.login(source, opts, callback)
+	return core.login(source, opts, function(token, login_err)
+		if token == nil and login_err ~= nil then
+			login_err = LOGIN_ERRORS[login_err] or login_err
+		end
+		callback(token, login_err)
+	end)
 end
 
 ---@param callback fun(token: string|nil, err: string|nil)
