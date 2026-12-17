@@ -123,7 +123,9 @@ up and what's missing.
         -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
         token = vim.env.GITLAB_TOKEN,
         -- Or sign in through the browser: set auth_method = "oauth" and the
-        -- client id of a GitLab OAuth application, then run :Atlas auth gitlab.
+        -- client id of a public (non-confidential) GitLab OAuth application with
+        -- the api scope and Device authorization grant enabled, then run
+        -- :Atlas auth gitlab. Requires GitLab 17.9+; the redirect URI is unused.
         -- auth_method = "oauth",
         -- oauth = { client_id = vim.env.ATLAS_GITLAB_CLIENT_ID },
         cache_ttl = 300, -- Set to 0 to disable caching.
