@@ -275,6 +275,29 @@ M.register({
 })
 
 M.register({
+	name = "auth",
+	usage = "auth [provider|logout provider]",
+	description = "Sign in to a provider with OAuth",
+	choices = function()
+		local choices = { { args = {}, description = "Show OAuth sign-in status" } }
+		local providers = require("atlas.providers")
+		for _, id in ipairs(require("atlas.commands.auth").providers()) do
+			table.insert(choices, {
+				args = { id },
+				description = "Sign in to " .. (providers[id] and providers[id].name or id),
+			})
+		end
+		return choices
+	end,
+	complete = function(arglead, args)
+		return require("atlas.commands.auth").complete(arglead, args)
+	end,
+	run = function(args)
+		return require("atlas.commands.auth").run(args)
+	end,
+})
+
+M.register({
 	name = "console",
 	description = "Open the latest command output",
 	run = function()
