@@ -96,7 +96,10 @@ describe("gitlab oauth adapter", function()
 			err = login_err
 		end)
 
-		assert.equal("GitLab rejected the OAuth application. Check providers.gitlab.oauth.client_id.", err)
+		assert.equal(
+			"GitLab rejected the OAuth application. Check providers.gitlab.oauth.client_id and that the application is not Confidential.",
+			err
+		)
 	end)
 end)
 

@@ -66,7 +66,8 @@ function M.login(opts, callback)
 	end
 	return core.login(source, opts, function(token, login_err)
 		if token == nil and login_err ~= nil and login_err:find("^invalid_client") then
-			login_err = "GitLab rejected the OAuth application. Check providers.gitlab.oauth.client_id."
+			login_err =
+				"GitLab rejected the OAuth application. Check providers.gitlab.oauth.client_id and that the application is not Confidential."
 		end
 		callback(token, login_err)
 	end)
