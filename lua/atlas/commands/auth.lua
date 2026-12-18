@@ -1,25 +1,24 @@
 local M = {}
 
 local notify = require("atlas.core.notify")
+local providers = require("atlas.providers")
 
 ---@type { cancel: fun() }|nil
 local active
 
----@param id string
----@return table|nil
+---@param id AtlasProviderId
+---@return AtlasOAuthCapability|nil
 local function adapter(id)
-	local ok, mod = pcall(require, "atlas.providers." .. id .. ".oauth")
-	if not ok or type(mod) ~= "table" then
-		return nil
-	end
-	return mod
+	local provider = providers[id]
+	local capabilities = provider and provider.capabilities
+	return capabilities and capabilities.oauth or nil
 end
 
 ---@return string[]
 function M.providers()
 	local ids = {}
-	for _, provider in ipairs(require("atlas.providers").list()) do
-		if adapter(provider.id) ~= nil then
+	for _, provider in ipairs(providers.list()) do
+		if provider.capabilities and provider.capabilities.oauth ~= nil then
 			table.insert(ids, provider.id)
 		end
 	end
@@ -39,20 +38,20 @@ end
 ---@param args string[]
 ---@return string[]
 function M.complete(arglead, args)
-	local providers = M.providers()
+	local ids = M.providers()
 	if #args == 0 then
-		return match(arglead, vim.list_extend({ "logout" }, providers))
+		return match(arglead, vim.list_extend({ "logout" }, ids))
 	end
 
 	if args[1]:lower() == "logout" then
 		if #args == 1 and arglead == args[1] then
 			return { "logout" }
 		end
-		return #args <= 2 and match(arglead, providers) or {}
+		return #args <= 2 and match(arglead, ids) or {}
 	end
 
 	if #args == 1 and arglead == args[1] then
-		return match(arglead, providers)
+		return match(arglead, ids)
 	end
 	return {}
 end

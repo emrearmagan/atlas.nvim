@@ -12,7 +12,7 @@ local EXPIRY_SKEW = 60
 -- Tokens live under the Atlas data directory with owner-only permissions.
 
 ---@class AtlasOAuthSource
----@field id string Provider id, also used in the auth command.
+---@field id AtlasProviderId Provider id, also used in the auth command.
 ---@field host string Host the token belongs to.
 ---@field client_id string OAuth application client id.
 ---@field scopes string[] Requested scopes.
