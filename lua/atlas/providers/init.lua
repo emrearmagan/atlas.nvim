@@ -5,11 +5,12 @@ local jira = require("atlas.providers.jira")
 local github = require("atlas.providers.github")
 local bitbucket = require("atlas.providers.bitbucket")
 local gitlab = require("atlas.providers.gitlab")
+local linear = require("atlas.providers.linear")
 
 local M = {}
 
 ---@alias AtlasPullsProviderId "azure"|"bitbucket"|"github"|"gitlab"
----@alias AtlasIssuesProviderId "azure"|"jira"|"github"|"gitlab"
+---@alias AtlasIssuesProviderId "azure"|"jira"|"github"|"gitlab"|"linear"
 ---@alias AtlasProviderId AtlasPullsProviderId|AtlasIssuesProviderId
 ---@alias AtlasDomain "pulls"|"issues"
 ---@alias AtlasEntity "pr"|"issue"|"repo"|"pipeline"
@@ -35,7 +36,7 @@ local M = {}
 ---@field id AtlasProviderId
 ---@field name string
 ---@field hostname fun(): string|nil
----@field resolver { resolve: fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil }
+---@field resolver { resolve: fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil, owns_key: (fun(value: string): boolean)|nil }
 ---@field domains table<"pulls"|"issues", AtlasProviderDomain>
 ---@field capabilities AtlasProviderCapabilities|nil
 
@@ -134,6 +135,12 @@ function M.resolve(value, opts)
 	end
 
 	local parsed, parse_err = url.parse(cleaned)
+	-- A resolver that owns a bare key (Linear, for a cached team key) takes it before the registry order applies.
+	for _, provider in ipairs(all) do
+		if provider.resolver.owns_key and provider.resolver.owns_key(cleaned) then
+			return provider.resolver.resolve(cleaned, parsed)
+		end
+	end
 	local resolve_err
 	for _, provider in ipairs(all) do
 		local target, err = provider.resolver.resolve(cleaned, parsed)
@@ -163,5 +170,6 @@ add(github)
 add(bitbucket)
 add(gitlab)
 add(azure)
+add(linear)
 
 return M

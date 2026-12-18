@@ -8,6 +8,7 @@ local BRAND = {
 	gitlab = "#fc6d26",
 	bitbucket = "#2684ff",
 	jira = "#2684ff",
+	linear = "#5E6AD2",
 }
 
 -- Standard groups used for stable per-author and per-status colors.
@@ -259,6 +260,7 @@ local function styles()
 		AtlasGitLabTheme = chip_style(BRAND.gitlab),
 		AtlasBitbucketTheme = chip_style(BRAND.bitbucket),
 		AtlasJiraTheme = chip_style(BRAND.jira),
+		AtlasLinearTheme = chip_style(BRAND.linear),
 
 		-- Chips
 		AtlasChipActive = chip_style(info),

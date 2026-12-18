@@ -1,0 +1,64 @@
+-- Example:
+--   require("atlas").setup({
+--     providers = {
+--       ---@type AtlasLinearConfig
+--       linear = {
+--         -- Personal API key: https://linear.app/settings/account/security
+--         -- Read from ATLAS_LINEAR_API_KEY by default, so `linear = {}` is enough.
+--         -- Set token to override it.
+--         -- token = vim.env.LINEAR_TOKEN,
+--         cache_ttl = 300, -- Set to 0 to disable caching.
+--       },
+--     },
+--     issues = {
+--       ---@type AtlasLinearIssuesConfig
+--       linear = {
+--         views = {
+--           {
+--             name = "Assigned",
+--             key = "1",
+--             layout = "compact", -- "compact" | "plain"
+--             filter = { assignee = { isMe = { eq = true } } },
+--             order_by = "updatedAt", -- "createdAt" | "updatedAt"
+--             include_archived = false,
+--           },
+--           {
+--             name = "Team",
+--             key = "2",
+--             filter = { team = { key = { eq = "ENG" } } },
+--             -- search = "login", -- Optional text search within the filter.
+--           },
+--         },
+--         bookmarks = {
+--           key = "S", -- default
+--           label = "Search", -- default
+--           items = {
+--             ["Login"] = "login", -- A string is a text search.
+--             ["High priority"] = { filter = { priority = { lte = 2, neq = 0 } } },
+--           },
+--         },
+--       },
+--     },
+--   })
+--
+-- Filters use Linear's GraphQL IssueFilter input:
+-- https://linear.app/developers/filtering
+
+---@class AtlasLinearIssuesSearchConfig
+---@field search string|nil
+---@field filter table<string, any>|nil
+---@field order_by "createdAt"|"updatedAt"|nil
+---@field include_archived boolean|nil
+
+---@class AtlasLinearIssuesViewConfig : IssuesViewConfig, AtlasLinearIssuesSearchConfig
+
+---@class AtlasLinearIssuesBookmarkConfig : AtlasIssuesBookmarkConfig, AtlasLinearIssuesSearchConfig
+
+---@class AtlasLinearIssuesBookmarksConfig
+---@field key string|nil
+---@field label string|nil
+---@field items table<string, string|AtlasLinearIssuesBookmarkConfig>|nil
+
+---@class AtlasLinearIssuesConfig
+---@field views AtlasLinearIssuesViewConfig[]|nil
+---@field bookmarks AtlasLinearIssuesBookmarksConfig|nil

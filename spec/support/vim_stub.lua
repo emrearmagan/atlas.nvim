@@ -195,6 +195,25 @@ _G.vim = {
 		return keys
 	end,
 
+	deep_equal = function(a, b)
+		if a == b then
+			return true
+		elseif type(a) ~= "table" or type(b) ~= "table" then
+			return false
+		end
+		for k, v in pairs(a) do
+			if not vim.deep_equal(v, b[k]) then
+				return false
+			end
+		end
+		for k in pairs(b) do
+			if a[k] == nil then
+				return false
+			end
+		end
+		return true
+	end,
+
 	env = { HOME = os.getenv("HOME") or "" },
 
 	json = { encode = json_encode },

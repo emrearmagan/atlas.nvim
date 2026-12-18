@@ -188,7 +188,7 @@ local function open_current_branch()
 end
 
 ---Opens the value in Atlas, or asks for one when it is nil.
----@param value string|nil A URL, Jira key, pull request or issue number, or "." for the current branch's pull request.
+---@param value string|nil A URL, issue key, pull request or issue number, or "." for the current branch's pull request.
 ---@param opts? { back: fun()|nil, repository: AtlasTarget|nil } `repository` resolves numbers instead of the local Git repository.
 function M.open(value, opts)
 	requests.cancel()

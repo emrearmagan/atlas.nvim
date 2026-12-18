@@ -6,7 +6,7 @@
 
 # atlas.nvim
 
-Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure DevOps and Jira without leaving your editor.
+Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure DevOps, Jira and Linear without leaving your editor.
 
 <p>
   <img alt="GitHub" src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white">
@@ -14,6 +14,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
   <img alt="GitLab" src="https://img.shields.io/badge/GitLab-FC6D26?style=flat-square&logo=gitlab&logoColor=white">
   <img alt="Azure DevOps" src="https://img.shields.io/badge/Azure_DevOps-0078D7?style=flat-square">
   <img alt="Jira" src="https://img.shields.io/badge/Jira-0052CC?style=flat-square&logo=jira&logoColor=white">
+  <img alt="Linear" src="https://img.shields.io/badge/Linear-5E6AD2?style=flat-square&logo=linear&logoColor=white">
 </p>
 
 <img alt="github" src="https://github.com/user-attachments/assets/08281971-0c9f-404f-a106-4aede061b770" />
@@ -34,6 +35,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
   - [GitLab](#gitlab-issues)
   - [Jira](#jira)
   - [Azure DevOps](#azure-issues)
+  - [Linear](#linear)
 - [Commands](#commands)
 
 ## Installation
@@ -83,6 +85,7 @@ require("atlas").setup({})
 - GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`
 - GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope
 - Azure DevOps: Personal Access Token (`dev.azure.com`)
+- Linear: personal API key (`api.linear.app`)
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 </details>
@@ -303,7 +306,7 @@ done(true, "Checks passed")
 
 Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
 
-While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Atlas provides these completions through an in-process language server named `atlas`. Issue and pull request items also carry their status icon and its highlight group in the keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`, `cmp.kind_hl_group`) read.
+While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Linear also completes issues after a team key such as `ENG-`, and inserts a link to the issue. Atlas provides these completions through an in-process language server named `atlas`. Issue and pull request items also carry their status icon and its highlight group in the keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`, `cmp.kind_hl_group`) read.
 
 ### Bookmarks
 
@@ -317,11 +320,11 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 - Search with GitHub queries or Jira JQL, with query completion.
 - Use Conventional Comments templates or define your own.
 - Save issue descriptions as templates and reuse them when creating issues.
-- Close or reopen GitHub/GitLab issues and change Jira workflow states.
+- Close or reopen GitHub/GitLab issues and change Jira and Linear workflow states.
 - Set GitHub issue types like Task, Bug or Feature.
 - Jump between linked issues and pull requests and back, or browse related issues and sub-issues.
 - See a GitHub PR's position in its stack (e.g. `2/5`) and step through the stack with `]s` / `[s`.
-- Read GitHub and GitLab notifications, open them in Atlas, and mark them as read or done.
+- Read GitHub, GitLab and Linear notifications, open them in Atlas, and mark them as read or done.
 - Remap shortcuts or assign multiple keys to the same action.
 - Set local repository paths and PR templates per project.
 
@@ -380,6 +383,15 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
       token = "your_jira_api_token",
       auth_method = "basic", -- "basic" or "bearer", defaults to "basic". If using bearer, set `token` to your API token.
       api_type = "cloud", -- either "cloud" or "server", defaults to "cloud". Cloud API is v3, server API is v2
+      cache_ttl = 300, -- Set to 0 to disable caching.
+    },
+
+    ---@type AtlasLinearConfig
+    linear = {
+      -- Personal API key: https://linear.app/settings/account/security
+      -- Read from ATLAS_LINEAR_API_KEY by default, so `linear = {}` is enough.
+      -- Set token to override it.
+      -- token = vim.env.LINEAR_TOKEN,
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
   },
@@ -735,7 +747,7 @@ pulls = {
 
 ## Issues
 
-Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, and Azure DevOps issues.
+Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, Azure DevOps, and Linear issues.
 Shared authentication and endpoints are configured in the top-level `providers` table.
 
 ### Issue Configuration
@@ -1000,6 +1012,53 @@ issues = {
 
 </details>
 
+<a id="linear"></a>
+
+<details>
+<summary><strong>Linear</strong></summary>
+
+Uses the shared `providers.linear` authentication. Set `ATLAS_LINEAR_API_KEY` and add `providers = { linear = {} }`, or set `providers.linear.token`, which wins over the variable. Views use Linear's [`IssueFilter`](https://linear.app/developers/filtering), and `search` adds a text search. Without views, Atlas shows your open assigned issues. `:Atlas search linear` asks for a team when you have more than one.
+
+Press `N` in the dashboard to open your Linear notifications, grouped per issue. Team metadata (states, members, labels and projects) is cached for `cache_ttl` seconds.
+
+[Full configuration](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/linear/config.lua)
+
+```lua
+issues = {
+  ---@type AtlasLinearIssuesConfig
+  linear = {
+    ---@type AtlasLinearIssuesViewConfig[]
+    views = {
+      {
+        name = "Assigned",
+        key = "1",
+        layout = "compact",
+        filter = { assignee = { isMe = { eq = true } } },
+        order_by = "updatedAt", -- "createdAt" or "updatedAt"
+        include_archived = false,
+      },
+      {
+        name = "Team",
+        key = "2",
+        filter = { team = { key = { eq = "ENG" } } },
+        -- search = "login", -- Optional text search within the filter.
+      },
+    },
+
+    bookmarks = {
+      key   = "S",      -- default
+      label = "Search", -- default
+      items = {
+        ["Login"]         = "login",
+        ["High priority"] = { filter = { priority = { lte = 2, neq = 0 } } },
+      },
+    },
+  },
+},
+```
+
+</details>
+
 ## Highlights
 
 Atlas builds its `Atlas*` groups from your colorscheme, so it fits light and dark themes. Override any of them after `setup()`:
@@ -1023,7 +1082,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
 - `:Atlas search [provider|.]` - Search configured pull-request and issue providers; `.` searches the current repository's pull requests and issues, starting with the open ones
-- `:Atlas open [target|.]` - Open a provider URL, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
+- `:Atlas open [target|.]` - Open a provider URL, issue key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request. An issue key such as `ENG-123` opens in Jira when Jira is configured, unless `ENG` is a Linear team key Atlas has already loaded; otherwise it opens in Linear
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
