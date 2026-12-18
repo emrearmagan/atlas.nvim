@@ -22,11 +22,19 @@
 ---@field download fun(url: string, ref: string|nil, on_done: fun(content?: string, err?: string)): { cancel: fun() }
 ---@field upload (fun(path: string, opts: { repository?: string, pr?: PullRequestRef, issue?: IssueRef }, on_done: fun(url?: string, err?: string)): { cancel: fun() }|nil)|nil
 
+---@class AtlasOAuthCapability
+---@field source fun(): AtlasOAuthSource|nil, string|nil
+---@field login fun(opts: AtlasOAuthLoginOptions|nil, callback: fun(token: AtlasOAuthToken|nil, err: string|nil)): { cancel: fun() }|nil
+---@field ensure fun(callback: fun(token: string|nil, err: string|nil)): { cancel: fun() }|nil
+---@field token fun(): AtlasOAuthToken|nil
+---@field logout fun(): string|nil
+
 ---@class AtlasProviderCapabilities
 ---@field repository AtlasRepositoryCapability|nil
 ---@field notifications AtlasNotificationsCapability|nil
 ---@field users AtlasUsersCapability|nil
 ---@field images AtlasImagesCapability|nil
+---@field oauth AtlasOAuthCapability|nil
 ---@field completion table<string, AtlasCompletionSource>|nil
 ---@field fetch_links (fun(kind: "pr"|"issue", entity: PullRequest|Issue, opts: { force_refresh: boolean|nil }|nil, on_done: fun(links: AtlasLink[]|nil, err: string|nil)): { cancel: fun() }|nil)|nil
 
