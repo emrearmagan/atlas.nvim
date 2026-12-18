@@ -117,7 +117,8 @@ end
 ---@param raw table
 ---@return PullsReviewer[]|nil
 function M.to_reviewers(raw)
-	local has_reviews = json.nilify(raw.reviews) ~= nil
+	local reviews_raw = json.nilify(raw.latestReviews) or json.nilify(raw.reviews)
+	local has_reviews = reviews_raw ~= nil
 	local has_requests = json.nilify(raw.reviewRequests) ~= nil
 	local reviewers = (has_reviews or has_requests) and {} or nil
 	if reviewers == nil then
@@ -141,7 +142,7 @@ function M.to_reviewers(raw)
 		end
 	end
 
-	for _, node in ipairs(github_mapper.connection_nodes(raw.reviews)) do
+	for _, node in ipairs(github_mapper.connection_nodes(reviews_raw)) do
 		local state = tostring(node.state or ""):upper()
 		local decision = state == "APPROVED" and "approved"
 			or state == "CHANGES_REQUESTED" and "changes_requested"
@@ -272,6 +273,7 @@ function M.to_pull_request(raw)
 		node_id = raw.id,
 		head_repository = json.safe_str(json.safe_table(raw.headRepository).nameWithOwner),
 		review_decision = json.safe_str(raw.reviewDecision),
+		reviewers = M.to_reviewers(raw),
 		check_status = check_status,
 		auto_merge_method = auto_merge and json.safe_str(auto_merge.mergeMethod) or nil,
 		lines_added = tonumber(raw.additions) or 0,

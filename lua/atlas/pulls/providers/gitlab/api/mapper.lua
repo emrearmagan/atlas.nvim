@@ -32,33 +32,62 @@ local function normalize_authors(values)
 	return authors
 end
 
----@param values table
----@return PullsReviewer[]
-local function normalize_reviewers(values)
-	local reviewers = {}
-	for _, raw in ipairs(values) do
-		if type(raw) == "table" then
-			local author = normalize_author(raw)
-			table.insert(reviewers, {
-				id = author.id,
-				provider_id = author.id,
-				name = author.name,
-				username = author.username,
-				decision = "pending",
-				role = "reviewer",
-			})
-		end
-	end
-	return reviewers
-end
-
----@param values any
+---@param raw any
 ---@return PullsReviewer[]|nil
-local function normalize_optional_reviewers(values)
-	if json.nilify(values) == nil then
+function M.to_reviewers(raw)
+	raw = json.nilify(raw)
+	if type(raw) ~= "table" then
 		return nil
 	end
-	return normalize_reviewers(json.safe_table(values))
+
+	local reviewer_field = json.nilify(raw.reviewers)
+	local approved_field = json.nilify(raw.approvedBy)
+	if reviewer_field == nil and approved_field == nil then
+		return nil
+	end
+
+	local reviewers, by_id = {}, {}
+	local nodes = json.safe_table(reviewer_field).nodes or reviewer_field
+	for _, node in ipairs(json.safe_table(nodes)) do
+		local author = gitlab_mapper.to_user(node)
+		if author then
+			local interaction = json.safe_table(node.mergeRequestInteraction)
+			local state = (json.safe_str(interaction.reviewState) or ""):lower()
+			local decision = state == "approved" and "approved"
+				or (state == "requested_changes" and "changes_requested")
+				or (state == "reviewed" and "reviewed")
+				or "pending"
+			local key = author.id ~= "" and author.id or author.username
+			local reviewer = vim.tbl_extend("force", author, {
+				provider_id = key,
+				role = "reviewer",
+				decision = decision,
+			})
+			by_id[key] = reviewer
+			table.insert(reviewers, reviewer)
+		end
+	end
+
+	for _, node in ipairs(json.safe_table(json.safe_table(approved_field).nodes)) do
+		local author = gitlab_mapper.to_user(node)
+		if author then
+			local key = author.id ~= "" and author.id or author.username
+			local reviewer = by_id[key]
+			if reviewer then
+				reviewer.decision = "approved"
+			else
+				local participant = vim.tbl_extend("force", author, {
+					provider_id = key,
+					role = "participant",
+					decision = "approved",
+				})
+				by_id[key] = participant
+				table.insert(reviewers, participant)
+			end
+		end
+	end
+
+	return reviewers
 end
 
 ---@param values table
@@ -157,7 +186,7 @@ function M.to_pull_request(raw)
 			html_url = web_url:match("^(.-)/%-/merge_requests/%d+") or "",
 		},
 		repo_full_name = project_path,
-		reviewers = normalize_optional_reviewers(json.safe_table(raw.reviewers).nodes or raw.reviewers),
+		reviewers = M.to_reviewers(raw),
 		merge_status = json.safe_str(raw.merge_status),
 		detailed_merge_status = json.safe_str(raw.detailed_merge_status),
 		diff_refs = diff_refs,

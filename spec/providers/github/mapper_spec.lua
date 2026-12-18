@@ -165,6 +165,32 @@ describe("GitHub reviewer decisions", function()
 		assert.equal("participant", reviewers[1].role)
 	end)
 
+	it("maps latest reviews and requested reviewers from the list query", function()
+		local raw = base_raw()
+		raw.latestReviews = {
+			nodes = {
+				{ state = "APPROVED", author = { id = "2", login = "alice", name = "Alice" } },
+				{ state = "CHANGES_REQUESTED", author = { id = "3", login = "bob", name = "Bob" } },
+			},
+		}
+		raw.reviewRequests = {
+			nodes = {
+				{ requestedReviewer = { id = "4", login = "carol", name = "Carol" } },
+			},
+		}
+
+		local pr = assert(normalizer.to_pull_request(raw))
+		local by_username = {}
+		for _, reviewer in ipairs(pr.reviewers) do
+			by_username[reviewer.provider_id] = reviewer
+		end
+
+		assert.equal(3, #pr.reviewers)
+		assert.equal("approved", by_username.alice.decision)
+		assert.equal("changes_requested", by_username.bob.decision)
+		assert.equal("pending", by_username.carol.decision)
+	end)
+
 	it("removes a dismissed decision", function()
 		local raw = base_raw()
 		raw.reviews = {
