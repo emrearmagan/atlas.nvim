@@ -7,6 +7,7 @@ local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
 local providers = require("atlas.providers")
 local request_scope = require("atlas.core.requests")
+local switch = require("atlas.commands.switch")
 
 local requests = request_scope.new()
 
@@ -215,6 +216,7 @@ function M.open(value, opts)
 		elseif not config.provider_options(target.provider) then
 			notify.error(providers[target.provider].name .. " is not configured", { vim_notify = true })
 		else
+			switch.target(target)
 			open_target(target, nil, opts and opts.back)
 		end
 	end

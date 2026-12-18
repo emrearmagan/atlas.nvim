@@ -11,6 +11,7 @@ local keymaps = require("atlas.pulls.ui.dashboard.keymaps")
 local detail = require("atlas.pulls.ui.detail")
 local detail_window = require("atlas.pulls.ui.detail.window")
 local bookmarks = require("atlas.ui.shared.bookmarks")
+local profiles = require("atlas.providers.profiles")
 local notifications = require("atlas.ui.notifications")
 local ns = vim.api.nvim_create_namespace("atlas.ui")
 
@@ -90,11 +91,15 @@ end
 ---@param provider PullsProvider
 ---@param opts { initial_view: AtlasPullsViewConfig|nil }|nil
 function M.init(provider, opts)
-	if state.provider ~= provider then
+	local profile = profiles.active()
+	if state.provider ~= provider or state.profile ~= profile then
 		state.current_user = nil
 	end
 	state.provider = provider
-	state.views = provider.views()
+	state.profile = profile
+	state.views = vim.tbl_filter(function(view)
+		return view.profile == nil or view.profile == (profile or "default")
+	end, provider.views())
 	state.error = nil
 	state.pulls = {}
 	state.current_page = 1

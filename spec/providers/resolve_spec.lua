@@ -119,6 +119,18 @@ describe("providers.resolve", function()
 			assert.are.equal("Unsupported Atlas URL", err)
 		end)
 
+		it("resolves URLs on every configured profile", function()
+			config.options.providers.github.profiles = { work = { hostname = "github.company.test" } }
+			for _, case in ipairs({
+				{ base .. "/pull/42", "github.com" },
+				{ "https://github.company.test/team/repo/pull/42", "github.company.test" },
+			}) do
+				local target = providers.resolve(case[1])
+				---@cast target -nil
+				assert.same({ "pr", 42, case[2] }, { target.entity, target.id, target.host })
+			end
+		end)
+
 		it("rejects unsupported URLs", function()
 			assert.is_nil(providers.resolve(base .. "/wiki"))
 			assert.is_nil(providers.resolve(base .. "/pull/42abc"))
@@ -198,6 +210,25 @@ describe("providers.resolve", function()
 			assert.are.equal("tags", assert(providers.resolve(base .. "/-/tags")).page)
 			assert.are.equal("branches", assert(providers.resolve(base .. "/-/branches")).page)
 			assert.are.equal("v1.0.0", assert(providers.resolve(base .. "/-/releases/v1.0.0")).id)
+		end)
+
+		it("resolves URLs and remotes on every configured profile with its base path", function()
+			config.options.providers.gitlab.profiles = {
+				work = { base_url = "https://gitlab.example.com/gitlab", token = "token" },
+			}
+			config.options.providers.gitlab.base_url = "https://gitlab.com"
+			for _, case in ipairs({
+				{
+					"https://gitlab.example.com/gitlab/team/repo/-/merge_requests/12",
+					"https://gitlab.example.com/gitlab/team/repo.git",
+				},
+				{ "git@gitlab.example.com:team/repo.git", "https://gitlab.example.com/gitlab/team/repo.git" },
+				{ "https://gitlab.com/team/repo/-/merge_requests/12", "https://gitlab.com/team/repo.git" },
+			}) do
+				local target = providers.resolve(case[1])
+				---@cast target -nil
+				assert.are.equal(case[2], target.repository_url)
+			end
 		end)
 
 		it("preserves a configured base path", function()
@@ -303,10 +334,18 @@ describe("providers.resolve", function()
 			)
 		end)
 
-		it("rejects other hosts", function()
-			local target, err = providers.resolve("https://jira.other.example.com/browse/ATLAS-123")
+		it("rejects other hosts unless they are configured as a profile", function()
+			local value = "https://jira.other.example.com/browse/ATLAS-123"
+			local target, err = providers.resolve(value)
 			assert.is_nil(target)
 			assert.are.equal("Unsupported Atlas URL", err)
+
+			config.options.providers.jira.profiles = {
+				work = { base_url = "https://jira.other.example.com", token = "token" },
+			}
+			target = providers.resolve(value)
+			---@cast target -nil
+			assert.are.equal("ATLAS-123", target.id)
 		end)
 	end)
 
@@ -361,10 +400,18 @@ describe("providers.resolve", function()
 			assert.is_nil(providers.resolve(base .. "/commits"))
 		end)
 
-		it("rejects other organizations", function()
-			local target, err = providers.resolve("https://dev.azure.com/other/platform/_git/api/pullrequest/17")
+		it("rejects other organizations unless they are configured as a profile", function()
+			local value = "https://dev.azure.com/other/platform/_git/api/pullrequest/17"
+			local target, err = providers.resolve(value)
 			assert.is_nil(target)
 			assert.are.equal("Azure DevOps URL organization does not match providers.azure.base_url", err)
+
+			config.options.providers.azure.profiles = {
+				other = { base_url = "https://dev.azure.com/other", token = "token" },
+			}
+			target = providers.resolve(value)
+			---@cast target -nil
+			assert.are.equal(17, target.id)
 		end)
 	end)
 end)

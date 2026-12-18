@@ -1,3 +1,4 @@
 ---@class AtlasGitLabConfig : AtlasProviderConfig
 ---@field base_url string
 ---@field token string
+---@field profiles table<string, AtlasGitLabConfig>|nil

@@ -1,3 +1,4 @@
 ---@class AtlasBitbucketConfig : AtlasProviderConfig
 ---@field user string
 ---@field token string
+---@field profiles table<string, AtlasBitbucketConfig>|nil

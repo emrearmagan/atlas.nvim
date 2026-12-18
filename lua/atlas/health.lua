@@ -2,6 +2,7 @@ local M = {}
 
 local config = require("atlas.config")
 local keymaps = require("atlas.core.keymaps")
+local profiles = require("atlas.providers.profiles")
 local providers = require("atlas.providers")
 local diff_keymaps = require("atlas.pulls.diff.keymaps")
 local has_codediff, codediff = pcall(require, "codediff.config")
@@ -46,6 +47,22 @@ local function check_https_url(url, label)
 	else
 		vim.health.ok(string.format("%s looks valid", label))
 	end
+end
+
+---@param id AtlasProviderId
+---@return { options: table, path: string, label: string }[]
+local function provider_configs(id)
+	local name = providers[id].name
+	return vim.tbl_map(function(profile)
+		if profile.name == "default" then
+			return { options = profile.options, path = "providers." .. id, label = name }
+		end
+		return {
+			options = profile.options,
+			path = string.format("providers.%s.profiles.%s", id, profile.name),
+			label = name .. " " .. profile.name,
+		}
+	end, profiles.list(id))
 end
 
 ---@param id AtlasProviderId
@@ -110,13 +127,14 @@ local function check_pulls()
 end
 
 local function check_bitbucket()
-	local provider = config.provider_options("bitbucket")
-	if provider == nil then
+	if config.provider_options("bitbucket") == nil then
 		vim.health.info("Bitbucket not configured")
 		return
 	end
 
-	check_credentials(provider, { "user", "token" }, "Bitbucket")
+	for _, provider in ipairs(provider_configs("bitbucket")) do
+		check_credentials(provider.options, { "user", "token" }, provider.label)
+	end
 	check_provider_views("bitbucket")
 end
 
@@ -133,66 +151,69 @@ local function check_github()
 	end
 	vim.health.ok("gh CLI found")
 
-	local hostname = providers.github.hostname()
-	local result = vim.system({ "gh", "auth", "status", "--hostname", hostname }, { text = true }):wait(5000)
-	if result.code == 0 then
-		vim.health.ok("gh authenticated for " .. hostname)
-		return
+	for _, hostname in ipairs(require("atlas.providers.github.client").hostnames()) do
+		local result = vim.system({ "gh", "auth", "status", "--hostname", hostname }, { text = true }):wait(5000)
+		if result.code == 0 then
+			vim.health.ok("gh authenticated for " .. hostname)
+		else
+			vim.health.error(
+				"GitHub authentication check failed for " .. hostname,
+				{ "Run: gh auth login --hostname " .. hostname }
+			)
+		end
 	end
-	vim.health.error(
-		"GitHub authentication check failed for " .. hostname,
-		{ "Run: gh auth login --hostname " .. hostname }
-	)
 end
 
 local function check_gitlab()
-	local provider = config.provider_options("gitlab")
-	if provider == nil then
+	if config.provider_options("gitlab") == nil then
 		vim.health.info("GitLab not configured")
 		return
 	end
 
-	check_credentials(provider, { "base_url", "token" }, "GitLab")
-	check_https_url(provider.base_url, "providers.gitlab.base_url")
+	for _, provider in ipairs(provider_configs("gitlab")) do
+		check_credentials(provider.options, { "base_url", "token" }, provider.label)
+		check_https_url(provider.options.base_url, provider.path .. ".base_url")
+	end
 	check_provider_views("gitlab")
 end
 
 local function check_azure()
-	local provider = config.provider_options("azure")
-	if provider == nil then
+	if config.provider_options("azure") == nil then
 		vim.health.info("Azure DevOps not configured")
 		return
 	end
-	check_https_url(provider.base_url, "providers.azure.base_url")
-	check_provider_views("azure")
 
-	if provider.token and provider.token ~= "" then
-		vim.health.ok("Azure DevOps token configured")
-		return
+	for _, provider in ipairs(provider_configs("azure")) do
+		check_https_url(provider.options.base_url, provider.path .. ".base_url")
+
+		if provider.options.token and provider.options.token ~= "" then
+			vim.health.ok(provider.label .. " token configured")
+		elseif vim.fn.executable("az") ~= 1 then
+			vim.health.warn(
+				provider.label .. " token missing and Azure CLI not found",
+				{ "Set " .. provider.path .. ".token or install the Azure CLI and run: az login" }
+			)
+		else
+			vim.health.ok("No " .. provider.label .. " token set, using the Azure CLI")
+		end
 	end
-	if vim.fn.executable("az") ~= 1 then
-		vim.health.warn(
-			"Azure DevOps token missing and Azure CLI not found",
-			{ "Set providers.azure.token or install the Azure CLI and run: az login" }
-		)
-		return
-	end
-	vim.health.ok("No Azure DevOps token set, using the Azure CLI")
+	check_provider_views("azure")
 end
 
 local function check_jira()
-	local provider = config.provider_options("jira")
-	if provider == nil then
+	if config.provider_options("jira") == nil then
 		vim.health.info("Jira not configured")
 		return
 	end
 
-	local credentials = { "base_url", "token" }
-	if provider.auth_method ~= "bearer" then
-		table.insert(credentials, "email")
+	for _, provider in ipairs(provider_configs("jira")) do
+		local credentials = { "base_url", "token" }
+		if provider.options.auth_method ~= "bearer" then
+			table.insert(credentials, "email")
+		end
+		check_credentials(provider.options, credentials, provider.label)
+		check_https_url(provider.options.base_url, provider.path .. ".base_url")
 	end
-	check_credentials(provider, credentials, "Jira")
-	check_https_url(provider.base_url, "providers.jira.base_url")
 	check_provider_views("jira")
 end
 

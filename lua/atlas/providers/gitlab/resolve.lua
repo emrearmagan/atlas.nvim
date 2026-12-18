@@ -25,12 +25,22 @@ function M.resolve(value, parsed)
 		return nil, nil
 	end
 
-	local base = url.configured_base("gitlab") or { host = "gitlab.com", path = "", remote = false }
-	if parsed.host ~= base.host then
+	local bases = url.configured_bases("gitlab")
+	if #bases == 0 then
+		bases = { { host = "gitlab.com", path = "", remote = false } }
+	end
+
+	local matched, path = false, nil
+	for _, base in ipairs(bases) do
+		if parsed.host == base.host then
+			matched = true
+			path = path or url.relative_path(parsed, base)
+		end
+	end
+	if not matched then
 		return nil, nil
 	end
 
-	local path = url.relative_path(parsed, base)
 	if path == nil and parsed.remote then
 		path = parsed.path
 	end

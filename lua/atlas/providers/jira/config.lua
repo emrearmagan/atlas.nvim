@@ -4,3 +4,4 @@
 ---@field token string
 ---@field api_type string|nil
 ---@field auth_method "basic"|"bearer"|nil
+---@field profiles table<string, AtlasJiraConfig>|nil

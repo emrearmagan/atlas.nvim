@@ -26,7 +26,10 @@ function M.resolve(value, parsed)
 	if parsed == nil then
 		return nil, nil
 	end
-	local path = url.relative_path(parsed, base)
+	local path
+	for _, configured in ipairs(url.configured_bases("jira")) do
+		path = path or url.relative_path(parsed, configured)
+	end
 	if path == nil then
 		return nil, nil
 	end

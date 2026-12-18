@@ -5,15 +5,16 @@ local config = require("atlas.config")
 local http = require("atlas.core.http")
 local logger = require("atlas.core.logger")
 local memory = require("atlas.core.memory_cache")
+local profiles = require("atlas.providers.profiles")
 local request_scope = require("atlas.core.requests")
 
 local DEFAULT_HOST = "github.com"
 local DEFAULT_CACHE_TTL = 300
 
+---@param options AtlasGitHubConfig|nil
 ---@return string
-function M.hostname()
-	local options = config.provider_options("github") or {}
-	local hostname = options.hostname
+local function hostname_of(options)
+	local hostname = (options or {}).hostname
 	if hostname == nil or hostname == "" then
 		hostname = vim.env.GH_HOST
 	end
@@ -22,6 +23,22 @@ function M.hostname()
 	end
 
 	return (vim.trim(hostname):lower():gsub("^%a+://", ""):gsub("/.*$", ""))
+end
+
+---@return string
+function M.hostname()
+	return hostname_of(config.provider_options("github"))
+end
+
+---@return string[]
+function M.hostnames()
+	local list = profiles.list("github")
+	if #list == 0 then
+		return { M.hostname() }
+	end
+	return vim.tbl_map(function(profile)
+		return hostname_of(profile.options)
+	end, list)
 end
 
 ---@param key string

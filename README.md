@@ -340,6 +340,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     listed_buffer = false,
   },
 
+  -- See Profiles below to add more accounts or servers per provider.
   providers = {
     ---@type AtlasGitHubConfig
     github = {
@@ -390,6 +391,22 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
   -- See Issue Configuration below.
   issues = { },
 }
+```
+
+### Profiles
+
+Each provider can list `profiles`, for example a company GitLab next to gitlab.com. A profile takes the same fields as its provider. `:Atlas switch work` makes every provider with a `work` profile use it, the others keep their own config. `:Atlas open` a link of another profile to switch to it. A view with `profile = "work"` only shows while that profile is active.
+
+```lua
+providers = {
+  gitlab = {
+    base_url = "https://gitlab.com",
+    token = vim.env.GITLAB_TOKEN,
+    profiles = {
+      work = { base_url = "https://gitlab.company.com", token = vim.env.GITLAB_WORK_TOKEN },
+    },
+  },
+},
 ```
 
 ### Statusline
@@ -564,6 +581,7 @@ pulls = {
         key = "2",
         layout = "compact",
         search = "org:your-org sort:updated-desc",
+        profile = "work", -- Only shown while the work profile is active.
       },
       {
         name = "Repo",
@@ -616,6 +634,7 @@ pulls = {
         key = "1",
         layout = "grouped",
         search = 'project:your-workspace/TEAM destination.branch.name = "main"',
+        profile = "work", -- Only shown while the work profile is active.
       },
     },
 
@@ -676,6 +695,7 @@ pulls = {
         name = "GitLab Org",
         key = "O",
         group = "gitlab-org",
+        profile = "work", -- Only shown while the work profile is active.
       },
     },
 
@@ -725,6 +745,7 @@ pulls = {
         extra_params = {
           ["searchCriteria.targetRefName"] = "refs/heads/main",
         },
+        profile = "work", -- Only shown while the work profile is active.
       },
     },
   },
@@ -777,6 +798,7 @@ issues = {
         key = "T",
         layout = "compact",
         jql = "project = KAN ORDER BY updated DESC",
+        profile = "work", -- Only shown while the work profile is active.
       },
     },
 
@@ -896,6 +918,7 @@ issues = {
         key = "3",
         layout = "plain",
         search = "mentions:@me is:open",
+        profile = "work", -- Only shown while the work profile is active.
       },
     },
 
@@ -947,6 +970,7 @@ issues = {
         key = "3",
         scope = "all",
         state = "opened",
+        profile = "work", -- Only shown while the work profile is active.
       },
     },
 
@@ -987,6 +1011,7 @@ issues = {
         key = "1",
         project = "YourProject",
         -- current_repo = true, -- Use the project of the local repository instead of project.
+        -- profile = "work", -- Only shown while the work profile is active.
         search = [[
           SELECT [System.Id] FROM WorkItems
           WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me
@@ -1027,6 +1052,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
+- `:Atlas switch [profile]` - Switch every provider to a profile
 - `:Atlas logs` - Toggle Atlas logs
 - `:Atlas console` - Open the latest command output
 
