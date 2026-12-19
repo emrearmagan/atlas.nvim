@@ -13,7 +13,7 @@ fragment IssueFields on Issue {
   author { login ... on User { name } }
   assignees(first: 1) { nodes { login name } }
   comments { totalCount }
-}
+%s}
 ]]
 
 local ISSUE_REF_FIELDS_GQL = [[
@@ -22,6 +22,12 @@ fragment IssueRefFields on Issue {
   repository { nameWithOwner }
 }
 ]]
+
+---@return string
+local function issue_fields_gql()
+	local status = cli.is_enterprise_server() and "" or "  status { id name category { key } }\n"
+	return string.format(ISSUE_FIELDS_GQL, status) .. ISSUE_REF_FIELDS_GQL
+end
 
 local SEARCH_GQL = [[
 query($search: String!, $limit: Int!, $after: String) {
@@ -36,7 +42,7 @@ query($search: String!, $limit: Int!, $after: String) {
     pageInfo { hasNextPage endCursor }
   }
 }
-]] .. ISSUE_FIELDS_GQL .. ISSUE_REF_FIELDS_GQL
+]]
 
 local DETAIL_GQL = [[
 query($owner: String!, $repo: String!, $number: Int!, $withRelationships: Boolean!) {
@@ -61,7 +67,7 @@ query($owner: String!, $repo: String!, $number: Int!, $withRelationships: Boolea
     }
   }
 }
-]] .. ISSUE_FIELDS_GQL .. ISSUE_REF_FIELDS_GQL
+]]
 
 local ASSIGNEES_GQL = [[
 query($owner: String!, $repo: String!, $number: Int!) {
@@ -84,7 +90,7 @@ function M.search_issues(search, on_done, opts)
 		on_done({ items = {} }, "Missing search query")
 		return nil
 	end
-	local cache_key = string.format("github_issues:search:v8:%s:%d:%s", query, opts.pagelen, opts.cursor or "first")
+	local cache_key = string.format("github_issues:search:v9:%s:%d:%s", query, opts.pagelen, opts.cursor or "first")
 	if not opts.force_refresh then
 		local cached, ok = cli.get_persistent_cache(cache_key)
 		if ok then
@@ -97,7 +103,7 @@ function M.search_issues(search, on_done, opts)
 		"api",
 		"graphql",
 		"-f",
-		"query=" .. vim.trim(SEARCH_GQL),
+		"query=" .. vim.trim(SEARCH_GQL .. issue_fields_gql()),
 		"-f",
 		"search=" .. query,
 		"-F",
@@ -161,7 +167,7 @@ function M.fetch_issue(ref, opts, on_done)
 		"api",
 		"graphql",
 		"-f",
-		"query=" .. vim.trim(DETAIL_GQL),
+		"query=" .. vim.trim(DETAIL_GQL .. issue_fields_gql()),
 		"-f",
 		"owner=" .. owner,
 		"-f",
@@ -241,7 +247,7 @@ function M.fetch_by_refs(refs, _opts, on_done)
 		"query(%s) {\n%s\n}\n%s",
 		table.concat(variables, ", "),
 		table.concat(selections, "\n"),
-		ISSUE_FIELDS_GQL .. ISSUE_REF_FIELDS_GQL
+		issue_fields_gql()
 	)
 	table.insert(args, "-f")
 	table.insert(args, "query=" .. query)
@@ -611,6 +617,79 @@ function M.set_issue_type(key, name, on_done)
 		action = "Update issue type",
 		key = key,
 		issue_type = name,
+	})
+end
+
+local STATUSES_GQL = [[
+query($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    planningStatuses(first: 20) { nodes { id name category { key } } }
+  }
+}
+]]
+
+local SET_STATUS_GQL = [[
+mutation($issue: ID!, $status: ID!) {
+  setIssueStatus(input: { issueId: $issue, statusId: $status }) { clientMutationId }
+}
+]]
+
+---@param slug string
+---@param on_done fun(statuses: { id: string, name: string, key: string|nil, category: IssueStatusCategory|nil }[]|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.list_statuses(slug, on_done)
+	local owner, repo = slug:match("^([^/]+)/(.+)$")
+	return cli.gh({
+		"api",
+		"graphql",
+		"-f",
+		"query=" .. vim.trim(STATUSES_GQL),
+		"-f",
+		"owner=" .. owner,
+		"-f",
+		"repo=" .. repo,
+	}, function(result, err)
+		if err or type(result) ~= "table" then
+			on_done(nil, err or "Failed to fetch issue statuses")
+			return
+		end
+
+		local repository = json.safe_table(json.safe_table(result.data).repository)
+		local statuses = {}
+		for _, raw in ipairs(json.safe_table(json.safe_table(repository.planningStatuses).nodes)) do
+			table.insert(statuses, normalizer.to_status(raw))
+		end
+		on_done(statuses, nil)
+	end, {
+		action = "Fetch issue statuses",
+		slug = slug,
+	})
+end
+
+---@param issue GitHubIssue
+---@param status_id string
+---@param on_done fun(ok: boolean, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.set_status(issue, status_id, on_done)
+	return cli.gh({
+		"api",
+		"graphql",
+		"-f",
+		"query=" .. vim.trim(SET_STATUS_GQL),
+		"-f",
+		"issue=" .. tostring(issue.node_id),
+		"-f",
+		"status=" .. status_id,
+	}, function(_, err)
+		if err then
+			on_done(false, err)
+			return
+		end
+		on_done(true, nil)
+	end, {
+		action = "Set issue status",
+		key = issue.key,
+		status = status_id,
 	})
 end
 

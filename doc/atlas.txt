@@ -884,6 +884,10 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         (`pulls.diff.open_cmd`). A single ref compares it with your working
         tree, no argument shows your uncommitted changes.
 
+:Atlas blame
+        Open the diff of the pull request that last changed the current line,
+        or of the commit when there is no pull request.
+
 :Atlas pipelines [target|.]
         Open pipelines by branch name, PR URL or number (`123`, `#123`, or
         GitLab `!123`), or a GitHub Actions, GitLab pipeline, or Bitbucket

@@ -99,17 +99,20 @@ function M.status_hl(issue, opts, hl_group)
 	return opts.reloading and opts.reloading[issue.key] and "AtlasTextMuted" or hl_group
 end
 
----@param status_id string|nil
+---@param category IssueStatusCategory|nil
 ---@return string
-function M.state_chip_hl(status_id)
-	return status_id == "closed" and "AtlasIssueClosedChip" or "AtlasIssueOpenChip"
+function M.state_chip_hl(category)
+	return category == "done" and "AtlasIssueClosedChip" or "AtlasIssueOpenChip"
 end
 
----@param status_id string|nil
+---@param category IssueStatusCategory|nil
 ---@return string, string
-function M.state_icon(status_id)
-	if status_id == "closed" then
+function M.state_icon(category)
+	if category == "done" then
 		return icons.get("successful", "status"), "AtlasIssueClosed"
+	end
+	if category == "in_progress" then
+		return icons.get("inprogress", "status"), "AtlasIssueOpen"
 	end
 
 	return icons.get("issue"), "AtlasIssueOpen"

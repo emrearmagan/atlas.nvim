@@ -233,7 +233,7 @@ end
 local function open_diff(state)
 	local pr = current(state)
 	if pr then
-		diff.open_pr(pr, function(err)
+		diff.open_pr(pr, nil, function(err)
 			if err then
 				state.statusline:notify("error", err)
 			end
