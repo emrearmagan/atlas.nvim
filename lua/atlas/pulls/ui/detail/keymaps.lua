@@ -75,16 +75,31 @@ local function item(action_id, map_item)
 	return map_item
 end
 
----@return boolean
 local function open_current_line()
+	local win, pr = state.win, state.current_pr
+	if win == nil or not vim.api.nvim_win_is_valid(win) or pr == nil then
+		return
+	end
+
+	local entry = state.line_map[vim.api.nvim_win_get_cursor(win)[1]]
+	local tab_mod = state.tab_module(state.current_tab)
+	if entry and tab_mod and tab_mod.open and tab_mod.open(pr, entry) then
+		return
+	end
+
+	local back = require("atlas.pulls.ui.detail").way_back()
+	links.open_at_cursor(win, { back = back, repository_url = pr.link.html })
+end
+
+---@return boolean
+local function browse_current_line()
 	local win = state.win
 	if win == nil or not vim.api.nvim_win_is_valid(win) then
 		return false
 	end
 
 	local pr = state.current_pr
-	local back = require("atlas.pulls.ui.detail").way_back()
-	if links.open_at_cursor(win, { back = back, repository_url = pr and pr.link.html }) then
+	if links.browse_at_cursor(win, { repository_url = pr and pr.link.html }) then
 		return true
 	end
 
@@ -142,11 +157,19 @@ function M.register(buf)
 	)
 	utils.insert_if(
 		items,
+		item("ui.select", {
+			index = 4,
+			opts = { nowait = true, silent = true },
+			callback = open_current_line,
+		})
+	)
+	utils.insert_if(
+		items,
 		item("ui.open_in_browser", {
 			index = 4,
 			opts = { nowait = true, silent = true },
 			callback = function()
-				if open_current_line() then
+				if browse_current_line() then
 					return
 				end
 				local pr = state.current_pr

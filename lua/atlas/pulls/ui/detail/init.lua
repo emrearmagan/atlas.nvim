@@ -90,7 +90,6 @@ local function set_tab(tab_key)
 		local old_tab = state.tab_module(old_key)
 		if old_tab and old_tab.deactivate then
 			old_tab.deactivate(buf)
-			detail_keymaps.register(buf)
 		end
 	end
 
@@ -251,10 +250,10 @@ local function set_provider(provider)
 	state.tabs = provider_tabs and #provider_tabs > 0 and provider_tabs or DEFAULT_TABS
 
 	local first_tab = state.tabs[1]
+	set_tab(first_tab and first_tab.key or nil)
 	if state.buf and vim.api.nvim_buf_is_valid(state.buf) then
 		detail_keymaps.register(state.buf)
 	end
-	set_tab(first_tab and first_tab.key or nil)
 end
 
 local function cleanup()

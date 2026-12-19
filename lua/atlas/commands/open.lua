@@ -39,24 +39,7 @@ local function open_target(target, entity, back)
 
 		require("atlas.issues.ui.detail").open(issue, { provider = provider, back = back })
 	elseif target.entity == "commit" then
-		local repo_full_name = target.repo_full_name
-		---@cast repo_full_name string
-		local commit = tostring(target.id)
-
-		notify.loading("Loading commit...")
-		requests.run(function(done)
-			return require("atlas.core.git.checkout").prepare_commit(repo_full_name, target.url, commit, done)
-		end, function(root, err)
-			notify.clear()
-			if root then
-				require("atlas.pulls.diff").open_commit({ root = root, commit = commit })
-			elseif err then
-				notify.error("Unable to fetch commit " .. commit .. ": " .. err, { vim_notify = true })
-			else
-				notify.info("No local clone of " .. repo_full_name .. ", opening the commit in the browser")
-				vim.ui.open(target.url)
-			end
-		end)
+		require("atlas.pulls.diff").open_target(target)
 	elseif target.entity == "repo" then
 		require("atlas.commands.browse").open(target.url, target.page)
 	end

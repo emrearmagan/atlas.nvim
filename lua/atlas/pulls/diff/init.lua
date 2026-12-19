@@ -240,6 +240,47 @@ function M.open_commit(opts, on_done)
 	end)
 end
 
+-- Accepts a pull request or commit resolved from a URL or reference. A commit's repository is used locally or cloned like for pull requests.
+---@param target AtlasTarget
+---@param on_done (fun(err: string|nil))|nil
+function M.open_target(target, on_done)
+	local repo_full_name, id = target.repo_full_name, target.id
+	---@cast repo_full_name string
+	---@cast id string|number
+
+	if target.entity == "pr" then
+		M.open_pr({ provider = target.provider, repo_full_name = repo_full_name, id = id }, nil, on_done)
+		return
+	elseif target.entity ~= "commit" then
+		local err = "Nothing to diff for this link"
+		require("atlas.core.notify").warn(err)
+		if on_done then
+			on_done(err)
+		end
+		return
+	end
+
+	local commit = tostring(id)
+	local view, requests, fail, on_prepared =
+		start_loading("Preparing commit diff...", { kind = "commit", commit = commit }, on_done)
+
+	requests.run(function(done)
+		return checkout.prepare_commit(repo_full_name, target.url, commit, {
+			clone = true,
+			on_progress = function(message)
+				view:update(message)
+			end,
+		}, done)
+	end, function(root, err)
+		if not root then
+			fail("Unable to prepare repository", err)
+			return
+		end
+
+		prepare_commits(root, nil, commit, requests, on_prepared, fail)
+	end)
+end
+
 -- Accepts base/head revisions and an optional repository path.
 ---@param opts { base: string, head: string, root?: string }
 ---@param on_done (fun(err: string|nil))|nil

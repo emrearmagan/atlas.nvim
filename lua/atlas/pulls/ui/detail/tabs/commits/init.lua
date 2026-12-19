@@ -11,8 +11,6 @@ local pipeline_api = require("atlas.pulls.pipelines")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
 local info = require("atlas.ui.popups.info")
 local picker_format = require("atlas.ui.picker.format")
-local help = require("atlas.ui.popups.help")
-local resolver = require("atlas.core.keymaps")
 
 local PADDING_X = 1
 local MAX_STATUS_COMMITS = 5
@@ -250,6 +248,18 @@ function M.open_in_browser(_pr, entry)
 	end
 end
 
+---@param pr PullRequest
+---@param entry table
+---@return boolean|nil
+function M.open(pr, entry)
+	if entry.commit then
+		require("atlas.commands.open").open(entry.commit.hash, {
+			repository = require("atlas.providers").resolve(pr.link.html),
+		})
+		return true
+	end
+end
+
 function M.show_details()
 	if not detail.win then
 		return
@@ -285,52 +295,8 @@ function M.is_loading()
 	return false
 end
 
-local function open_commit_diff()
-	local pr, win = detail.current_pr, detail.win
-	if not pr or not win or not vim.api.nvim_win_is_valid(win) then
-		return
-	end
-
-	local entry = detail.line_map[vim.api.nvim_win_get_cursor(win)[1]]
-	if entry and entry.commit then
-		require("atlas.commands.open").open(entry.commit.hash, {
-			repository = require("atlas.providers").resolve(pr.link.html),
-		})
-		return
-	end
-
-	require("atlas.pulls.diff").open_pr(pr, nil, function(err)
-		if err then
-			notify.error("Unable to open diff: " .. tostring(err))
-		end
-	end)
-end
-
----@param buf integer
-function M.activate(buf)
-	local keymap = resolver.resolve("pulls.open_diff")
-	if keymap == nil then
-		return
-	end
-
-	help.register("Commits", {
-		{
-			key = keymap.key,
-			desc = "Open commit diff",
-			index = 2,
-			opts = { nowait = true, silent = true },
-			callback = open_commit_diff,
-		},
-	}, { index = 3, buffer = buf })
-end
-
----@param buf integer
-function M.deactivate(buf)
+function M.deactivate()
 	close_pin()
-	local keymap = resolver.resolve("pulls.open_diff")
-	if keymap then
-		help.remove("Commits", { { key = keymap.key } }, { buffer = buf })
-	end
 end
 
 return M

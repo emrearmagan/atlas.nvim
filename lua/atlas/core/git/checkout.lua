@@ -250,6 +250,18 @@ local function clones_root()
 	return vim.fs.joinpath(vim.fn.stdpath("cache"), "atlas", "repos")
 end
 
+---@param target AtlasTarget
+---@param repository string
+---@return string cache_path
+---@return string|nil remote_url
+local function cached_repository(target, repository)
+	local cache_path = vim.fs.joinpath(clones_root(), target.host, repository)
+	if configured_git_transport() == "ssh" then
+		return cache_path, string.format("git@%s:%s.git", target.host, repository)
+	end
+	return cache_path, target.repository_url
+end
+
 ---@param pr PullRequest
 ---@return string|nil cache_path
 ---@return string|nil remote_url
@@ -259,21 +271,15 @@ local function cached_pr_repository(pr)
 		return nil, nil
 	end
 	---@cast target AtlasTarget
-	local repository = pr.repo_full_name
-	local transport = configured_git_transport()
-	local cache_path = vim.fs.joinpath(clones_root(), target.host, repository)
+	local cache_path, remote_url = cached_repository(target, pr.repo_full_name)
 	local advertised = pr.destination.https_url
-	if transport == "ssh" then
+	if configured_git_transport() == "ssh" then
 		advertised = pr.destination.ssh_url
 	end
 	if advertised and advertised ~= "" then
 		return cache_path, advertised
 	end
-
-	if transport == "ssh" then
-		return cache_path, string.format("git@%s:%s.git", target.host, repository)
-	end
-	return cache_path, target.repository_url
+	return cache_path, remote_url
 end
 
 ---@param action string
@@ -282,6 +288,58 @@ end
 ---@return string
 local function progress_message(action, phase, percent)
 	return string.format("%s...\n%s %d%% / 100%%", action, phase, percent)
+end
+
+---Clones the repository into the cache unless it is already there.
+---@param path string
+---@param clone_url string
+---@param on_progress fun(message: string)
+---@param on_done fun(err: string|nil)
+---@return { cancel: fun() }
+local function ensure_clone(path, clone_url, on_progress, on_done)
+	local scope = requests.new()
+	scope.run(function(done)
+		return git.is_inside_work_tree(path, done)
+	end, function(exists)
+		if exists then
+			on_done(nil)
+			return
+		end
+		if vim.fn.isdirectory(path) == 1 then
+			vim.fn.delete(path, "rf")
+		end
+		vim.fn.mkdir(vim.fs.dirname(path), "p")
+		on_progress("Cloning repository...")
+		-- Leave the cache without a checkout; Git loads trees and blobs when a diff needs them.
+		scope.run(function(done)
+			return git.run(
+				{
+					"clone",
+					"--progress",
+					"--filter=tree:0",
+					"--no-checkout",
+					"--single-branch",
+					"--no-tags",
+					clone_url,
+					path,
+				},
+				{ text = true, console = true },
+				done,
+				function(phase, percent)
+					on_progress(progress_message("Cloning repository", phase, percent))
+				end
+			)
+		end, function(result)
+			if result.code ~= 0 then
+				vim.fn.delete(path, "rf")
+				local err = vim.trim(tostring(result.stderr or ""))
+				on_done(err ~= "" and err or "Unable to clone repository")
+				return
+			end
+			on_done(nil)
+		end)
+	end)
+	return scope
 end
 
 ---@param pr PullRequest
@@ -322,45 +380,13 @@ local function ensure_repository(pr, repo_path, on_progress, on_done)
 		return nil
 	end
 	scope.run(function(done)
-		return git.is_inside_work_tree(path, done)
-	end, function(exists)
-		if exists then
-			fetch(path)
+		return ensure_clone(path, clone_url, on_progress, done)
+	end, function(err)
+		if err then
+			on_done(nil, err)
 			return
 		end
-		if vim.fn.isdirectory(path) == 1 then
-			vim.fn.delete(path, "rf")
-		end
-		vim.fn.mkdir(vim.fs.dirname(path), "p")
-		on_progress("Cloning repository...")
-		-- Leave the cache without a checkout; Git loads trees and blobs when a diff needs them.
-		scope.run(function(done)
-			return git.run(
-				{
-					"clone",
-					"--progress",
-					"--filter=tree:0",
-					"--no-checkout",
-					"--single-branch",
-					"--no-tags",
-					clone_url,
-					path,
-				},
-				{ text = true, console = true },
-				done,
-				function(phase, percent)
-					on_progress(progress_message("Cloning repository", phase, percent))
-				end
-			)
-		end, function(result)
-			if result.code ~= 0 then
-				vim.fn.delete(path, "rf")
-				local err = vim.trim(tostring(result.stderr or ""))
-				on_done(nil, err ~= "" and err or "Unable to clone pull request repository")
-				return
-			end
-			fetch(path)
-		end)
+		fetch(path)
 	end)
 
 	return scope
@@ -567,19 +593,16 @@ end
 ---@param repo_full_name string
 ---@param repo_url string Web URL of the repository or one of its pages.
 ---@param commit string
----@param on_done fun(root: string|nil, err: string|nil) Neither is set when there is no local clone.
+---@param opts { clone?: boolean, on_progress?: fun(message: string) }|nil `clone` uses the cached clone, as pull request reviews do, when there is no local clone.
+---@param on_done fun(root: string|nil, err: string|nil) Neither is set when there is no clone.
 ---@return { cancel: fun() }
-function M.prepare_commit(repo_full_name, repo_url, commit, on_done)
+function M.prepare_commit(repo_full_name, repo_url, commit, opts, on_done)
+	opts = opts or {}
 	local scope = requests.new()
-	scope.run(function(done)
-		return M.resolve_repo_root(repo_full_name, repo_url, done)
-	end, function(root, _, remote)
-		if not root then
-			on_done(nil, nil)
-			return
-		end
-		---@cast remote string
 
+	---@param root string
+	---@param remote string
+	local function fetch(root, remote)
 		scope.run(function(done)
 			return git.check_commits(root, { commit }, done)
 		end, function(exists, check_err)
@@ -594,6 +617,36 @@ function M.prepare_commit(repo_full_name, repo_url, commit, on_done)
 					on_done(ok and root or nil, fetch_err)
 				end)
 			end
+		end)
+	end
+
+	scope.run(function(done)
+		return M.resolve_repo_root(repo_full_name, repo_url, done)
+	end, function(root, _, remote)
+		if root then
+			---@cast remote string
+			fetch(root, remote)
+			return
+		end
+
+		local target = opts.clone and providers.resolve(repo_url) or nil
+		if not target then
+			on_done(nil, nil)
+			return
+		end
+		local path, clone_url = cached_repository(target, repo_full_name)
+		if not clone_url then
+			on_done(nil, nil)
+			return
+		end
+		scope.run(function(done)
+			return ensure_clone(path, clone_url, opts.on_progress or function() end, done)
+		end, function(err)
+			if err then
+				on_done(nil, err)
+				return
+			end
+			fetch(path, "origin")
 		end)
 	end)
 	return scope

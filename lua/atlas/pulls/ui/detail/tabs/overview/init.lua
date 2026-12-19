@@ -591,6 +591,16 @@ end
 ---@return boolean|nil
 function M.open_in_browser(_pr, entry)
 	if entry.kind == "pipeline" and entry.url and entry.url ~= "" then
+		vim.ui.open(entry.url)
+		return true
+	end
+end
+
+---@param _pr PullRequest
+---@param entry table
+---@return boolean|nil
+function M.open(_pr, entry)
+	if entry.kind == "pipeline" and entry.url and entry.url ~= "" then
 		require("atlas.ui.links").open(entry.url)
 		return true
 	end
