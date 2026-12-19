@@ -5,26 +5,13 @@ local core = require("atlas.core.oauth")
 
 local DEFAULT_SCOPES = { "api" }
 
+local LOGIN_ERRORS = {
+	access_denied = "GitLab denied the sign-in. If you did not deny it yourself, make sure the OAuth application is not Confidential.",
+}
+
 ---@return AtlasGitLabConfig
 local function options()
 	return config.provider_options("gitlab") or {}
-end
-
----@return boolean
-function M.enabled()
-	return options().auth_method == "oauth"
-end
-
----@return string[]|nil
-local function scopes()
-	local configured = (options().oauth or {}).scopes
-	if type(configured) == "string" then
-		return vim.split(configured, "%s+", { trimempty = true })
-	end
-	if type(configured) == "table" and #configured > 0 then
-		return configured
-	end
-	return DEFAULT_SCOPES
 end
 
 ---@return AtlasOAuthSource|nil, string|nil
@@ -34,8 +21,8 @@ function M.source()
 		return nil, 'providers.gitlab.auth_method is not "oauth"'
 	end
 
-	local client_id = (opts.oauth or {}).client_id
-	if type(client_id) ~= "string" or client_id == "" then
+	local oauth = opts.oauth or {}
+	if type(oauth.client_id) ~= "string" or oauth.client_id == "" then
 		return nil, "Missing providers.gitlab.oauth.client_id"
 	end
 
@@ -48,8 +35,8 @@ function M.source()
 	return {
 		id = "gitlab",
 		host = host,
-		client_id = client_id,
-		scopes = scopes(),
+		client_id = oauth.client_id,
+		scopes = oauth.scopes or DEFAULT_SCOPES,
 		device_url = base .. "/oauth/authorize_device",
 		token_url = base .. "/oauth/token",
 	}
@@ -65,9 +52,8 @@ function M.login(opts, callback)
 		return nil
 	end
 	return core.login(source, opts, function(token, login_err)
-		if token == nil and login_err ~= nil and login_err:find("^invalid_client") then
-			login_err =
-				"GitLab rejected the OAuth application. Check providers.gitlab.oauth.client_id and that the application is not Confidential."
+		if token == nil and login_err ~= nil then
+			login_err = LOGIN_ERRORS[login_err:match("^[^:]+")] or login_err
 		end
 		callback(token, login_err)
 	end)

@@ -84,21 +84,17 @@ local function build_headers(token)
 		["Content-Type"] = "application/json",
 		Accept = "application/json",
 	}
-	if oauth_enabled() then
-		headers.Authorization = "Bearer " .. tostring(token or "")
+	if token ~= nil then
+		headers.Authorization = "Bearer " .. token
 	else
 		headers["PRIVATE-TOKEN"] = tostring(gitlab_config().token or "")
 	end
 	return headers
 end
 
----@class AtlasGitLabAuthHandle
----@field cancelled boolean
----@field inner { cancel: fun() }|nil
-
----@return AtlasGitLabAuthHandle
+---@return { job_id: integer, cancelled: boolean, inner: { cancel: fun() }|nil, cancel: fun() }
 local function auth_handle()
-	local handle = { cancelled = false, inner = nil }
+	local handle = { job_id = -1, cancelled = false, inner = nil }
 	handle.cancel = function()
 		handle.cancelled = true
 		if handle.inner ~= nil then
@@ -108,7 +104,7 @@ local function auth_handle()
 	return handle
 end
 
----@param handle AtlasGitLabAuthHandle
+---@param handle { job_id: integer, cancelled: boolean, inner: { cancel: fun() }|nil, cancel: fun() }
 ---@param start fun(headers: table<string, string>): { cancel: fun() }|nil
 ---@param on_error fun(err: string)
 local function authorize(handle, start, on_error)

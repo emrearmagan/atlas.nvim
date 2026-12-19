@@ -99,13 +99,6 @@ describe("github oauth", function()
 		assert.equal("https://ghe.test/login/oauth/access_token", source.token_url)
 	end)
 
-	it("accepts scopes as a space separated string", function()
-		options.oauth.scopes = "repo read:user"
-		local oauth = require("atlas.providers.github.oauth")
-		local source = assert(oauth.source())
-		assert.same({ "repo", "read:user" }, source.scopes)
-	end)
-
 	it("reports missing oauth configuration", function()
 		options = { oauth = { client_id = "client-123" } }
 		local oauth = require("atlas.providers.github.oauth")

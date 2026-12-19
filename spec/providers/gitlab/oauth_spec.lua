@@ -29,7 +29,7 @@ describe("gitlab oauth adapter", function()
 		}
 		package.loaded["atlas.core.oauth"] = {
 			login = function(_, _, callback)
-				callback(nil, "invalid_client: Client authentication failed")
+				callback(nil, "access_denied: The resource owner or authorization server denied the request.")
 			end,
 			ensure = function() end,
 			load = function() end,
@@ -63,13 +63,6 @@ describe("gitlab oauth adapter", function()
 		assert.equal("https://gitlab.test:8443/oauth/token", source.token_url)
 	end)
 
-	it("accepts scopes as a space separated string", function()
-		options.oauth.scopes = "api read_user"
-		local oauth = require("atlas.providers.gitlab.oauth")
-		local source = assert(oauth.source())
-		assert.same({ "api", "read_user" }, source.scopes)
-	end)
-
 	it("reports missing oauth configuration", function()
 		options = { base_url = "https://gitlab.test", oauth = { client_id = "client-123" } }
 		local oauth = require("atlas.providers.gitlab.oauth")
@@ -97,7 +90,7 @@ describe("gitlab oauth adapter", function()
 		end)
 
 		assert.equal(
-			"GitLab rejected the OAuth application. Check providers.gitlab.oauth.client_id and that the application is not Confidential.",
+			"GitLab denied the sign-in. If you did not deny it yourself, make sure the OAuth application is not Confidential.",
 			err
 		)
 	end)

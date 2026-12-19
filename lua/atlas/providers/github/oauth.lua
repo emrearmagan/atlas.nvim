@@ -16,23 +16,6 @@ local function options()
 	return config.provider_options("github") or {}
 end
 
----@return boolean
-function M.enabled()
-	return options().auth_method == "oauth"
-end
-
----@return string[]|nil
-local function scopes()
-	local configured = (options().oauth or {}).scopes
-	if type(configured) == "string" then
-		return vim.split(configured, "%s+", { trimempty = true })
-	end
-	if type(configured) == "table" and #configured > 0 then
-		return configured
-	end
-	return DEFAULT_SCOPES
-end
-
 ---@return AtlasOAuthSource|nil, string|nil
 function M.source()
 	local opts = options()
@@ -40,8 +23,8 @@ function M.source()
 		return nil, 'providers.github.auth_method is not "oauth"'
 	end
 
-	local client_id = (opts.oauth or {}).client_id
-	if type(client_id) ~= "string" or client_id == "" then
+	local oauth = opts.oauth or {}
+	if type(oauth.client_id) ~= "string" or oauth.client_id == "" then
 		return nil, "Missing providers.github.oauth.client_id"
 	end
 
@@ -49,8 +32,8 @@ function M.source()
 	return {
 		id = "github",
 		host = host,
-		client_id = client_id,
-		scopes = scopes(),
+		client_id = oauth.client_id,
+		scopes = oauth.scopes or DEFAULT_SCOPES,
 		device_url = "https://" .. host .. "/login/device/code",
 		token_url = "https://" .. host .. "/login/oauth/access_token",
 	}

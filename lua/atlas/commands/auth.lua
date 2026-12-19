@@ -11,14 +11,14 @@ local active
 local function adapter(id)
 	local provider = providers[id]
 	local capabilities = provider and provider.capabilities
-	return capabilities and capabilities.oauth or nil
+	return capabilities and capabilities.oauth
 end
 
 ---@return string[]
 function M.providers()
 	local ids = {}
 	for _, provider in ipairs(providers.list()) do
-		if provider.capabilities and provider.capabilities.oauth ~= nil then
+		if adapter(provider.id) ~= nil then
 			table.insert(ids, provider.id)
 		end
 	end

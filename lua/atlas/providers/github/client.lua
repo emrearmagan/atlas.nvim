@@ -145,8 +145,9 @@ end
 ---@param parse_json boolean
 ---@param callback fun(result: any, err: string|nil, status?: integer)
 ---@param ctx table|nil
+---@param token string|nil OAuth access token.
 ---@return { job_id: integer, cancel: fun() }|nil
-local function run(args, parse_json, callback, ctx)
+local function exec(args, parse_json, callback, ctx, token)
 	local hostname = M.hostname()
 	local log = vim.tbl_extend("keep", {}, ctx or {})
 	log.hostname = hostname
@@ -162,82 +163,87 @@ local function run(args, parse_json, callback, ctx)
 		return nil
 	end
 
-	local function exec(token)
-		local cmd = vim.list_extend({ "gh" }, args)
-		local cancelled = false
-		local function on_exit(result)
-			vim.schedule(function()
-				if cancelled then
+	local cmd = vim.list_extend({ "gh" }, args)
+	local cancelled = false
+	local function on_exit(result)
+		vim.schedule(function()
+			if cancelled then
+				return
+			end
+			local stdout = result.stdout or ""
+			local status
+			if args[1] == "api" and vim.tbl_contains(args, "--include") then
+				local headers, body = stdout:match("^(.-)\n\n(.*)$")
+				if headers then
+					status = tonumber(headers:match("^HTTP/%S+ (%d+)"))
+					stdout = body
+				end
+			end
+			if result.code ~= 0 then
+				local err = sanitize_error(result.stderr)
+				logger.logerror(
+					message .. " failed",
+					vim.tbl_extend("force", {}, log, { code = result.code, error = err })
+				)
+				callback(nil, err, status)
+				return
+			end
+			if is_write(args) then
+				M.clear_cache()
+			end
+
+			if parse_json then
+				stdout = vim.trim(stdout)
+			end
+			if stdout == "" then
+				callback(nil, nil, status)
+				return
+			end
+
+			if parse_json then
+				local ok, parsed = pcall(vim.json.decode, stdout)
+				if ok then
+					callback(parsed, nil, status)
 					return
 				end
-				local stdout = result.stdout or ""
-				local status
-				if args[1] == "api" and vim.tbl_contains(args, "--include") then
-					local headers, body = stdout:match("^(.-)\n\n(.*)$")
-					if headers then
-						status = tonumber(headers:match("^HTTP/%S+ (%d+)"))
-						stdout = body
-					end
-				end
-				if result.code ~= 0 then
-					local err = sanitize_error(result.stderr)
-					logger.logerror(
-						message .. " failed",
-						vim.tbl_extend("force", {}, log, { code = result.code, error = err })
-					)
-					callback(nil, err, status)
-					return
-				end
-				if is_write(args) then
-					M.clear_cache()
-				end
-
-				if parse_json then
-					stdout = vim.trim(stdout)
-				end
-				if stdout == "" then
-					callback(nil, nil, status)
-					return
-				end
-
-				if parse_json then
-					local ok, parsed = pcall(vim.json.decode, stdout)
-					if ok then
-						callback(parsed, nil, status)
-						return
-					end
-				end
-				callback(stdout, nil, status)
-			end)
-		end
-
-		local env = { GH_HOST = hostname }
-		if token ~= nil then
-			env[token_env(hostname)] = token
-		end
-
-		local started, handle = pcall(vim.system, cmd, { text = true, env = env }, on_exit)
-		if not started then
-			logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(handle) }))
-			vim.schedule(function()
-				callback(nil, "Failed to start gh process")
-			end)
-			return nil
-		end
-
-		return {
-			job_id = handle.pid,
-			cancel = function()
-				cancelled = true
-				pcall(function()
-					handle:kill(9)
-				end)
-			end,
-		}
+			end
+			callback(stdout, nil, status)
+		end)
 	end
 
+	local env = { GH_HOST = hostname }
+	if token ~= nil then
+		env[token_env(hostname)] = token
+	end
+
+	local started, handle = pcall(vim.system, cmd, { text = true, env = env }, on_exit)
+	if not started then
+		logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(handle) }))
+		vim.schedule(function()
+			callback(nil, "Failed to start gh process")
+		end)
+		return nil
+	end
+
+	return {
+		job_id = handle.pid,
+		cancel = function()
+			cancelled = true
+			pcall(function()
+				handle:kill(9)
+			end)
+		end,
+	}
+end
+
+---@param args string[]
+---@param parse_json boolean
+---@param callback fun(result: any, err: string|nil, status?: integer)
+---@param ctx table|nil
+---@return { job_id: integer, cancel: fun() }|nil
+local function run(args, parse_json, callback, ctx)
 	if not oauth_enabled() then
-		return exec(nil)
+		return exec(args, parse_json, callback, ctx)
 	end
 
 	local cancelled = false
@@ -257,7 +263,7 @@ local function run(args, parse_json, callback, ctx)
 			return
 		end
 		if token == nil then
-			logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = err }))
+			logger.logerror("GitHub OAuth token failed", vim.tbl_extend("force", {}, ctx or {}, { error = err }))
 			vim.schedule(function()
 				if not cancelled then
 					callback(nil, err)
@@ -265,7 +271,7 @@ local function run(args, parse_json, callback, ctx)
 			end)
 			return
 		end
-		local process = exec(token)
+		local process = exec(args, parse_json, callback, ctx, token)
 		if process ~= nil then
 			inner = process
 			handle.job_id = process.job_id

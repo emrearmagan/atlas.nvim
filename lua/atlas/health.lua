@@ -48,7 +48,6 @@ local function check_https_url(url, label)
 	end
 end
 
----@param id string
 ---@param id AtlasProviderId
 ---@param label string
 local function check_oauth(id, label)
