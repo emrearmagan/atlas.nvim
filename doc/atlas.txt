@@ -73,7 +73,8 @@ REQUIREMENTS                                               *atlas-requirements*
   - `git` and `curl` 7.83+ on `$PATH`
   - For GitHub: the `gh` CLI, authenticated via `gh auth login`, or browser OAuth with your own OAuth app
   - For Bitbucket: Bitbucket Cloud API token (`api.bitbucket.org`)
-  - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope
+  - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope,
+    or browser OAuth (GitLab 17.9+)
   - For Azure DevOps: Personal Access Token (`dev.azure.com`)
   - For Jira: Cloud REST API v3 or Server REST API v2
   - For images: snacks.nvim with `image` enabled, or Neovim 0.13+
@@ -121,6 +122,13 @@ up and what's missing.
         -- Personal Access Token with `api` scope:
         -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
         token = vim.env.GITLAB_TOKEN,
+        -- Or sign in through the browser: set auth_method = "oauth" and the
+        -- client id of a public (non-confidential) GitLab OAuth application (Atlas
+        -- never uses the secret) with the api scope and Device authorization grant
+        -- enabled, then run :Atlas auth gitlab. Requires GitLab 17.9+. The form
+        -- requires a redirect URI but the device flow never uses it; any valid URI works.
+        -- auth_method = "oauth",
+        -- oauth = { client_id = vim.env.ATLAS_GITLAB_CLIENT_ID },
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
       ---@type AtlasAzureConfig

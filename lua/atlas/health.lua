@@ -188,8 +188,12 @@ local function check_gitlab()
 		return
 	end
 
-	check_credentials(provider, { "base_url", "token" }, "GitLab")
 	check_https_url(provider.base_url, "providers.gitlab.base_url")
+	if provider.auth_method == "oauth" then
+		check_oauth("gitlab", "GitLab")
+	else
+		check_credentials(provider, { "base_url", "token" }, "GitLab")
+	end
 	check_provider_views("gitlab")
 end
 
