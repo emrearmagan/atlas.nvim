@@ -38,6 +38,25 @@ local function open_target(target, entity, back)
 		local issue = entity or assert(provider.issue_ref(target))
 
 		require("atlas.issues.ui.detail").open(issue, { provider = provider, back = back })
+	elseif target.entity == "commit" then
+		local repo_full_name = target.repo_full_name
+		---@cast repo_full_name string
+		local commit = tostring(target.id)
+
+		notify.loading("Loading commit...")
+		requests.run(function(done)
+			return require("atlas.core.git.checkout").prepare_commit(repo_full_name, target.url, commit, done)
+		end, function(root, err)
+			notify.clear()
+			if root then
+				require("atlas.pulls.diff").open_commit({ root = root, commit = commit })
+			elseif err then
+				notify.error("Unable to fetch commit " .. commit .. ": " .. err, { vim_notify = true })
+			else
+				notify.info("No local clone of " .. repo_full_name .. ", opening the commit in the browser")
+				vim.ui.open(target.url)
+			end
+		end)
 	elseif target.entity == "repo" then
 		require("atlas.commands.browse").open(target.url, target.page)
 	end
@@ -59,7 +78,7 @@ function M.find_reference(value, repository, on_done)
 			return
 		end
 
-		local target, resolve_err = providers.resolve(value, { repository = repository, domain = domain })
+		local target, resolve_err = providers.reference(value, repository, domain)
 		if not target then
 			try(err or resolve_err)
 			return
@@ -89,27 +108,9 @@ function M.find_reference(value, repository, on_done)
 end
 
 ---@param value string
----@param repository AtlasTarget|nil Resolves against the local Git repository when nil.
+---@param repository AtlasTarget
 ---@param back fun()|nil
 local function open_reference(value, repository, back)
-	if not repository then
-		requests.run(function(done)
-			return git.local_repository(nil, done)
-		end, function(local_repository)
-			if not local_repository then
-				notify.error("A numeric reference requires a supported local Git repository", { vim_notify = true })
-				return
-			end
-			open_reference(value, local_repository, back)
-		end)
-		return
-	end
-
-	if not config.provider_options(repository.provider) then
-		notify.error(providers[repository.provider].name .. " is not configured", { vim_notify = true })
-		return
-	end
-
 	notify.loading("Loading " .. value .. "...")
 	requests.run(function(done)
 		return M.find_reference(value, repository, done)
@@ -206,18 +207,23 @@ function M.open(value, opts)
 	value = vim.trim(value)
 	if value == "." then
 		open_current_branch()
-	elseif providers.is_reference(value) then
-		open_reference(value, opts and opts.repository, opts and opts.back)
-	else
-		local target, err = providers.resolve(value)
+		return
+	end
+
+	local back = opts and opts.back
+	requests.run(function(done)
+		return providers.find(value, { repository = opts and opts.repository }, done)
+	end, function(target, err, repository)
 		if not target then
-			notify.error(err or "Unsupported Atlas URL", { vim_notify = true })
+			notify.error(err or "Unsupported Atlas target", { vim_notify = true })
 		elseif not config.provider_options(target.provider) then
 			notify.error(providers[target.provider].name .. " is not configured", { vim_notify = true })
+		elseif repository and target.entity ~= "commit" then
+			open_reference(value, repository, back)
 		else
-			open_target(target, nil, opts and opts.back)
+			open_target(target, nil, back)
 		end
-	end
+	end)
 end
 
 return M

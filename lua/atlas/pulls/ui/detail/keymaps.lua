@@ -305,6 +305,7 @@ function M.register(buf)
 
 	M.remove(buf)
 	local general = items
+	local navigation = {}
 	utils.insert_if(
 		general,
 		item("ui.open_references", {
@@ -315,7 +316,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.next_panel_tab", {
 			index = 11,
 			opts = { nowait = true },
@@ -328,7 +329,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.previous_panel_tab", {
 			index = 10,
 			opts = { nowait = true },
@@ -341,7 +342,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.help", {
 			index = 100,
 			opts = { nowait = true, silent = true },
@@ -352,7 +353,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.toggle_panel", {
 			index = 12,
 			callback = function()
@@ -362,7 +363,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.close", {
 			index = 101,
 			opts = { nowait = true, silent = true },
@@ -394,7 +395,8 @@ function M.register(buf)
 	end)
 	registrations[buf] = {
 		{ group = "General", items = general, index = 1 },
-		{ group = "Custom", items = custom_items, index = 3 },
+		{ group = "Navigation", items = navigation, index = 2 },
+		{ group = "Custom", items = custom_items, index = 4 },
 	}
 	for _, registration in ipairs(registrations[buf]) do
 		help.register(registration.group, registration.items, { index = registration.index, buffer = buf })

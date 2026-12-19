@@ -536,17 +536,67 @@ function M.checkout_pr(pr, on_done)
 	return scope
 end
 
+-- Prefers the checkout the user is currently in, then the one mapped in repo_config.paths.
 ---@param repo_full_name string
----@param repo_url string|nil Web URL of the repository; one of the mapped checkout's remotes must match it
+---@param repo_url string|nil Web URL of the repository; one of the checkout's remotes must match it
 ---@param on_done fun(root: string|nil, err: string|nil, remote: string|nil)
----@return { cancel: fun() }|nil
+---@return { cancel: fun() }
 function M.resolve_repo_root(repo_full_name, repo_url, on_done)
-	local path, err = resolve_repo_path(repo_full_name, { require_existing = true })
-	if not path then
-		on_done(nil, err)
-		return nil
-	end
-	return matching_root(path, repo_full_name, repo_url, on_done)
+	local scope = requests.new()
+	scope.run(function(done)
+		return matching_root(nil, repo_full_name, repo_url, done)
+	end, function(root, _, remote)
+		if root then
+			on_done(root, nil, remote)
+			return
+		end
+
+		local path, err = resolve_repo_path(repo_full_name, { require_existing = true })
+		if not path then
+			on_done(nil, err)
+			return
+		end
+		scope.run(function(done)
+			return matching_root(path, repo_full_name, repo_url, done)
+		end, on_done)
+	end)
+	return scope
+end
+
+-- Finds the local clone of the repository and fetches the commit into it when it is missing.
+---@param repo_full_name string
+---@param repo_url string Web URL of the repository or one of its pages.
+---@param commit string
+---@param on_done fun(root: string|nil, err: string|nil) Neither is set when there is no local clone.
+---@return { cancel: fun() }
+function M.prepare_commit(repo_full_name, repo_url, commit, on_done)
+	local scope = requests.new()
+	scope.run(function(done)
+		return M.resolve_repo_root(repo_full_name, repo_url, done)
+	end, function(root, _, remote)
+		if not root then
+			on_done(nil, nil)
+			return
+		end
+		---@cast remote string
+
+		scope.run(function(done)
+			return git.check_commits(root, { commit }, done)
+		end, function(exists, check_err)
+			if not exists then
+				on_done(nil, check_err)
+			elseif exists[1] then
+				on_done(root, nil)
+			else
+				scope.run(function(done)
+					return git.fetch_refs(root, remote, { commit }, done)
+				end, function(ok, fetch_err)
+					on_done(ok and root or nil, fetch_err)
+				end)
+			end
+		end)
+	end)
+	return scope
 end
 
 ---@param root string

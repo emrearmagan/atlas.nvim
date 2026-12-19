@@ -81,6 +81,54 @@ describe("providers.resolve", function()
 			assert.are.equal(99, assert(providers.resolve(base .. "/actions/runs/99/job/5")).id)
 		end)
 
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve(base .. "/commit/1234e56"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("1234e56", target.id)
+			assert.are.equal("team/repo", target.repo_full_name)
+		end)
+
+		it("resolves references and commit hashes against a repository", function()
+			local repository = assert(providers.resolve(base .. "/pull/42"))
+			local target = assert(providers.reference("a3a632db", repository))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("a3a632db", target.id)
+			assert.are.equal(base .. "/commit/a3a632db", target.url)
+
+			local issue = assert(providers.reference("other/repo#7", repository, "issues"))
+			assert.are.equal("issue", issue.entity)
+			assert.are.equal("other/repo", issue.repo_full_name)
+			assert.are.equal(7, issue.id)
+
+			assert.are.equal("pr", assert(providers.reference("1234567", repository)).entity)
+			assert.is_nil(providers.resolve("a3a632db"))
+			assert.is_nil(providers.reference("!12", repository))
+			assert.is_nil(providers.reference("deadbeef", repository))
+		end)
+
+		it("finds URLs directly and references against the given repository", function()
+			local repository = assert(providers.resolve(base))
+			local found, used
+
+			providers.find(base .. "/pull/42", nil, function(target, _, context)
+				found, used = target, context
+			end)
+			assert.are.equal(42, found.id)
+			assert.is_nil(used)
+
+			providers.find("#7", { repository = repository, domain = "issues" }, function(target, _, context)
+				found, used = target, context
+			end)
+			assert.are.equal("issue", found.entity)
+			assert.are.equal(repository, used)
+
+			providers.find("https://example.com/x", { repository = repository }, function(target, err)
+				found, used = target, err
+			end)
+			assert.is_nil(found)
+			assert.is_not_nil(used)
+		end)
+
 		it("resolves repository pages with the discussion, release or branch they point to", function()
 			for _, case in ipairs({
 				{ "/issues", "issues" },
@@ -189,6 +237,19 @@ describe("providers.resolve", function()
 			assert.are.equal(99, target.id)
 		end)
 
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve(base .. "/-/commit/0123456"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("0123456", target.id)
+		end)
+
+		it("resolves !12 only as a merge request and commit hashes under /-/commit", function()
+			local repository = assert(providers.resolve(base))
+			assert.are.equal("pr", assert(providers.reference("!12", repository, "pulls")).entity)
+			assert.is_nil(providers.reference("!12", repository, "issues"))
+			assert.are.equal(base .. "/-/commit/a3a632db", assert(providers.reference("a3a632db", repository)).url)
+		end)
+
 		it("resolves project pages", function()
 			assert.are.equal("issues", assert(providers.resolve(base .. "/-/issues")).page)
 			assert.are.equal("pulls", assert(providers.resolve(base .. "/-/merge_requests")).page)
@@ -258,6 +319,19 @@ describe("providers.resolve", function()
 			assert.are.equal(5, target.id)
 		end)
 
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve(base .. "/commits/0123456"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("0123456", target.id)
+		end)
+
+		it("resolves #12 only as a pull request and commit hashes under /commits", function()
+			local repository = assert(providers.resolve(base))
+			assert.are.equal("pr", assert(providers.reference("#12", repository)).entity)
+			assert.is_nil(providers.reference("#12", repository, "issues"))
+			assert.are.equal(base .. "/commits/a3a632db", assert(providers.reference("a3a632db", repository)).url)
+		end)
+
 		it("resolves repository pages", function()
 			assert.are.equal("pulls", assert(providers.resolve(base .. "/pull-requests")).page)
 			assert.are.equal("branches", assert(providers.resolve(base .. "/branches")).page)
@@ -317,6 +391,13 @@ describe("providers.resolve", function()
 			assert.are.equal("platform/api", target.repo_full_name)
 			assert.are.equal(17, target.id)
 			assert.are.equal("https://dev.azure.com/acme/platform/_git/api", target.repository_url)
+		end)
+
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve("https://dev.azure.com/acme/platform/_git/api/commit/1234e56"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("platform/api", target.repo_full_name)
+			assert.are.equal("1234e56", target.id)
 		end)
 
 		it("keeps encoded repository names", function()

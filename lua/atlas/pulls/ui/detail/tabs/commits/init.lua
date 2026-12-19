@@ -10,6 +10,9 @@ local detail = require("atlas.pulls.ui.detail.state")
 local pipeline_api = require("atlas.pulls.pipelines")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
 local info = require("atlas.ui.popups.info")
+local picker_format = require("atlas.ui.picker.format")
+local help = require("atlas.ui.popups.help")
+local resolver = require("atlas.core.keymaps")
 
 local PADDING_X = 1
 local MAX_STATUS_COMMITS = 5
@@ -247,23 +250,6 @@ function M.open_in_browser(_pr, entry)
 	end
 end
 
----@param commit PullsCommit
----@return string[]
-local function format_commit_lines(commit)
-	local message = tostring(commit.message or ""):gsub("\r\n", "\n")
-	local lines = vim.split(message, "\n", { plain = true })
-	while #lines > 0 and vim.trim(lines[#lines]) == "" do
-		table.remove(lines)
-	end
-	table.insert(lines, "")
-
-	local author = (commit.author_nickname ~= "" and commit.author_nickname) or commit.author_name or "Unknown"
-	table.insert(lines, "Author: " .. tostring(author))
-	table.insert(lines, "Date: " .. utils.format_date(commit.date))
-	table.insert(lines, "Commit: " .. tostring(commit.hash or commit.short_hash or ""))
-	return lines
-end
-
 function M.show_details()
 	if not detail.win then
 		return
@@ -274,11 +260,13 @@ function M.show_details()
 		content = function(line)
 			local entry = detail.line_map[line]
 			if entry and entry.commit then
-				return {
-					title = " Commit " .. (entry.commit.short_hash or entry.commit.hash):sub(1, 8) .. " ",
-					lines = format_commit_lines(entry.commit),
-					filetype = "markdown",
-				}
+				local commit = entry.commit
+				return picker_format.commit({
+					hash = commit.hash,
+					message = commit.message,
+					author = (commit.author_nickname ~= "" and commit.author_nickname) or commit.author_name,
+					date = commit.date,
+				})
 			end
 		end,
 	})
@@ -297,8 +285,52 @@ function M.is_loading()
 	return false
 end
 
-function M.deactivate()
+local function open_commit_diff()
+	local pr, win = detail.current_pr, detail.win
+	if not pr or not win or not vim.api.nvim_win_is_valid(win) then
+		return
+	end
+
+	local entry = detail.line_map[vim.api.nvim_win_get_cursor(win)[1]]
+	if entry and entry.commit then
+		require("atlas.commands.open").open(entry.commit.hash, {
+			repository = require("atlas.providers").resolve(pr.link.html),
+		})
+		return
+	end
+
+	require("atlas.pulls.diff").open_pr(pr, nil, function(err)
+		if err then
+			notify.error("Unable to open diff: " .. tostring(err))
+		end
+	end)
+end
+
+---@param buf integer
+function M.activate(buf)
+	local keymap = resolver.resolve("pulls.open_diff")
+	if keymap == nil then
+		return
+	end
+
+	help.register("Commits", {
+		{
+			key = keymap.key,
+			desc = "Open commit diff",
+			index = 2,
+			opts = { nowait = true, silent = true },
+			callback = open_commit_diff,
+		},
+	}, { index = 3, buffer = buf })
+end
+
+---@param buf integer
+function M.deactivate(buf)
 	close_pin()
+	local keymap = resolver.resolve("pulls.open_diff")
+	if keymap then
+		help.remove("Commits", { { key = keymap.key } }, { buffer = buf })
+	end
 end
 
 return M

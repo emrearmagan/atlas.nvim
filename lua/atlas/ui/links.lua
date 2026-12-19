@@ -120,6 +120,31 @@ local function preview(link, done, width)
 	return { cancel = scope.cancel }
 end
 
+---@param target AtlasTarget
+---@param done fun(preview: AtlasPickerPreview|nil, err: string|nil)
+---@return { cancel: fun() }
+local function commit_preview(target, done)
+	local repo_full_name = target.repo_full_name
+	---@cast repo_full_name string
+	local commit = tostring(target.id)
+	local scope = request_scope.new()
+
+	scope.run(function(prepared)
+		return require("atlas.core.git.checkout").prepare_commit(repo_full_name, target.url, commit, prepared)
+	end, function(root, err)
+		if not root then
+			done(nil, err or ("No local clone of " .. repo_full_name))
+			return
+		end
+		scope.run(function(loaded)
+			return require("atlas.core.git").branch_commits(root, commit .. "^!", loaded)
+		end, function(commits, load_err)
+			done(commits and commits[1] and picker_format.commit(commits[1]), load_err)
+		end)
+	end)
+	return { cancel = scope.cancel }
+end
+
 ---@param win integer
 ---@return { url?: string, image?: boolean, reference?: string }|nil
 local function link_at_cursor(win)
@@ -163,6 +188,7 @@ local function show_preview(load)
 			title = { { content.title or "" } },
 			text = table.concat(content.lines, "\n"),
 			highlights = content.highlights,
+			filetype = content.filetype,
 		})
 	end)
 end
@@ -208,6 +234,13 @@ function M.preview_at_cursor(win, opts)
 		if not repository or not config.provider_options(repository.provider) then
 			return false
 		end
+		local resolved = providers.reference(link.reference, repository)
+		if resolved and resolved.entity == "commit" then
+			show_preview(function(done)
+				return commit_preview(resolved, done)
+			end)
+			return true
+		end
 		show_preview(function(done)
 			return open.find_reference(link.reference, repository, function(target, item, err)
 				if not target or not item then
@@ -234,6 +267,12 @@ function M.preview_at_cursor(win, opts)
 	local target = providers.resolve(url)
 	if not target or not config.provider_options(target.provider) then
 		return false
+	end
+	if target.entity == "commit" then
+		show_preview(function(done)
+			return commit_preview(target, done)
+		end)
+		return true
 	end
 	if target.entity ~= "pr" and target.entity ~= "issue" then
 		return false

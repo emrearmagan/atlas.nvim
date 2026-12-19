@@ -1042,7 +1042,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
 - `:Atlas search [provider|.]` - Search configured pull-request and issue providers; `.` searches the current repository's pull requests and issues, starting with the open ones
-- `:Atlas open [target|.]` - Open a provider URL, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
+- `:Atlas open [target|.]` - Open a provider URL, commit URL or hash, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
 - `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
