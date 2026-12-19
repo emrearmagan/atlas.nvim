@@ -16,7 +16,7 @@ local function open_diff(pr)
 	if not pr then
 		return
 	end
-	diff.open_pr(pr, function(err)
+	diff.open_pr(pr, nil, function(err)
 		if err then
 			notify.error("Unable to open diff: " .. tostring(err), { vim_notify = true })
 		end
@@ -130,7 +130,7 @@ function M.open(target)
 			return
 		end
 
-		diff.open_pr(pr, function(open_err)
+		diff.open_pr(pr, nil, function(open_err)
 			if open_err then
 				notify.error(open_err, { vim_notify = true })
 			end

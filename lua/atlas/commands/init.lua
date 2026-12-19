@@ -202,6 +202,14 @@ M.register({
 })
 
 M.register({
+	name = "blame",
+	description = "Open the pull request or commit that last changed the current line",
+	run = function()
+		require("atlas.commands.blame").run()
+	end,
+})
+
+M.register({
 	name = "pipelines",
 	usage = "pipelines [target|.]",
 	description = "Open branch, pull request, or build pipelines",
