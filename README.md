@@ -392,6 +392,14 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 }
 ```
 
+### OAuth sign-in
+
+Atlas keeps personal access tokens and the `gh` CLI as the default sign-in methods. Providers that support a browser sign-in can use OAuth instead.
+
+Set `providers.<id>.auth_method` to `"oauth"` and `providers.<id>.oauth.client_id` to the client id of your own OAuth application, then run `:Atlas auth <id>`. Atlas opens the provider's verification page and stores the token under `stdpath("data")/atlas-oauth` with owner-only permissions. Tokens refresh automatically when the provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the stored token, or `:Atlas auth` to see the current status.
+
+Atlas ships no OAuth client secret. Create your own OAuth application for each provider and use its public client id.
+
 ### Statusline
 
 Atlas shows its own statusline in its windows. You can turn it off or change what it shows.
@@ -1026,6 +1034,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas open [target|.]` - Open a provider URL, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
+- `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
 - `:Atlas logs` - Toggle Atlas logs
 - `:Atlas console` - Open the latest command output
