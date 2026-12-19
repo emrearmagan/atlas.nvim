@@ -6,6 +6,7 @@ local state = require("atlas.issues.ui.detail.tabs.conversation.state")
 local detail = require("atlas.issues.ui.detail.state")
 local threads = require("atlas.ui.components.threads")
 local view = require("atlas.ui.popups.view")
+local image = require("atlas.ui.image")
 local notify = require("atlas.core.notify")
 
 function M.reset()
@@ -87,12 +88,19 @@ function M.open_in_browser(_issue, entry)
 	end
 end
 
----@param _issue Issue
+---@param issue Issue
 ---@param entry IssuesConversationLine|nil
-function M.show_details(_issue, entry)
+function M.show_details(issue, entry)
 	local comment = entry and entry.comment
 	if entry and entry.item and comment and comment.body ~= "" then
-		view.open({ title = threads.header_chunks(entry.item), text = comment.body, filetype = "markdown" })
+		local buf, win = view.open({
+			title = threads.header_chunks(entry.item),
+			text = comment.body,
+			filetype = "markdown",
+		})
+		if detail.provider then
+			image.attach(buf, win, { provider = detail.provider.id, ref = issue.key })
+		end
 	end
 end
 

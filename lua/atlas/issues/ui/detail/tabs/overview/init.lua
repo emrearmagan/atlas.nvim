@@ -6,6 +6,8 @@ local utils = require("atlas.ui.shared.utils")
 local markdown = require("atlas.formats.markdown")
 local reactions = require("atlas.ui.shared.reactions")
 local view = require("atlas.ui.popups.view")
+local image = require("atlas.ui.image")
+local detail = require("atlas.issues.ui.detail.state")
 
 local view_mode = "markdown"
 
@@ -55,11 +57,14 @@ function M.render(_issue, details, width)
 	return content.lines, content.highlights, line_map
 end
 
----@param _issue Issue
+---@param issue Issue
 ---@param entry table|nil
-function M.show_details(_issue, entry)
+function M.show_details(issue, entry)
 	if entry and entry.kind == "description" then
-		view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
+		local buf, win = view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
+		if detail.provider then
+			image.attach(buf, win, { provider = detail.provider.id, ref = issue.key })
+		end
 	end
 end
 
