@@ -14,7 +14,7 @@ local function github_issue_icon(issue)
 		return icons.get("pin")
 	end
 
-	return utils.state_icon(issue.status_id)
+	return utils.state_icon(issue.status_category)
 end
 
 M.github = {
@@ -53,7 +53,7 @@ M.github = {
 		elseif column.key == "comments" then
 			return "AtlasTextMuted"
 		elseif column.key == "status" then
-			return utils.status_hl(issue, opts, utils.state_chip_hl(issue.status_id))
+			return utils.status_hl(issue, opts, utils.state_chip_hl(issue.status_category))
 		end
 
 		return utils.person_hl(issue, column.key)
@@ -72,7 +72,7 @@ M.gitlab = {
 		local label = string.format("#%d", issue.iid)
 
 		return {
-			icon = utils.state_icon(issue.status_id),
+			icon = utils.state_icon(issue.status_category),
 			name = label .. " " .. issue.title,
 			_key_label = label,
 			assignee = utils.person_value(issue.assignee, "Unassigned"),
@@ -87,11 +87,11 @@ M.gitlab = {
 		end
 
 		if column.key == "name" then
-			local icon, icon_hl = utils.state_icon(issue.status_id)
+			local icon, icon_hl = utils.state_icon(issue.status_category)
 			local spans = utils.key_title_highlights(context.text, row._key_label, "AtlasTextMuted")
 			return utils.highlight_match(spans, context.text, icon, icon_hl)
 		elseif column.key == "status" then
-			return utils.status_hl(issue, opts, utils.state_chip_hl(issue.status_id))
+			return utils.status_hl(issue, opts, utils.state_chip_hl(issue.status_category))
 		end
 
 		return utils.person_hl(issue, column.key)

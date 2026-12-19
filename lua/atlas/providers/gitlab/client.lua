@@ -51,12 +51,21 @@ local function gitlab_config()
 	return config.provider_options("gitlab") or {}
 end
 
+---@return boolean
+local function oauth_enabled()
+	return gitlab_config().auth_method == "oauth"
+end
+
 ---@return string|nil
 local function auth_error()
 	local cfg = gitlab_config()
-	local base_url = cfg.base_url
-	local token = cfg.token
-	if not base_url or base_url == "" or not token or token == "" then
+	if not cfg.base_url or cfg.base_url == "" then
+		return "Missing GitLab credentials in config"
+	end
+	if oauth_enabled() then
+		return nil
+	end
+	if not cfg.token or cfg.token == "" then
 		return "Missing GitLab credentials in config"
 	end
 	return nil
@@ -68,13 +77,70 @@ function M.base_url()
 	return (raw:gsub("/+$", ""))
 end
 
+---@param token string|nil OAuth access token.
 ---@return table<string, string>
-local function build_headers()
-	return {
-		["PRIVATE-TOKEN"] = tostring(gitlab_config().token or ""),
+local function build_headers(token)
+	local headers = {
 		["Content-Type"] = "application/json",
 		Accept = "application/json",
 	}
+	if token ~= nil then
+		headers.Authorization = "Bearer " .. token
+	else
+		headers["PRIVATE-TOKEN"] = tostring(gitlab_config().token or "")
+	end
+	return headers
+end
+
+---@return { job_id: integer, cancelled: boolean, inner: { cancel: fun() }|nil, cancel: fun() }
+local function auth_handle()
+	local handle = { job_id = -1, cancelled = false, inner = nil }
+	handle.cancel = function()
+		handle.cancelled = true
+		if handle.inner ~= nil then
+			pcall(handle.inner.cancel)
+		end
+	end
+	return handle
+end
+
+---@param handle { job_id: integer, cancelled: boolean, inner: { cancel: fun() }|nil, cancel: fun() }
+---@param start fun(headers: table<string, string>): { cancel: fun() }|nil
+---@param on_error fun(err: string)
+local function authorize(handle, start, on_error)
+	local function ready(headers)
+		if handle.cancelled then
+			return
+		end
+		local inner = start(headers)
+		if inner ~= nil then
+			handle.inner = inner
+		end
+	end
+
+	if not oauth_enabled() then
+		local err = auth_error()
+		if err ~= nil then
+			on_error(err)
+			return
+		end
+		ready(build_headers(nil))
+		return
+	end
+
+	local ensure_handle = require("atlas.providers.gitlab.oauth").ensure(function(token, err)
+		if handle.cancelled then
+			return
+		end
+		if token == nil then
+			on_error(err or "Not signed in to GitLab")
+			return
+		end
+		ready(build_headers(token))
+	end)
+	if handle.inner == nil then
+		handle.inner = ensure_handle
+	end
 end
 
 ---@return number
@@ -156,7 +222,13 @@ function M.download_image(url, ref, on_done)
 	end
 
 	local endpoint = string.format("%s/api/v4/projects/%s/uploads/%s/%s", base, M.url_encode(id), secret, file)
-	return http.download(endpoint, { ["PRIVATE-TOKEN"] = tostring(gitlab_config().token or "") }, on_done)
+	local handle = auth_handle()
+	authorize(handle, function(headers)
+		return http.download(endpoint, headers, on_done)
+	end, function(err)
+		on_done(nil, err)
+	end)
+	return handle
 end
 
 ---@param method string
@@ -167,13 +239,6 @@ end
 ---@param opts? { file?: string }
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.request(method, endpoint, data, on_done, ctx, opts)
-	local auth_err = auth_error()
-	if auth_err then
-		logger.logerror("GitLab auth missing", { error = auth_err })
-		on_done(nil, auth_err)
-		return nil
-	end
-
 	local payload
 	if type(data) == "table" then
 		local ok, encoded = pcall(vim.fn.json_encode, data)
@@ -189,44 +254,50 @@ function M.request(method, endpoint, data, on_done, ctx, opts)
 		payload = encoded
 	end
 
-	local file = opts and opts.file
-	local headers = build_headers()
-	if file then
-		headers["Content-Type"] = nil
-	end
+	local handle = auth_handle()
+	authorize(handle, function(headers)
+		local file = opts and opts.file
+		if file then
+			headers["Content-Type"] = nil
+		end
 
-	local message, log = log_request("GitLab request", { method = method, endpoint = endpoint }, ctx)
-	return http.curl_request(
-		method,
-		M.base_url() .. API_PATH .. endpoint,
-		headers,
-		payload,
-		function(result, err, status)
-			if type(result) == "table" and not vim.islist(result) then
-				local api_err = error_message(result.message) or error_message(result.error_description)
-				if api_err == nil and result.error ~= nil and result.error ~= vim.NIL then
-					api_err = tostring(result.error)
+		local message, log = log_request("GitLab request", { method = method, endpoint = endpoint }, ctx)
+		return http.curl_request(
+			method,
+			M.base_url() .. API_PATH .. endpoint,
+			headers,
+			payload,
+			function(result, err, status)
+				if type(result) == "table" and not vim.islist(result) then
+					local api_err = error_message(result.message) or error_message(result.error_description)
+					if api_err == nil and result.error ~= nil and result.error ~= vim.NIL then
+						api_err = tostring(result.error)
+					end
+					if api_err ~= nil then
+						logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = api_err }))
+						on_done(nil, api_err, status)
+						return
+					end
 				end
-				if api_err ~= nil then
-					logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = api_err }))
-					on_done(nil, api_err, status)
+
+				if err then
+					logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(err) }))
+					on_done(nil, err, status)
 					return
 				end
-			end
 
-			if err then
-				logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(err) }))
-				on_done(nil, err, status)
-				return
-			end
-
-			if method ~= "GET" then
-				M.clear_cache()
-			end
-			on_done(result, nil, status)
-		end,
-		{ file = file and { path = file, field = "file" } }
-	)
+				if method ~= "GET" then
+					M.clear_cache()
+				end
+				on_done(result, nil, status)
+			end,
+			{ file = file and { path = file, field = "file" } }
+		)
+	end, function(err)
+		logger.logerror("GitLab auth missing", { error = err })
+		on_done(nil, err)
+	end)
+	return handle
 end
 
 ---@param path string
@@ -246,28 +317,22 @@ end
 ---@param ctx? table
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.request_text(method, endpoint, on_done, ctx)
-	local auth_err = auth_error()
-	if auth_err then
-		logger.logerror("GitLab auth missing", { error = auth_err })
-		on_done(nil, auth_err)
-		return nil
-	end
-
-	local message, log = log_request("GitLab request", { method = method, endpoint = endpoint }, ctx)
-	return http.curl_text_request(
-		method,
-		M.base_url() .. API_PATH .. endpoint,
-		build_headers(),
-		nil,
-		function(result, err)
+	local handle = auth_handle()
+	authorize(handle, function(headers)
+		local message, log = log_request("GitLab request", { method = method, endpoint = endpoint }, ctx)
+		return http.curl_text_request(method, M.base_url() .. API_PATH .. endpoint, headers, nil, function(result, err)
 			if err then
 				logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(err) }))
 				on_done(nil, err)
 				return
 			end
 			on_done(result, nil)
-		end
-	)
+		end)
+	end, function(err)
+		logger.logerror("GitLab auth missing", { error = err })
+		on_done(nil, err)
+	end)
+	return handle
 end
 
 ---@param query string
@@ -276,32 +341,32 @@ end
 ---@param ctx? table
 ---@return { job_id: integer, cancel: fun() }|nil
 function M.graphql(query, variables, on_done, ctx)
-	local auth_err = auth_error()
-	if auth_err then
-		logger.logerror("GitLab auth missing", { error = auth_err })
-		on_done(nil, auth_err)
-		return nil
-	end
-
 	local payload = vim.fn.json_encode({ query = query, variables = variables or vim.empty_dict() })
-	local message, log = log_request("GitLab GraphQL", { transport = "graphql" }, ctx)
-	return http.curl_request("POST", M.base_url() .. "/api/graphql", build_headers(), payload, function(result, err)
-		if type(result) == "table" and type(result.errors) == "table" and #result.errors > 0 then
-			local graphql_err = tostring(result.errors[1].message or "GraphQL error")
-			logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = graphql_err }))
-			on_done(nil, graphql_err)
-			return
-		end
-		if err then
-			logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(err) }))
-			on_done(nil, err)
-			return
-		end
-		if query:match("^%s*mutation") then
-			M.clear_cache()
-		end
-		on_done(type(result) == "table" and result.data or nil, nil)
+	local handle = auth_handle()
+	authorize(handle, function(headers)
+		local message, log = log_request("GitLab GraphQL", { transport = "graphql" }, ctx)
+		return http.curl_request("POST", M.base_url() .. "/api/graphql", headers, payload, function(result, err)
+			if type(result) == "table" and type(result.errors) == "table" and #result.errors > 0 then
+				local graphql_err = tostring(result.errors[1].message or "GraphQL error")
+				logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = graphql_err }))
+				on_done(nil, graphql_err)
+				return
+			end
+			if err then
+				logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(err) }))
+				on_done(nil, err)
+				return
+			end
+			if query:match("^%s*mutation") then
+				M.clear_cache()
+			end
+			on_done(type(result) == "table" and result.data or nil, nil)
+		end)
+	end, function(err)
+		logger.logerror("GitLab auth missing", { error = err })
+		on_done(nil, err)
 	end)
+	return handle
 end
 
 ---@param endpoint string Endpoint without pagination parameters.

@@ -80,8 +80,8 @@ require("atlas").setup({})
 - `git` and `curl` 7.83+ on `$PATH`
 - Jira: Jira Cloud REST API v3 (`*.atlassian.net`) or Jira Server REST API v2
 - Bitbucket: Bitbucket Cloud REST API 2.0 (`api.bitbucket.org`)
-- GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`
-- GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope
+- GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`, or browser OAuth with your own OAuth app
+- GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope, or browser OAuth (GitLab 17.9+)
 - Azure DevOps: Personal Access Token (`dev.azure.com`)
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
@@ -344,6 +344,10 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     ---@type AtlasGitHubConfig
     github = {
       -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
+      -- Sign in through the browser with an OAuth app that has device flow
+      -- enabled, then run :Atlas auth github. The gh CLI still runs the requests.
+      -- auth_method = "oauth",
+      -- oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
@@ -353,6 +357,13 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
       -- Personal Access Token with `api` scope:
       -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
       token = vim.env.GITLAB_TOKEN,
+      -- Or sign in through the browser: set auth_method = "oauth" and the
+      -- client id of a public (non-confidential) GitLab OAuth application (Atlas
+      -- never uses the secret) with the api scope and Device authorization grant
+      -- enabled, then run :Atlas auth gitlab. Requires GitLab 17.9+. The form
+      -- requires a redirect URI but the device flow never uses it; any valid URI works.
+      -- auth_method = "oauth",
+      -- oauth = { client_id = vim.env.ATLAS_GITLAB_CLIENT_ID },
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
@@ -391,6 +402,14 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
   issues = { },
 }
 ```
+
+### OAuth sign-in
+
+Atlas keeps personal access tokens and the `gh` CLI as the default sign-in methods. Providers that support a browser sign-in can use OAuth instead.
+
+Set `providers.<id>.auth_method` to `"oauth"` and `providers.<id>.oauth.client_id` to the client id of your own OAuth application, then run `:Atlas auth <id>`. Atlas opens the provider's verification page and stores the token under `stdpath("data")/atlas-oauth` with owner-only permissions. Tokens refresh automatically when the provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the stored token, or `:Atlas auth` to see the current status.
+
+Atlas ships no OAuth client secret. Create your own OAuth application for each provider and use its public client id.
 
 ### Statusline
 
@@ -1018,6 +1037,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas issues [provider|.]` - Open an issue provider dashboard; `.` uses the current repository's provider
 - `:Atlas review [pull-request-url|number|.]` - Review a pull request with the configured diff viewer; without an argument, pick one from the current repository; `.` reviews the current branch's pull request
 - `:Atlas diff [ref|base...head]` - Open a Git range with the configured diff viewer; a single ref compares it with your working tree, no argument shows your uncommitted changes
+- `:Atlas blame` - Open the diff of the pull request that last changed the current line, or of the commit when there is no pull request
 - `:Atlas pipelines [target|.]` - Open pipelines by branch name, PR URL or number, or build URL; `.` uses the current branch
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
@@ -1025,6 +1045,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas open [target|.]` - Open a provider URL, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
+- `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
 - `:Atlas logs` - Toggle Atlas logs
 - `:Atlas console` - Open the latest command output

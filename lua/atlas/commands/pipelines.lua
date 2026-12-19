@@ -81,7 +81,7 @@ local function open_target(target, branch)
 			}
 		end
 		pipelines.open({
-			provider = target.provider,
+			provider = target.provider --[[@as AtlasPullsProviderId]],
 			repo_full_name = assert(target.repo_full_name),
 			target = assert(pipeline_target),
 		}, provider)

@@ -1,3 +1,5 @@
 ---@class AtlasGitLabConfig : AtlasProviderConfig
 ---@field base_url string
----@field token string
+---@field token string|nil Personal access token, or nil when auth_method is "oauth".
+---@field auth_method "token"|"oauth"|nil Authentication method; defaults to "token".
+---@field oauth AtlasOAuthConfig|nil OAuth device flow settings.

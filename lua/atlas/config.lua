@@ -114,6 +114,10 @@
 
 -- Configs
 
+---@class AtlasOAuthConfig
+---@field client_id string OAuth application client id.
+---@field scopes string[]|nil Requested scopes; provider defaults when unset.
+
 ---@class AtlasProvidersConfig
 ---@field azure AtlasAzureConfig|nil
 ---@field bitbucket AtlasBitbucketConfig|nil
