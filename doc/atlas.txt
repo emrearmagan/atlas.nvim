@@ -71,7 +71,7 @@ REQUIREMENTS                                               *atlas-requirements*
 
   - Neovim 0.10+
   - `git` and `curl` 7.83+ on `$PATH`
-  - For GitHub: the `gh` CLI, authenticated via `gh auth login`
+  - For GitHub: the `gh` CLI, authenticated via `gh auth login`, or browser OAuth with your own OAuth app
   - For Bitbucket: Bitbucket Cloud API token (`api.bitbucket.org`)
   - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope
   - For Azure DevOps: Personal Access Token (`dev.azure.com`)
@@ -109,6 +109,10 @@ up and what's missing.
       ---@type AtlasGitHubConfig
       github = {
         -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
+        -- Sign in through the browser with an OAuth app that has device flow
+        -- enabled, then run :Atlas auth github. The gh CLI still runs the requests.
+        -- auth_method = "oauth",
+        -- oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
       ---@type AtlasGitLabConfig

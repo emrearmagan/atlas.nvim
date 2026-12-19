@@ -48,6 +48,36 @@ local function check_https_url(url, label)
 	end
 end
 
+---@param id string
+---@param id AtlasProviderId
+---@param label string
+local function check_oauth(id, label)
+	local provider = providers[id]
+	local capabilities = provider and provider.capabilities
+	local oauth = capabilities and capabilities.oauth
+	if oauth == nil then
+		vim.health.warn(label .. " OAuth is not available")
+		return
+	end
+
+	local source, err = oauth.source()
+	if source == nil then
+		vim.health.error(label .. " OAuth is misconfigured", { err })
+		return
+	end
+
+	local token = oauth.token()
+	if require("atlas.core.oauth").valid(token) then
+		vim.health.ok(string.format("%s OAuth token valid for %s", label, source.host))
+	elseif token ~= nil and token.refresh_token ~= nil then
+		vim.health.warn(string.format("%s OAuth token expired; Atlas refreshes it on the next request", label))
+	else
+		vim.health.warn(string.format("%s OAuth is configured but not signed in", label), {
+			"Run: :Atlas auth " .. id,
+		})
+	end
+end
+
 ---@param id AtlasProviderId
 local function check_provider_views(id)
 	local provider = providers[id]
@@ -132,6 +162,12 @@ local function check_github()
 		return
 	end
 	vim.health.ok("gh CLI found")
+
+	local provider = config.provider_options("github")
+	if provider.auth_method == "oauth" then
+		check_oauth("github", "GitHub")
+		return
+	end
 
 	local hostname = providers.github.hostname()
 	local result = vim.system({ "gh", "auth", "status", "--hostname", hostname }, { text = true }):wait(5000)

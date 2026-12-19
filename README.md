@@ -80,7 +80,7 @@ require("atlas").setup({})
 - `git` and `curl` 7.83+ on `$PATH`
 - Jira: Jira Cloud REST API v3 (`*.atlassian.net`) or Jira Server REST API v2
 - Bitbucket: Bitbucket Cloud REST API 2.0 (`api.bitbucket.org`)
-- GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`
+- GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`, or browser OAuth with your own OAuth app
 - GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope
 - Azure DevOps: Personal Access Token (`dev.azure.com`)
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
@@ -344,6 +344,10 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     ---@type AtlasGitHubConfig
     github = {
       -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
+      -- Sign in through the browser with an OAuth app that has device flow
+      -- enabled, then run :Atlas auth github. The gh CLI still runs the requests.
+      -- auth_method = "oauth",
+      -- oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
