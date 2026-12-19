@@ -948,7 +948,7 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         notes, locally saved reviewed file marks, or locally starred items.
 
 :Atlas logs
-        Toggle the Atlas log buffer.
+        Open the Atlas log file. On Neovim 0.13+, `:log atlas` opens it too.
 
 :Atlas console
         Open the latest command output.

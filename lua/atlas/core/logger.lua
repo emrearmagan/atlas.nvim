@@ -1,11 +1,14 @@
 local M = {}
 
-local LOG_FILE_NAME = "atlas.log"
----@alias AtlasLogLevel "DEBUG"|"INFO"|"WARN"|"ERROR"
+M.path = vim.fs.joinpath(vim.fn.stdpath("log"), "atlas.log")
 
-local function now_iso()
-	return os.date("%Y-%m-%dT%H:%M:%S")
-end
+---@alias AtlasLogLevel "INFO"|"WARN"|"ERROR"
+---@type table<integer, AtlasLogLevel>
+local LEVEL_NAMES = {
+	[vim.log.levels.INFO] = "INFO",
+	[vim.log.levels.WARN] = "WARN",
+	[vim.log.levels.ERROR] = "ERROR",
+}
 
 ---@param s string
 ---@return string
@@ -50,11 +53,6 @@ local function context_suffix(context)
 	return " | " .. table.concat(parts, ", ")
 end
 
-local function log_path()
-	local dir = vim.fn.stdpath("state")
-	return dir .. "/" .. LOG_FILE_NAME
-end
-
 local function enforce_max_size(path)
 	local max_bytes = 1024 * 1024
 
@@ -87,21 +85,46 @@ end
 ---@param level AtlasLogLevel
 ---@param message any
 ---@param context table|nil
+---@return string
+local function format(level, message, context)
+	return string.format(
+		"%s [%s] %s%s\n",
+		os.date("%Y-%m-%dT%H:%M:%S"),
+		level,
+		to_text(message),
+		context_suffix(context)
+	)
+end
+
+vim.fn.mkdir(vim.fs.dirname(M.path), "p")
+enforce_max_size(M.path)
+
+local log = vim.log.new
+	and vim.log.new({
+		name = "atlas",
+		level = vim.log.levels.INFO,
+		format_func = function(min_level, level, message, context)
+			if level < min_level then
+				return nil
+			end
+			return format(LEVEL_NAMES[level], message, context)
+		end,
+	})
+
+---@param level AtlasLogLevel
+---@param message any
+---@param context table|nil
 local function write(level, message, context)
-	local line = string.format("%s [%s] %s%s", now_iso(), level, to_text(message), context_suffix(context))
-	local path = log_path()
-
-	local function do_write()
-		enforce_max_size(path)
-		vim.fn.writefile({ line }, path, "a")
-	end
-
-	if vim.in_fast_event() then
-		vim.schedule(do_write)
+	if log ~= nil then
+		log[level:lower()](message, context)
 		return
 	end
 
-	do_write()
+	local file = io.open(M.path, "a")
+	if file then
+		file:write(format(level, message, context))
+		file:close()
+	end
 end
 
 ---@param message any
@@ -122,19 +145,10 @@ function M.logerror(message, context)
 	write("ERROR", message, context)
 end
 
----@return string[]
-function M.read_lines()
-	local path = log_path()
-	if vim.fn.filereadable(path) == 0 then
-		return {}
-	end
-	return vim.fn.readfile(path)
-end
-
 function M.clear()
-	local path = log_path()
-	if vim.fn.filereadable(path) == 1 then
-		vim.fn.delete(path)
+	local file = io.open(M.path, "w")
+	if file then
+		file:close()
 	end
 end
 

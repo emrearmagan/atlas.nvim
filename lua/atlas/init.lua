@@ -28,7 +28,6 @@ function M.setup(opts)
 	})
 
 	require("atlas.commands").setup()
-	logger.clear()
 end
 
 ---@param domain "pulls"|"issues"

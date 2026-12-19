@@ -1047,7 +1047,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
 - `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
-- `:Atlas logs` - Toggle Atlas logs
+- `:Atlas logs` - Open the Atlas log file (on Neovim 0.13+ also `:log atlas`)
 - `:Atlas console` - Open the latest command output
 
 ## Events

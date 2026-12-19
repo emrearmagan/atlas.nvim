@@ -315,9 +315,10 @@ M.register({
 
 M.register({
 	name = "logs",
-	description = "Toggle Atlas logs",
+	description = "Open the Atlas log file",
 	run = function()
-		require("atlas.ui.logs").toggle()
+		vim.cmd("botright split " .. vim.fn.fnameescape(require("atlas.core.logger").path))
+		vim.cmd.normal({ args = { "G" }, bang = true })
 	end,
 })
 
