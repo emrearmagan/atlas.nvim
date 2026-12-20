@@ -707,4 +707,29 @@ function M.create_pr(opts, on_done)
 	return submit()
 end
 
+---@param repo_full_name string
+---@param sha string
+---@param on_done fun(id: integer|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_commit_pull(repo_full_name, sha, on_done)
+	local endpoint =
+		string.format("/projects/%s/repository/commits/%s/merge_requests", service.url_encode(repo_full_name), sha)
+	return service.request("GET", endpoint, nil, function(result, err)
+		if err then
+			on_done(nil, err)
+			return
+		end
+
+		local requests = json.safe_table(result)
+		local request = requests[1]
+		for _, item in ipairs(requests) do
+			if item.state == "merged" then
+				request = item
+				break
+			end
+		end
+		on_done(request and request.iid, nil)
+	end, { action = "Fetch commit merge request", project_path = repo_full_name, sha = sha })
+end
+
 return M

@@ -202,6 +202,14 @@ M.register({
 })
 
 M.register({
+	name = "blame",
+	description = "Open the pull request or commit that last changed the current line",
+	run = function()
+		require("atlas.commands.blame").run()
+	end,
+})
+
+M.register({
 	name = "pipelines",
 	usage = "pipelines [target|.]",
 	description = "Open branch, pull request, or build pipelines",
@@ -271,6 +279,29 @@ M.register({
 	end,
 	run = function(args)
 		return require("atlas.commands.clear").run(args[1] and args[1]:lower() or nil)
+	end,
+})
+
+M.register({
+	name = "auth",
+	usage = "auth [provider|logout provider]",
+	description = "Sign in to a provider with OAuth",
+	choices = function()
+		local choices = { { args = {}, description = "Show OAuth sign-in status" } }
+		local providers = require("atlas.providers")
+		for _, id in ipairs(require("atlas.commands.auth").providers()) do
+			table.insert(choices, {
+				args = { id },
+				description = "Sign in to " .. (providers[id] and providers[id].name or id),
+			})
+		end
+		return choices
+	end,
+	complete = function(arglead, args)
+		return require("atlas.commands.auth").complete(arglead, args)
+	end,
+	run = function(args)
+		return require("atlas.commands.auth").run(args)
 	end,
 })
 

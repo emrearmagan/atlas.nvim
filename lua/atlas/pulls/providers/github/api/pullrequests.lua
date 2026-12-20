@@ -886,4 +886,28 @@ function M.fetch_merge_message(pr, method, on_done)
 	})
 end
 
+---@param repo_full_name string
+---@param sha string
+---@param on_done fun(id: integer|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_commit_pull(repo_full_name, sha, on_done)
+	local endpoint = string.format("repos/%s/commits/%s/pulls", repo_full_name, sha)
+	return cli.api("GET", endpoint, function(result, err)
+		if err then
+			on_done(nil, err)
+			return
+		end
+
+		local pulls = json.safe_table(result)
+		local pull = pulls[1]
+		for _, item in ipairs(pulls) do
+			if json.nilify(item.merged_at) then
+				pull = item
+				break
+			end
+		end
+		on_done(pull and pull.number, nil)
+	end, { action = "Fetch commit pull request", repo = repo_full_name, sha = sha })
+end
+
 return M

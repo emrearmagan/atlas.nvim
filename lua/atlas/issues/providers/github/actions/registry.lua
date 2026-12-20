@@ -9,6 +9,7 @@
 local actions = require("atlas.issues.actions")
 local utils = require("atlas.issues.actions.utils")
 local icons = require("atlas.ui.shared.icons")
+local layout = require("atlas.issues.ui.layouts.utils")
 local picker = require("atlas.ui.picker")
 local notify = require("atlas.core.notify")
 local cli = require("atlas.providers.github.client")
@@ -58,7 +59,7 @@ local function close_available(ctx)
 	if ctx.issue == nil then
 		return false, "No issue selected"
 	end
-	return assert(ctx.issue).status_id ~= "closed", "Issue is already closed"
+	return assert(ctx.issue).status_category ~= "done", "Issue is already closed"
 end
 
 ---@param ctx AtlasIssueActionContext
@@ -84,7 +85,7 @@ local function reopen_available(ctx)
 	if ctx.issue == nil then
 		return false, "No issue selected"
 	end
-	return assert(ctx.issue).status_id == "closed", "Issue is not closed"
+	return assert(ctx.issue).status_category == "done", "Issue is not closed"
 end
 
 ---@param ctx AtlasIssueActionContext
@@ -129,8 +130,52 @@ end
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function transition(ctx, done)
 	local issue = assert(ctx.issue)
-	local action = issue.status_id == "closed" and "reopen" or "close"
-	return actions.run(action, ctx, done)
+	---@cast issue GitHubIssue
+	local toggle = issue.status_category == "done" and "reopen" or "close"
+	if cli.is_enterprise_server() then
+		return actions.run(toggle, ctx, done)
+	end
+
+	notify.loading("Loading statuses...")
+	return issues_api.list_statuses(issue.repo_full_name, function(statuses, err)
+		notify.clear()
+		if not statuses then
+			notify.error(err or "Failed to fetch issue statuses")
+			done(nil, err)
+			return
+		end
+		if #statuses == 0 then
+			actions.run(toggle, ctx, done)
+			return
+		end
+
+		picker.select({
+			title = "Status of " .. issue.key,
+			items = vim.tbl_filter(function(status)
+				return status.key ~= "duplicate"
+			end, statuses),
+			format_item = function(status)
+				local icon, icon_hl = layout.state_icon(status.category)
+				return icon .. " " .. status.name, { { icon .. " ", icon_hl }, { status.name } }
+			end,
+			on_select = function(status)
+				if not status then
+					done(nil, nil)
+					return
+				end
+				notify.loading("Setting status...")
+				issues_api.set_status(issue, status.id, function(ok, set_err)
+					if not ok then
+						notify.error(set_err or "Setting the status failed")
+						done(nil, set_err)
+						return
+					end
+					notify.success(string.format("%s is %s", issue.key, status.name), { timeout = 1200 })
+					done({ issue_key = issue.key }, nil)
+				end)
+			end,
+		})
+	end)
 end
 
 ---@param ctx AtlasIssueActionContext

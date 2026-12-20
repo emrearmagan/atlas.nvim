@@ -73,8 +73,8 @@ end
 ---@return string, AtlasPickerChunk[]
 function M.issue_item(issue)
 	local icon, icon_hl = issue_layout.type_icon(issue)
-	if issue.status_id == "closed" then
-		icon, icon_hl = issue_layout.state_icon(issue.status_id)
+	if issue.status_category == "done" then
+		icon, icon_hl = issue_layout.state_icon(issue.status_category)
 	end
 	return item_row(icon, icon_hl, issue.key, issue.title, issue.reporter, issue.updated_at)
 end

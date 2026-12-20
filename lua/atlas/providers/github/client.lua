@@ -76,6 +76,22 @@ function M.is_enterprise_server()
 	return M.hostname() ~= DEFAULT_HOST
 end
 
+---@return boolean
+local function oauth_enabled()
+	return (config.provider_options("github") or {}).auth_method == "oauth"
+end
+
+---gh reads GH_TOKEN for github.com, ghe.com tenants, and github.localhost, and
+---GH_ENTERPRISE_TOKEN for every other host.
+---@param host string
+---@return string
+local function token_env(host)
+	if host == DEFAULT_HOST or host == "github.localhost" or host:match("%.ghe%.com$") ~= nil then
+		return "GH_TOKEN"
+	end
+	return "GH_ENTERPRISE_TOKEN"
+end
+
 ---@return number
 local function cache_ttl()
 	local options = config.provider_options("github") or {}
@@ -129,8 +145,9 @@ end
 ---@param parse_json boolean
 ---@param callback fun(result: any, err: string|nil, status?: integer)
 ---@param ctx table|nil
+---@param token string|nil OAuth access token.
 ---@return { job_id: integer, cancel: fun() }|nil
-local function run(args, parse_json, callback, ctx)
+local function exec(args, parse_json, callback, ctx, token)
 	local hostname = M.hostname()
 	local log = vim.tbl_extend("keep", {}, ctx or {})
 	log.hostname = hostname
@@ -194,7 +211,12 @@ local function run(args, parse_json, callback, ctx)
 		end)
 	end
 
-	local started, handle = pcall(vim.system, cmd, { text = true, env = { GH_HOST = hostname } }, on_exit)
+	local env = { GH_HOST = hostname }
+	if token ~= nil then
+		env[token_env(hostname)] = token
+	end
+
+	local started, handle = pcall(vim.system, cmd, { text = true, env = env }, on_exit)
 	if not started then
 		logger.logerror(message .. " failed", vim.tbl_extend("force", {}, log, { error = tostring(handle) }))
 		vim.schedule(function()
@@ -212,6 +234,53 @@ local function run(args, parse_json, callback, ctx)
 			end)
 		end,
 	}
+end
+
+---@param args string[]
+---@param parse_json boolean
+---@param callback fun(result: any, err: string|nil, status?: integer)
+---@param ctx table|nil
+---@return { job_id: integer, cancel: fun() }|nil
+local function run(args, parse_json, callback, ctx)
+	if not oauth_enabled() then
+		return exec(args, parse_json, callback, ctx)
+	end
+
+	local cancelled = false
+	local inner
+	local handle = {
+		job_id = -1,
+		cancel = function()
+			cancelled = true
+			if inner ~= nil then
+				inner.cancel()
+			end
+		end,
+	}
+
+	local ensure_handle = require("atlas.providers.github.oauth").ensure(function(token, err)
+		if cancelled then
+			return
+		end
+		if token == nil then
+			logger.logerror("GitHub OAuth token failed", vim.tbl_extend("force", {}, ctx or {}, { error = err }))
+			vim.schedule(function()
+				if not cancelled then
+					callback(nil, err)
+				end
+			end)
+			return
+		end
+		local process = exec(args, parse_json, callback, ctx, token)
+		if process ~= nil then
+			inner = process
+			handle.job_id = process.job_id
+		end
+	end)
+	if inner == nil then
+		inner = ensure_handle
+	end
+	return handle
 end
 
 function M.gh(args, callback, ctx)
@@ -233,6 +302,21 @@ function M.download_image(url, _ref, on_done)
 	end
 
 	local scope = request_scope.new()
+	if oauth_enabled() then
+		scope.run(function(done)
+			return require("atlas.providers.github.oauth").ensure(done)
+		end, function(token, err)
+			if not token then
+				on_done(nil, err)
+				return
+			end
+			scope.run(function(done)
+				return http.download(url, { Authorization = "Bearer " .. token }, done)
+			end, on_done)
+		end)
+		return scope
+	end
+
 	scope.run(function(done)
 		return M.gh_text({ "auth", "token" }, done, { action = "Load image token" })
 	end, function(token, err)
