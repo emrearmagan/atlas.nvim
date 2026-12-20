@@ -96,10 +96,10 @@ end
 local function review_fields_gql()
 	return string.format(
 		[[
-  latestReviews(first: 100) {
+  latestReviews(first: 10) {
     nodes { state author { login ... on User { id name } ... on Bot { id } } }
   }
-  reviewRequests(first: 100) {
+  reviewRequests(first: 10) {
     nodes { requestedReviewer { %s } }
   }]],
 		reviews_api.reviewer_fields()
