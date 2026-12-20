@@ -268,7 +268,7 @@ end
 local function create()
 	state.previous_win = vim.api.nvim_get_current_win()
 	state.buf = utils.buffer.create("Atlas Pulls", "atlas-ui.dashboard")
-	state.listed = config.options.ui.listed_buffer == true
+	state.listed = config.options.buffer.listed == true
 	vim.api.nvim_set_option_value("buflisted", state.listed, { buf = state.buf })
 	vim.cmd("tabnew")
 	local tab = vim.api.nvim_get_current_tabpage()

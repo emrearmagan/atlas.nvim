@@ -3,6 +3,7 @@ local review_actions = require("atlas.pulls.actions.review")
 local code_preview = require("atlas.ui.components.code_preview")
 local detail_window = require("atlas.pulls.ui.detail.window")
 local diff = require("atlas.core.git.diff")
+local git = require("atlas.core.git")
 local icons = require("atlas.ui.shared.icons")
 local note_editor = require("atlas.pulls.notes.ui.editor")
 local notes = require("atlas.pulls.notes")
@@ -102,17 +103,22 @@ local function selection_preview(selection)
 	})
 end
 
+---@param session AtlasDiffSessionInternal
+---@param file AtlasDiffFile
+---@return PullsFileCommentPosition
+local function file_position(session, file)
+	-- TODO: In commit views this is the commit's old_path. A file renamed there but added in the PR sends a
+	-- path the PR doesn't know, so providers may reject it. Line comments already handle this in selection().
+	return { path = file.path, old_path = file.old_path, commit_hash = session.full_range.head_revision }
+end
+
 ---@param context AtlasDiffActionContext
 ---@param provider string
 ---@return { inline?: PullsInlineCommentPosition, file?: PullsFileCommentPosition, pending?: boolean, preview?: AtlasEditorPreview, initial_text?: string, kind?: "suggestion" }
 local function comment_draft(context, provider)
 	local draft = { pending = context.pending }
-	local file = context.file
-	if file then
-		-- TODO: In commit views this is the commit's old_path. A file renamed there but added in the PR sends a
-		-- path the PR doesn't know, so providers may reject it. Line comments already handle this in selection().
-		draft.file =
-			{ path = file.path, old_path = file.old_path, commit_hash = context.session.full_range.head_revision }
+	if context.file then
+		draft.file = file_position(context.session, context.file)
 		return draft
 	end
 
@@ -187,6 +193,10 @@ M.add_note = {
 		if not context.session.notes then
 			return false, "Notes are unavailable"
 		end
+		local file = context.file
+		if file then
+			return file.status ~= "deleted" and not file.binary, "Notes are unavailable on deleted or binary files"
+		end
 		local selection = context.selection
 		return selection ~= nil and selection.side == "RIGHT" and selection.inline.to ~= nil,
 			"Notes are only available on the new side of the diff"
@@ -194,27 +204,54 @@ M.add_note = {
 	run = function(context, on_done)
 		local session = context.session
 		local data = assert(session.notes)
-		local selection = assert(context.selection)
-		local last = assert(selection.inline.to)
-		local start_line = selection.inline.start_to or last
-		local note_context = selection_context(selection)
-		note_context.start_line = note_context.start_line + start_line - selection.first
-		note_editor.create(data.target, {
-			file_path = selection.file.path,
-			commit = session.full_range.head_revision,
-			start_line = start_line,
-			end_line = last,
-			body = "",
-			context = note_context,
-		}, function(note, err)
-			if not note then
-				notify.error(err)
+
+		---@param input AtlasNoteInput
+		local function create(input)
+			note_editor.create(data.target, input, function(note, err)
+				if not note then
+					notify.error(err)
+					return
+				end
+
+				session:put_note(note)
+				notify.success("Note added", { timeout = 1200 })
+				on_done({ changed_pr = false }, nil)
+			end)
+		end
+
+		---@param commit string
+		local function add(commit)
+			if context.file then
+				create({ file_path = context.file.path, commit = commit, body = "" })
 				return
 			end
 
-			session:put_note(note)
-			notify.success("Note added", { timeout = 1200 })
-			on_done({ changed_pr = false }, nil)
+			local selection = assert(context.selection)
+			local last = assert(selection.inline.to)
+			local start_line = selection.inline.start_to or last
+			local note_context = selection_context(selection)
+			note_context.start_line = note_context.start_line + start_line - selection.first
+			create({
+				file_path = selection.file.path,
+				commit = commit,
+				start_line = start_line,
+				end_line = last,
+				body = "",
+				context = note_context,
+			})
+		end
+
+		local range = session.full_range
+		if range.head_revision then
+			add(range.head_revision)
+			return true
+		end
+		git.snapshot(range.root, function(commit, err)
+			if not commit then
+				notify.error(err)
+				return
+			end
+			add(commit)
 		end)
 		return true
 	end,
@@ -253,6 +290,28 @@ note_actions.add_comment = {
 			return false
 		end
 
+		local function submit(draft)
+			shared.draft = draft
+			action_runner.run(shared_action("add_comment", shared), shared, function(comment, comment_err)
+				if not comment or comment_err or session.closed then
+					return
+				end
+
+				local deleted, delete_err = notes.delete(data.target, note.id)
+				if not deleted then
+					notify.error(delete_err)
+				else
+					session:remove_note(note)
+				end
+				on_done(comment, nil)
+			end)
+		end
+
+		if not position.start_line then
+			submit({ file = file_position(session, file), pending = context.pending, initial_text = note.body })
+			return true
+		end
+
 		request_scope.new().all({
 			old = function(done)
 				if file.status == "added" then
@@ -289,6 +348,8 @@ note_actions.add_comment = {
 			end
 
 			local first, last = position.start_line, position.end_line
+			---@cast first integer
+			---@cast last integer
 			---@type AtlasDiffSelection
 			local selection = {
 				file = file,
@@ -306,26 +367,12 @@ note_actions.add_comment = {
 					commit_hash = session.full_range.head_revision,
 				},
 			}
-			shared.draft = {
+			submit({
 				inline = selection.inline,
 				preview = selection_preview(selection),
 				pending = context.pending,
 				initial_text = note.body,
-			}
-
-			action_runner.run(shared_action("add_comment", shared), shared, function(comment, comment_err)
-				if not comment or comment_err or session.closed then
-					return
-				end
-
-				local deleted, delete_err = notes.delete(data.target, note.id)
-				if not deleted then
-					notify.error(delete_err)
-				else
-					session:remove_note(note)
-				end
-				on_done(comment, nil)
-			end)
+			})
 		end)
 		return true
 	end,

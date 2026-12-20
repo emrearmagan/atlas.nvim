@@ -112,14 +112,14 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 
 ### Notes
 
-Notes let you leave something on a diff without posting it to the pull request. Each note is attached to a file and line and can be an `ISSUE`, `SUGGESTION`, `NOTE`, or `PRAISE`.
+Notes let you leave something on the diff of a pull request or branch without posting it. Each note is attached to a file, or to lines in it, and can be an `ISSUE`, `SUGGESTION`, `NOTE`, or `PRAISE`. Add a file note from the file explorer. `:Atlas export notes` copies them as a Markdown list.
 
 <img alt="notes" src="https://github.com/user-attachments/assets/ab7b054f-5c41-4b37-bb9b-a6a36ca8a86e" />
 
 <details>
 <summary><strong>Script and integration</strong></summary>
 
-For scripts, use `bin/atlas-notes`. Notes added there appear in AtlasDiff, CodeDiff, Diffview, Diffview-plus, and `:Atlas notes`:
+For scripts, use `bin/atlas-notes` to list, add, update, or delete notes. Notes added there appear in AtlasDiff, CodeDiff, Diffview, Diffview-plus, and `:Atlas notes`:
 
 ```sh
 ./bin/atlas-notes add \
@@ -127,6 +127,11 @@ For scripts, use `bin/atlas-notes`. Notes added there appear in AtlasDiff, CodeD
   --commit 3f2a9c1e \
   --file lua/review_queue.lua --start-line 19 \
   --type suggestion --body "Should this be a bool?"
+
+./bin/atlas-notes list --target github.com/owner/repository/pr-123
+./bin/atlas-notes list --branch feat/login
+./bin/atlas-notes update --target github.com/owner/repository/pr-123 --id note_1a2b3c --resolved true
+./bin/atlas-notes delete --target github.com/owner/repository/pr-123 --id note_1a2b3c
 ```
 
 My dotfiles include a [Pi extension that wraps this script](https://github.com/emrearmagan/dotfiles/blob/main/config/pi/extensions/atlas-notes.ts) so review agents can list and add notes.
@@ -336,8 +341,13 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     statusline = { ... },
     -- "auto", "default", "snacks", or "fzf-lua".
     picker = "auto",
+  },
+
+  buffer = {
     -- Make the main Atlas dashboard a listed buffer.
-    listed_buffer = false,
+    listed = false,
+    -- Experimental: show your branch notes in your files.
+    notes = false,
   },
 
   providers = {
@@ -1045,6 +1055,7 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas open [target|.]` - Open a provider URL, commit URL or hash, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
+- `:Atlas export notes|comments` - Copy the open notes or review comments of the open review as a Markdown list; without a review, `notes` uses the current branch
 - `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
 - `:Atlas logs` - Open the Atlas log file (on Neovim 0.13+ also `:log atlas`)

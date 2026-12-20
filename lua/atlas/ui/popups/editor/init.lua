@@ -51,7 +51,7 @@ end
 
 ---@class AtlasEditorOptions
 ---@field key string
----@field title string|nil
+---@field title string|[string, string|nil][]|nil
 ---@field title_pos "left"|"center"|"right"|nil
 ---@field initial_text string|nil
 ---@field width_ratio number|nil

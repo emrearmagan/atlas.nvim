@@ -27,31 +27,28 @@ local function prune()
 end
 
 ---@param root string
----@param revision string
----@param on_done fun(hash: string|nil, err: string|nil)
-local function resolve_commit(root, revision, on_done)
-	return git.run({ "rev-parse", "--verify", "--end-of-options", revision .. "^{commit}" }, {
-		cwd = root,
-		text = true,
-	}, function(result)
-		if result.code ~= 0 then
-			on_done(nil, vim.trim(result.stderr))
-			return
-		end
-
-		on_done(vim.trim(result.stdout), nil)
+---@param name string A branch, or "HEAD" for the checked out one.
+---@param on_done fun(branch: string|nil)
+---@return { cancel: fun() }
+local function load_branch(root, name, on_done)
+	if name == "HEAD" then
+		return git.current_branch(root, on_done)
+	end
+	return git.rev_exists(root, "refs/heads/" .. name, function(exists)
+		on_done(exists and name or nil)
 	end)
 end
 
 ---@param root string
 ---@param base string|nil
 ---@param head string
+---@param branch string|nil
 ---@param requests AtlasRequestScope
 ---@param on_prepared fun(root: string, base: string, head: string, source: AtlasDiffSource)
 ---@param fail fun(title: string, description?: string)
-local function prepare_commits(root, base, head, requests, on_prepared, fail)
+local function prepare_commits(root, base, head, branch, requests, on_prepared, fail)
 	requests.run(function(done)
-		return resolve_commit(root, head, done)
+		return git.resolve_commit(root, head, done)
 	end, function(head_hash, head_err)
 		if not head_hash then
 			fail("Unable to resolve commit: " .. head, head_err)
@@ -59,14 +56,19 @@ local function prepare_commits(root, base, head, requests, on_prepared, fail)
 		end
 
 		requests.run(function(done)
-			return resolve_commit(root, base or head_hash .. "^", done)
+			return git.resolve_commit(root, base or head_hash .. "^", done)
 		end, function(base_hash, base_err)
 			if not base_hash then
 				fail("Unable to resolve base commit", base_err)
 				return
 			end
 
-			on_prepared(root, base_hash, head_hash, { kind = "refs", base = base or head .. "^", head = head })
+			on_prepared(
+				root,
+				base_hash,
+				head_hash,
+				{ kind = "refs", base = base or head .. "^", head = head, branch = branch }
+			)
 		end)
 	end)
 end
@@ -236,7 +238,7 @@ function M.open_commit(opts, on_done)
 			return
 		end
 
-		prepare_commits(root, nil, opts.commit, requests, on_prepared, fail)
+		prepare_commits(root, nil, opts.commit, nil, requests, on_prepared, fail)
 	end)
 end
 
@@ -277,7 +279,7 @@ function M.open_target(target, on_done)
 			return
 		end
 
-		prepare_commits(root, nil, commit, requests, on_prepared, fail)
+		prepare_commits(root, nil, commit, nil, requests, on_prepared, fail)
 	end)
 end
 
@@ -301,7 +303,11 @@ function M.open_range(opts, on_done)
 			return
 		end
 
-		prepare_commits(root, opts.base, opts.head, requests, on_prepared, fail)
+		requests.run(function(done)
+			return load_branch(root, opts.head, done)
+		end, function(branch)
+			prepare_commits(root, opts.base, opts.head, branch, requests, on_prepared, fail)
+		end)
 	end)
 end
 
@@ -327,16 +333,25 @@ function M.open_worktree(opts, on_done)
 		end
 
 		requests.run(function(done)
-			return resolve_commit(root, ref, done)
+			return git.resolve_commit(root, ref, done)
 		end, function(base, base_err)
 			if not base then
 				fail("Unable to resolve commit: " .. ref, base_err)
 				return
 			end
 
-			local edit = opts.edit
-			local source = { kind = "worktree", base = opts.base, edit = edit, pr = edit and edit.source.pr }
-			on_prepared(root, base, nil, source)
+			requests.run(function(done)
+				return load_branch(root, "HEAD", done)
+			end, function(branch)
+				local edit = opts.edit
+				on_prepared(root, base, nil, {
+					kind = "worktree",
+					base = opts.base,
+					branch = branch,
+					edit = edit,
+					pr = edit and edit.source.pr,
+				})
+			end)
 		end)
 	end)
 end

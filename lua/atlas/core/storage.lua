@@ -4,7 +4,8 @@ local M = {}
 ---@field ref string
 ---@field host string
 ---@field repository string
----@field id string
+---@field kind "pr"|"branch"
+---@field id string Pull request number or branch name.
 
 ---@param value any
 ---@return string
@@ -17,50 +18,50 @@ function M.root()
 	return vim.fs.joinpath(vim.fn.stdpath("data"), "atlas")
 end
 
----@param value { host: string, repository: string, id: string|integer }
+---@param value { host: string, repository: string, kind: "pr"|"branch", id: string|integer }
 ---@return AtlasStorageTarget|nil, string|nil
 function M.target(value)
 	if type(value) ~= "table" then
-		return nil, "A pull request target is required"
+		return nil, "A pull request or branch target is required"
 	end
 
 	local host = text(value.host):lower()
 	local repository = text(value.repository):lower()
 	local id = text(value.id)
-	if host == "" or repository == "" or not id:match("^%d+$") then
-		return nil, "Invalid pull request target"
+	local valid_id = (value.kind == "pr" and id:match("^%d+$")) or (value.kind == "branch" and id ~= "")
+	if not valid_id or host == "" or repository == "" or host:find("/", 1, true) or repository:find("..", 1, true) then
+		return nil, "Invalid target"
 	end
 
-	if host:find("/", 1, true) or repository:find("..", 1, true) then
-		return nil, "Invalid pull request target"
-	end
-
+	local folder = id:gsub("[^%w._-]", function(char)
+		return string.format("%%%02X", char:byte())
+	end)
 	return {
-		ref = string.format("%s/%s/pr-%s", host, repository, id),
+		ref = string.format("%s/%s/%s-%s", host, repository, value.kind, folder),
 		host = host,
 		repository = repository,
+		kind = value.kind,
 		id = id,
 	},
 		nil
 end
 
----@param ref string
+---@param ref string Like "github.com/owner/repo/pr-42" or "github.com/owner/repo/branch-feat%2Flogin".
 ---@return AtlasStorageTarget|nil, string|nil
 function M.parse(ref)
-	local host, repository, id = text(ref):match("^([^/]+)/(.+)/pr%-(%d+)$")
-	if not host then
-		return nil, "Invalid pull request target"
+	local parts = vim.split(text(ref), "/", { plain = true })
+	local kind, folder = parts[#parts]:match("^(%a+)%-(.+)$")
+	if #parts < 3 or not kind then
+		return nil, "Invalid target"
 	end
-	return M.target({ host = host, repository = repository, id = id })
-end
 
----@param pr PullRequest
----@return AtlasStorageTarget|nil, string|nil
-function M.pr_target(pr)
 	return M.target({
-		host = pr.link.html:match("^https?://([^/?#]+)"),
-		repository = pr.repo_full_name,
-		id = pr.id,
+		host = parts[1],
+		repository = table.concat(parts, "/", 2, #parts - 1),
+		kind = kind,
+		id = folder:gsub("%%(%x%x)", function(hex)
+			return string.char(tonumber(hex, 16))
+		end),
 	})
 end
 

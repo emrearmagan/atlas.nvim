@@ -43,7 +43,7 @@ M.action_ids = {
 		"pulls.review.add_note",
 		"ui.comments.toggle_resolved",
 	}, shared_actions),
-	explorer = vim.list_extend({ "ui.copy_url" }, shared_actions),
+	explorer = vim.list_extend({ "ui.copy_url", "pulls.review.add_note" }, shared_actions),
 }
 
 ---@class AtlasDiffKeymapGroup
@@ -229,6 +229,11 @@ function M.setup(viewer)
 		add(explorer_comment_items, "pulls.review.submit_comment", 31, function()
 			viewer:add_comment(false)
 		end)
+	end
+	if session.notes then
+		add(explorer_comment_items, "pulls.review.add_note", 34, function()
+			viewer:add_note()
+		end, nil, "Add file note")
 	end
 
 	local diff_comment_items = vim.list_extend({}, comment_items)

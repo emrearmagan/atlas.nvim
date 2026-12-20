@@ -262,6 +262,24 @@ M.register({
 })
 
 M.register({
+	name = "export",
+	usage = "export notes|comments",
+	description = "Copy notes or open review comments as a Markdown list",
+	choices = function()
+		return {
+			{ args = { "notes" }, description = "Copy the notes of the open review or the current branch" },
+			{ args = { "comments" }, description = "Copy the open comments of the open review" },
+		}
+	end,
+	complete = function(arglead)
+		return complete_options(arglead, { "notes", "comments" })
+	end,
+	run = function(args)
+		require("atlas.commands.export").run(args[1] and args[1]:lower() or nil)
+	end,
+})
+
+M.register({
 	name = "clear",
 	usage = "clear [cache|notes|reviewed|stars]",
 	description = "Clear Atlas data, caches, notes, reviewed file marks, or starred items",
