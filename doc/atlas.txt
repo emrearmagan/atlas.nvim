@@ -10,6 +10,7 @@ CONTENTS                                                       *atlas-contents*
   2. Installation ........................... |atlas-installation|
      Requirements ........................... |atlas-requirements|
   3. Configuration .......................... |atlas-configuration|
+     OAuth sign-in .......................... |atlas-oauth|
      Statusline ............................. |atlas-statusline|
      Custom actions ......................... |atlas-custom-actions|
   4. Pulls .................................. |atlas-pulls|
@@ -74,9 +75,10 @@ REQUIREMENTS                                               *atlas-requirements*
 
   - Neovim 0.10+
   - `git` and `curl` 7.83+ on `$PATH`
-  - For GitHub: the `gh` CLI, authenticated via `gh auth login`
+  - For GitHub: the `gh` CLI, authenticated via `gh auth login`, or browser OAuth with your own OAuth app
   - For Bitbucket: Bitbucket Cloud API token (`api.bitbucket.org`)
-  - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope
+  - For GitLab: GitLab 17.7+ and a Personal Access Token with the `api` scope,
+    or browser OAuth (GitLab 17.9+)
   - For Azure DevOps: Personal Access Token (`dev.azure.com`)
   - For Gitea / Forgejo: REST API v1 and an API token
   - For Jira: Cloud REST API v3 or Server REST API v2
@@ -99,8 +101,13 @@ up and what's missing.
       statusline = { ... },
       -- "auto", "default", "snacks", or "fzf-lua".
       picker = "auto",
+    },
+
+    buffer = {
       -- Make the main Atlas dashboard a listed buffer.
-      listed_buffer = false,
+      listed = false,
+      -- Experimental: show your branch notes in your files.
+      notes = false,
     },
 
     providers = {
@@ -113,6 +120,10 @@ up and what's missing.
       ---@type AtlasGitHubConfig
       github = {
         -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
+        -- Sign in through the browser with an OAuth app that has device flow
+        -- enabled, then run :Atlas auth github. The gh CLI still runs the requests.
+        -- auth_method = "oauth",
+        -- oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
       ---@type AtlasGitLabConfig
@@ -121,6 +132,13 @@ up and what's missing.
         -- Personal Access Token with `api` scope:
         -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
         token = vim.env.GITLAB_TOKEN,
+        -- Or sign in through the browser: set auth_method = "oauth" and the
+        -- client id of a public (non-confidential) GitLab OAuth application (Atlas
+        -- never uses the secret) with the api scope and Device authorization grant
+        -- enabled, then run :Atlas auth gitlab. Requires GitLab 17.9+. The form
+        -- requires a redirect URI but the device flow never uses it; any valid URI works.
+        -- auth_method = "oauth",
+        -- oauth = { client_id = vim.env.ATLAS_GITLAB_CLIENT_ID },
         cache_ttl = 300, -- Set to 0 to disable caching.
       },
       ---@type AtlasAzureConfig
@@ -161,6 +179,23 @@ up and what's missing.
     issues = { },
   })
 <
+
+------------------------------------------------------------------------------
+OAUTH SIGN-IN                                                    *atlas-oauth*
+
+Atlas keeps personal access tokens and the `gh` CLI as the default sign-in
+methods. Providers that support a browser sign-in can use OAuth instead.
+
+Set `providers.<id>.auth_method` to `"oauth"` and
+`providers.<id>.oauth.client_id` to the client id of your own OAuth
+application, then run `:Atlas auth <id>`. Atlas opens the provider's
+verification page and stores the token in `stdpath("data")/atlas-oauth`
+with owner-only permissions. Atlas refreshes tokens automatically when the
+provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the
+stored token, or `:Atlas auth` to see the current status.
+
+Atlas ships no OAuth client secret. Create your own OAuth application for each
+provider and use its public client id.
 
 ------------------------------------------------------------------------------
 STATUSLINE                                                  *atlas-statusline*
@@ -386,18 +421,27 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
 ------------------------------------------------------------------------------
 NOTES                                                          *atlas-notes*
 
-Notes let you leave something on a diff without posting it to the pull request.
-Each note is attached to a file and line and can be an ISSUE, SUGGESTION, NOTE,
-or PRAISE.
+Notes let you leave something on the diff of a pull request or branch without
+posting it. Each note is attached to a file, or to lines in it, and can be an
+ISSUE, SUGGESTION, NOTE, or PRAISE. Add a file note from the file explorer.
+`:Atlas export notes` copies them as a Markdown list.
 
-For scripts, use `bin/atlas-notes`. Notes added there appear in AtlasDiff,
-CodeDiff, Diffview, Diffview-plus, and `:Atlas notes`:
+For scripts, use `bin/atlas-notes` to list, add, update, or delete notes.
+Notes added there appear in AtlasDiff, CodeDiff, Diffview, Diffview-plus, and
+`:Atlas notes`:
 >sh
   ./bin/atlas-notes add \
     --target https://github.com/owner/repository/pull/123 \
     --commit 3f2a9c1e \
     --file lua/review_queue.lua --start-line 19 \
     --type suggestion --body "Should this be a bool?"
+
+  ./bin/atlas-notes list --target github.com/owner/repository/pr-123
+  ./bin/atlas-notes list --branch feat/login
+  ./bin/atlas-notes update --target github.com/owner/repository/pr-123 \
+    --id note_1a2b3c --resolved true
+  ./bin/atlas-notes delete --target github.com/owner/repository/pr-123 \
+    --id note_1a2b3c
 <
 
 ------------------------------------------------------------------------------
@@ -989,6 +1033,10 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         (`pulls.diff.open_cmd`). A single ref compares it with your working
         tree, no argument shows your uncommitted changes.
 
+:Atlas blame
+        Open the diff of the pull request that last changed the current line,
+        or of the commit when there is no pull request.
+
 :Atlas pipelines [target|.]
         Open pipelines by branch name, PR URL or number (`123`, `#123`, or
         GitLab `!123`), or a GitHub Actions, GitLab pipeline, Bitbucket
@@ -997,7 +1045,16 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
 
 :Atlas notes [target|.]
         Open the notes manager, optionally filtered to a pull request. `.`
-        shows the notes of the current repository's pull requests.
+        shows the notes of the current repository's pull requests and
+        branches.
+
+:Atlas export notes|comments
+        Copy the open notes or review comments of the open review as a
+        Markdown list. Without a review, `notes` uses the current branch.
+
+:Atlas auth [provider|logout provider]
+        Sign in to a provider with OAuth, show the current status, or delete
+        the stored token.
 
 :Atlas create pr
         Create a pull request from the current branch.
@@ -1017,12 +1074,13 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         provider.
 
 :Atlas search [provider|.]
-        Search configured pull-request and issue providers. `.` uses the
-        current repository's provider.
+        Search configured pull-request and issue providers. `.` searches the
+        current repository's pull requests and issues, starting with the open
+        ones.
 
 :Atlas open [target|.]
-        Open a provider URL, Jira key, or PR/issue number. `.` opens the
-        current branch's pull request.
+        Open a provider URL, commit URL or hash, Jira key, PR/issue number,
+        or `owner/repo#12`. `.` opens the current branch's pull request.
 
 :Atlas browse [repository URL|.|page] [page]
         Open the repository browser. Use `.` for the current repository.
@@ -1036,7 +1094,7 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
         notes, locally saved reviewed file marks, or locally starred items.
 
 :Atlas logs
-        Toggle the Atlas log buffer.
+        Open the Atlas log file. On Neovim 0.13+, `:log atlas` opens it too.
 
 :Atlas console
         Open the latest command output.
@@ -1070,7 +1128,7 @@ These `User` events fire after setup or cleanup completes:
         next_column             = "l",
         first_item              = "gg",
         last_item               = "G",
-        select                  = "<CR>",
+        select                  = { "<CR>", "o" },
         submit                  = "<C-s>",
         delete                  = "dd",
         comments = {
@@ -1103,6 +1161,7 @@ These `User` events fire after setup or cleanup completes:
         open_actions            = "A",
         open_in_browser         = "gx",
         open_references         = "gl",
+        open_repository         = "go",
         copy_id                 = "y",
         copy_url                = "gy",
         show_details            = "K",
@@ -1143,7 +1202,6 @@ These `User` events fire after setup or cleanup completes:
       pulls = {
         open_diff              = "gd",
         checkout               = "gc",
-        open_repository        = "o",
         edit_pr                = "ge",
         stack = {
           next                 = "]s",

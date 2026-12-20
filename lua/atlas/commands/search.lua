@@ -4,7 +4,9 @@ local config = require("atlas.config")
 local git = require("atlas.core.git")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local picker_format = require("atlas.ui.picker.format")
 local providers = require("atlas.providers")
+local request_scope = require("atlas.core.requests")
 
 local domain_labels = {
 	pulls = "Pull Requests",
@@ -92,14 +94,126 @@ local function choose(entries, prompt)
 	})
 end
 
----@param target string|nil A provider ID, "." for the current repository's provider, or nil to ask.
+---@param opts { repository?: string, pulls?: PullsProvider, issues?: IssuesProvider }
+---@param query string
+---@param on_done fun(items: { key: string, provider: PullsProvider|IssuesProvider, pr?: PullRequest, issue?: Issue }[], err: string|nil)
+---@return { cancel: fun() }|nil
+local function fetch_items(opts, query, on_done)
+	query = vim.trim(query)
+	if query == "" and not opts.repository then
+		on_done({}, nil)
+		return nil
+	end
+
+	local search = { repository = opts.repository, query = query }
+	local fetch_opts = { force_refresh = false, pagelen = 20 }
+	local pulls, issues = opts.pulls, opts.issues
+	local starts = {}
+	if pulls then
+		starts.pulls = function(done)
+			local view = pulls.search_view(search)
+			return pulls.capabilities.core.fetch_pullrequests(view, fetch_opts, function(page, errors)
+				done(page.items, errors and table.concat(errors, "; "))
+			end)
+		end
+	end
+	if issues then
+		starts.issues = function(done)
+			local view = issues.search_view(search)
+			return issues.capabilities.core.fetch_issues(view, fetch_opts, function(page, err)
+				done(page.items, err)
+			end)
+		end
+	end
+
+	local scope = request_scope.new()
+	scope.all(starts, function(values, errors)
+		local items = {}
+		for _, pr in ipairs(values.pulls or {}) do
+			table.insert(items, { key = "pr:" .. pr.repo_full_name .. "#" .. pr.id, provider = pulls, pr = pr })
+		end
+		for _, issue in ipairs(values.issues or {}) do
+			table.insert(items, { key = "issue:" .. issue.key, provider = issues, issue = issue })
+		end
+		local err = table.concat(vim.tbl_values(errors), "; ")
+		on_done(items, err ~= "" and err or nil)
+	end)
+	return { cancel = scope.cancel }
+end
+
+---@param opts { title: string, repository?: string, pulls?: PullsProvider, issues?: IssuesProvider } `repository` can be a Jira project key; nil searches everywhere the providers can.
+function M.open(opts)
+	picker.search({
+		title = opts.title,
+		fetch_on_open = opts.repository ~= nil,
+		key = function(item)
+			return item.key
+		end,
+		format_item = function(item)
+			if item.pr then
+				return picker_format.pullrequest_item(item.pr, opts.repository == nil)
+			end
+			return picker_format.issue_item(item.issue)
+		end,
+		preview_item = function(item, done, width)
+			local provider = item.provider
+			local pr, issue = item.pr, item.issue
+			if pr then
+				---@cast provider PullsProvider
+				return provider.capabilities.core.fetch_pullrequest(pr, { force_refresh = false }, function(details)
+					done(picker_format.pullrequest(pr, details, width))
+				end)
+			end
+
+			---@cast provider IssuesProvider
+			---@cast issue Issue
+			return provider.capabilities.core.fetch_issue(issue, nil, function(details)
+				done(picker_format.issue(issue, details, width, { provider = provider.id }))
+			end)
+		end,
+		fetch = function(query, done)
+			return fetch_items(opts, query, done)
+		end,
+		on_select = function(item)
+			if item.pr then
+				require("atlas.pulls.ui.detail").open(item.pr, { provider = item.provider })
+			else
+				require("atlas.issues.ui.detail").open(item.issue, { provider = item.provider })
+			end
+		end,
+	})
+end
+
+---@param repository AtlasTarget
+local function search_repository(repository)
+	local id = repository.provider
+	if not config.provider_options(id) then
+		notify.error(providers[id].name .. " is not configured", { vim_notify = true })
+		return
+	end
+
+	local pulls = providers.load(id, "pulls")
+	local issues = providers.load(id, "issues")
+	---@cast pulls PullsProvider|nil
+	---@cast issues IssuesProvider|nil
+	M.open({
+		title = "Search " .. repository.repo_full_name,
+		repository = repository.repo_full_name,
+		pulls = pulls,
+		issues = issues,
+	})
+end
+
+---@param target string|nil A provider ID, "." for the current repository, or nil to ask.
 function M.run(target)
 	if target == "." then
 		git.local_repository(nil, function(repository)
-			if not repository then
-				notify.warn("No supported Git repository found", { vim_notify = true })
+			if repository then
+				search_repository(repository)
+				return
 			end
-			M.run(repository and repository.provider)
+			notify.warn("No supported Git repository found", { vim_notify = true })
+			M.run(nil)
 		end)
 		return
 	end

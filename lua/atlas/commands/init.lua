@@ -202,6 +202,14 @@ M.register({
 })
 
 M.register({
+	name = "blame",
+	description = "Open the pull request or commit that last changed the current line",
+	run = function()
+		require("atlas.commands.blame").run()
+	end,
+})
+
+M.register({
 	name = "pipelines",
 	usage = "pipelines [target|.]",
 	description = "Open branch, pull request, or build pipelines",
@@ -254,6 +262,24 @@ M.register({
 })
 
 M.register({
+	name = "export",
+	usage = "export notes|comments",
+	description = "Copy notes or open review comments as a Markdown list",
+	choices = function()
+		return {
+			{ args = { "notes" }, description = "Copy the notes of the open review or the current branch" },
+			{ args = { "comments" }, description = "Copy the open comments of the open review" },
+		}
+	end,
+	complete = function(arglead)
+		return complete_options(arglead, { "notes", "comments" })
+	end,
+	run = function(args)
+		require("atlas.commands.export").run(args[1] and args[1]:lower() or nil)
+	end,
+})
+
+M.register({
 	name = "clear",
 	usage = "clear [cache|notes|reviewed|stars]",
 	description = "Clear Atlas data, caches, notes, reviewed file marks, or starred items",
@@ -275,6 +301,29 @@ M.register({
 })
 
 M.register({
+	name = "auth",
+	usage = "auth [provider|logout provider]",
+	description = "Sign in to a provider with OAuth",
+	choices = function()
+		local choices = { { args = {}, description = "Show OAuth sign-in status" } }
+		local providers = require("atlas.providers")
+		for _, id in ipairs(require("atlas.commands.auth").providers()) do
+			table.insert(choices, {
+				args = { id },
+				description = "Sign in to " .. (providers[id] and providers[id].name or id),
+			})
+		end
+		return choices
+	end,
+	complete = function(arglead, args)
+		return require("atlas.commands.auth").complete(arglead, args)
+	end,
+	run = function(args)
+		return require("atlas.commands.auth").run(args)
+	end,
+})
+
+M.register({
 	name = "console",
 	description = "Open the latest command output",
 	run = function()
@@ -284,9 +333,10 @@ M.register({
 
 M.register({
 	name = "logs",
-	description = "Toggle Atlas logs",
+	description = "Open the Atlas log file",
 	run = function()
-		require("atlas.ui.logs").toggle()
+		vim.cmd("botright split " .. vim.fn.fnameescape(require("atlas.core.logger").path))
+		vim.cmd.normal({ args = { "G" }, bang = true })
 	end,
 })
 

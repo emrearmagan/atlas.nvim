@@ -365,7 +365,7 @@ M.open_diff = {
 	icon = icons.get("changes", "actions"),
 	is_available = has_pr,
 	run = function(context, done)
-		diff.open_pr(context.pr, function(err)
+		diff.open_pr(context.pr, nil, function(err)
 			if err then
 				notify.error("Unable to open diff: " .. tostring(err))
 				done(nil, err)

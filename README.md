@@ -86,8 +86,8 @@ require("atlas").setup({})
 - `git` and `curl` 7.83+ on `$PATH`
 - Jira: Jira Cloud REST API v3 (`*.atlassian.net`) or Jira Server REST API v2
 - Bitbucket: Bitbucket Cloud REST API 2.0 (`api.bitbucket.org`)
-- GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`
-- GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope
+- GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`, or browser OAuth with your own OAuth app
+- GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope, or browser OAuth (GitLab 17.9+)
 - Azure DevOps: Personal Access Token (`dev.azure.com`)
 - Gitea / Forgejo: REST API v1 and an API token
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
@@ -119,14 +119,14 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 
 ### Notes
 
-Notes let you leave something on a diff without posting it to the pull request. Each note is attached to a file and line and can be an `ISSUE`, `SUGGESTION`, `NOTE`, or `PRAISE`.
+Notes let you leave something on the diff of a pull request or branch without posting it. Each note is attached to a file, or to lines in it, and can be an `ISSUE`, `SUGGESTION`, `NOTE`, or `PRAISE`. Add a file note from the file explorer. `:Atlas export notes` copies them as a Markdown list.
 
 <img alt="notes" src="https://github.com/user-attachments/assets/ab7b054f-5c41-4b37-bb9b-a6a36ca8a86e" />
 
 <details>
 <summary><strong>Script and integration</strong></summary>
 
-For scripts, use `bin/atlas-notes`. Notes added there appear in AtlasDiff, CodeDiff, Diffview, Diffview-plus, and `:Atlas notes`:
+For scripts, use `bin/atlas-notes` to list, add, update, or delete notes. Notes added there appear in AtlasDiff, CodeDiff, Diffview, Diffview-plus, and `:Atlas notes`:
 
 ```sh
 ./bin/atlas-notes add \
@@ -134,6 +134,11 @@ For scripts, use `bin/atlas-notes`. Notes added there appear in AtlasDiff, CodeD
   --commit 3f2a9c1e \
   --file lua/review_queue.lua --start-line 19 \
   --type suggestion --body "Should this be a bool?"
+
+./bin/atlas-notes list --target github.com/owner/repository/pr-123
+./bin/atlas-notes list --branch feat/login
+./bin/atlas-notes update --target github.com/owner/repository/pr-123 --id note_1a2b3c --resolved true
+./bin/atlas-notes delete --target github.com/owner/repository/pr-123 --id note_1a2b3c
 ```
 
 My dotfiles include a [Pi extension that wraps this script](https://github.com/emrearmagan/dotfiles/blob/main/config/pi/extensions/atlas-notes.ts) so review agents can list and add notes.
@@ -343,14 +348,23 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     statusline = { ... },
     -- "auto", "default", "snacks", or "fzf-lua".
     picker = "auto",
+  },
+
+  buffer = {
     -- Make the main Atlas dashboard a listed buffer.
-    listed_buffer = false,
+    listed = false,
+    -- Experimental: show your branch notes in your files.
+    notes = false,
   },
 
   providers = {
     ---@type AtlasGitHubConfig
     github = {
       -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
+      -- Sign in through the browser with an OAuth app that has device flow
+      -- enabled, then run :Atlas auth github. The gh CLI still runs the requests.
+      -- auth_method = "oauth",
+      -- oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
@@ -360,6 +374,13 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
       -- Personal Access Token with `api` scope:
       -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
       token = vim.env.GITLAB_TOKEN,
+      -- Or sign in through the browser: set auth_method = "oauth" and the
+      -- client id of a public (non-confidential) GitLab OAuth application (Atlas
+      -- never uses the secret) with the api scope and Device authorization grant
+      -- enabled, then run :Atlas auth gitlab. Requires GitLab 17.9+. The form
+      -- requires a redirect URI but the device flow never uses it; any valid URI works.
+      -- auth_method = "oauth",
+      -- oauth = { client_id = vim.env.ATLAS_GITLAB_CLIENT_ID },
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
@@ -412,6 +433,14 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
   issues = { },
 }
 ```
+
+### OAuth sign-in
+
+Atlas keeps personal access tokens and the `gh` CLI as the default sign-in methods. Providers that support a browser sign-in can use OAuth instead.
+
+Set `providers.<id>.auth_method` to `"oauth"` and `providers.<id>.oauth.client_id` to the client id of your own OAuth application, then run `:Atlas auth <id>`. Atlas opens the provider's verification page and stores the token under `stdpath("data")/atlas-oauth` with owner-only permissions. Tokens refresh automatically when the provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the stored token, or `:Atlas auth` to see the current status.
+
+Atlas ships no OAuth client secret. Create your own OAuth application for each provider and use its public client id.
 
 ### Statusline
 
@@ -1173,15 +1202,18 @@ See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/l
 - `:Atlas issues [provider|.]` - Open an issue provider dashboard; `.` uses the current repository's provider
 - `:Atlas review [pull-request-url|number|.]` - Review a pull request with the configured diff viewer; without an argument, pick one from the current repository; `.` reviews the current branch's pull request
 - `:Atlas diff [ref|base...head]` - Open a Git range with the configured diff viewer; a single ref compares it with your working tree, no argument shows your uncommitted changes
+- `:Atlas blame` - Open the diff of the pull request that last changed the current line, or of the commit when there is no pull request
 - `:Atlas pipelines [target|.]` - Open pipelines by branch name, PR URL or number, or build URL; `.` uses the current branch
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
-- `:Atlas search [provider|.]` - Search configured pull-request and issue providers; `.` uses the current repository's provider
-- `:Atlas open [target|.]` - Open a provider URL, Jira key, or PR/issue number; `.` opens the current branch's pull request
+- `:Atlas search [provider|.]` - Search configured pull-request and issue providers; `.` searches the current repository's pull requests and issues, starting with the open ones
+- `:Atlas open [target|.]` - Open a provider URL, commit URL or hash, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
+- `:Atlas export notes|comments` - Copy the open notes or review comments of the open review as a Markdown list; without a review, `notes` uses the current branch
+- `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
-- `:Atlas logs` - Toggle Atlas logs
+- `:Atlas logs` - Open the Atlas log file (on Neovim 0.13+ also `:log atlas`)
 - `:Atlas console` - Open the latest command output
 
 ## Events
@@ -1207,7 +1239,7 @@ keymaps = {
     next_column = "l",
     first_item = "gg",
     last_item = "G",
-    select = "<CR>",
+    select = { "<CR>", "o" },
     submit = "<C-s>",
     delete = "dd",
     comments = {
@@ -1240,6 +1272,7 @@ keymaps = {
     open_actions = "A",
     open_in_browser = "gx",
     open_references = "gl",
+    open_repository = "go",
     copy_id = "y",
     copy_url = "gy",
     show_details = "K",
@@ -1279,7 +1312,6 @@ keymaps = {
   pulls = {
     open_diff = "gd",
     checkout = "gc",
-    open_repository = "o",
     edit_pr = "ge",
     stack = {
       next = "]s",

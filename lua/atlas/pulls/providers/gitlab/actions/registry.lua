@@ -8,7 +8,6 @@
 local actions = require("atlas.pulls.actions")
 local icons = require("atlas.ui.shared.icons")
 local picker = require("atlas.ui.picker")
-local picker_format = require("atlas.ui.picker.format")
 local notify = require("atlas.core.notify")
 local pullrequests_api = require("atlas.pulls.providers.gitlab.api.pullrequests")
 local users_api = require("atlas.providers.gitlab.users")
@@ -219,69 +218,18 @@ local function select_project(opts)
 	})
 end
 
----@param project string
----@param ctx AtlasPullActionContext
----@param done fun(result: PullsActionResult|nil, err: string|nil)
-local function search_merge_requests(project, ctx, done)
-	picker.search({
-		title = "Search " .. project .. " Merge Requests",
-		fetch_on_open = false,
-		format_item = function(item)
-			local title, ref = item.value.title .. " - ", pr_label(item.value)
-			return title .. ref, { { title }, { ref, "AtlasTextMuted" } }
-		end,
-		preview_item = function(item, preview_done, width)
-			local pr = item.value
-			return pullrequests_api.fetch_pullrequest(pr, nil, function(details, err)
-				if err or details == nil then
-					preview_done({ title = pr_label(pr), lines = { err or "Failed to load merge request" } })
-					return
-				end
-				preview_done(picker_format.pullrequest(pr, details, width))
-			end)
-		end,
-		fetch = function(query, fetch_done)
-			query = vim.trim(query)
-			if query == "" then
-				fetch_done({}, nil)
-				return
-			end
-
-			---@type AtlasGitLabPullsViewConfig
-			local view = { name = "Search", project = project, scope = "all", search = query }
-			return pullrequests_api.fetch_pullrequests(view, {
-				force_refresh = false,
-				pagelen = 30,
-				state = "all",
-			}, function(page, err)
-				if err then
-					fetch_done(nil, err)
-					return
-				end
-				local items = {}
-				for _, pr in ipairs(page.items) do
-					table.insert(items, { id = pr.repo_full_name .. "!" .. tostring(pr.id), value = pr })
-				end
-				fetch_done(items, nil)
-			end)
-		end,
-		on_select = function(item)
-			require("atlas.pulls.ui.detail").open(item.value, { provider = ctx.provider })
-			done(nil, nil)
-		end,
-		on_cancel = function()
-			done(nil, nil)
-		end,
-	})
-end
-
 ---@param ctx AtlasPullActionContext
 ---@param done fun(result: PullsActionResult|nil, err: string|nil)
 local function search(ctx, done)
 	select_project({
 		title = "Search Merge Requests - Project",
 		on_select = function(project)
-			search_merge_requests(project, ctx, done)
+			require("atlas.commands.search").open({
+				title = "Search " .. project .. " Merge Requests",
+				repository = project,
+				pulls = ctx.provider,
+			})
+			done(nil, nil)
 		end,
 		on_cancel = function()
 			done(nil, nil)
@@ -289,20 +237,14 @@ local function search(ctx, done)
 	})
 end
 
----@param _ AtlasPullActionContext
+---@param ctx AtlasPullActionContext
 ---@param done fun(result: PullsActionResult|nil, err: string|nil)
-local function open_project(_, done)
+local function open_project(ctx, done)
 	select_project({
 		title = "Open Project",
 		on_select = function(project)
-			require("atlas").open("pulls", "gitlab", {
-				initial_view = {
-					name = "Search",
-					layout = "compact",
-					project = project,
-					scope = "all",
-				},
-			})
+			local view = ctx.provider.search_view({ repository = project })
+			require("atlas").open("pulls", "gitlab", { initial_view = view })
 			done(nil, nil)
 		end,
 		on_cancel = function()

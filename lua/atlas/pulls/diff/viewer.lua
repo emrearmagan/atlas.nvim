@@ -12,6 +12,7 @@ local diff_statusline = require("atlas.pulls.diff.ui.statusline")
 local explorer = require("atlas.pulls.diff.ui.explorer")
 local review_panel = require("atlas.pulls.diff.ui.review_panel")
 local winbar = require("atlas.pulls.diff.ui.winbar")
+local virtual_lines = require("atlas.ui.components.virtual_lines")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
 local statusline = require("atlas.ui.statusline")
@@ -63,6 +64,15 @@ local renderers = {
 ---@field index_watcher uv.uv_fs_event_t|nil
 local Viewer = {}
 Viewer.__index = Viewer
+
+---@type table<integer, AtlasDiffViewer>
+local viewers = {}
+
+---@param tabpage integer
+---@return AtlasDiffViewer|nil
+function Viewer.find(tabpage)
+	return viewers[tabpage]
+end
 
 ---@param viewer AtlasDiffViewer
 ---@param name string
@@ -143,6 +153,7 @@ function Viewer:close(reason)
 		self.index_watcher:close()
 	end
 
+	viewers[self.renderer.tabpage] = nil
 	annotations.close(self.renderer.tabpage)
 	self.statusline:dispose()
 	if vim.api.nvim_tabpage_is_valid(self.renderer.tabpage) then
@@ -664,6 +675,19 @@ local function setup_autocmds(viewer)
 		end,
 	})
 
+	-- Scrolling back up stops at line 1 and hides the file comments above it, so bring them back.
+	vim.api.nvim_create_autocmd("WinScrolled", {
+		group = viewer.group,
+		callback = function()
+			for _, pane in ipairs({ renderer.left, renderer.right }) do
+				local scrolled = pane.win and vim.v.event[tostring(pane.win)]
+				if scrolled and scrolled.topline < 0 and vim.api.nvim_win_is_valid(pane.win) then
+					virtual_lines.show_above_first_line(pane.win)
+				end
+			end
+		end,
+	})
+
 	vim.api.nvim_create_autocmd("TabClosed", {
 		group = viewer.group,
 		callback = function()
@@ -705,7 +729,7 @@ local function setup_live_reload(viewer)
 		end, 100)
 	end
 
-	vim.api.nvim_create_autocmd({ "BufWritePost", "TabEnter", "FocusGained" }, {
+	vim.api.nvim_create_autocmd({ "BufWritePost", "TabEnter", "FocusGained", "FileChangedShellPost" }, {
 		group = viewer.group,
 		callback = reload,
 	})
@@ -795,6 +819,14 @@ function Viewer:add_comment(pending, suggestion)
 end
 
 function Viewer:add_note()
+	if vim.api.nvim_get_current_buf() == self.explorer.buf then
+		local file = self.explorer:current_file()
+		if file then
+			self:run_action("add_note", { session = self.session, file = file })
+		end
+		return
+	end
+
 	local selection, err = self.renderer:get_selection()
 	if not selection then
 		if err then
@@ -962,7 +994,8 @@ local function open_renderer(viewer, module)
 end
 
 ---@param viewer AtlasDiffViewer
-local function setup(viewer)
+---@param initial { path?: string, line?: integer }
+local function setup(viewer, initial)
 	local session = viewer.session
 	local options = viewer.options
 	local renderer = viewer.renderer
@@ -1024,12 +1057,26 @@ local function setup(viewer)
 	local focus_win = explorer_options.initial_focus == "explorer" and viewer.explorer.win or renderer.right.win
 	vim.api.nvim_set_current_win(focus_win)
 
-	select_file(viewer, viewer.explorer.files[1])
+	local file = vim.iter(viewer.explorer.files):find(function(item)
+		---@cast item AtlasDiffFile
+		return item.path == initial.path
+	end)
+	select_file(viewer, file or viewer.explorer.files[1], false, function()
+		if file and initial.line then
+			local win = renderer.right.win
+			local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+			vim.api.nvim_win_set_cursor(win, { math.min(initial.line, last), 0 })
+		end
+	end)
 end
 
 ---@param session AtlasDiffSessionInternal
 ---@param options AtlasPullsDiffConfig
-function Viewer.open(session, options)
+---@param initial? {
+--- path?: string, -- File to show first, relative to the repository.
+--- line?: integer, -- Line to put the cursor on in that file.
+---}
+function Viewer.open(session, options, initial)
 	local module = renderers[options.open_cmd]
 	if not module then
 		local opened, err = open_command(session, options.open_cmd)
@@ -1057,13 +1104,14 @@ function Viewer.open(session, options)
 
 	open_renderer(viewer, module)
 
-	local opened, err = pcall(setup, viewer)
+	local opened, err = pcall(setup, viewer, initial or {})
 	if not opened then
 		viewer:close()
 		error(err, 0)
 	end
 
 	viewer.id = events.new_id(renderers[options.open_cmd]:match("[^.]+$"))
+	viewers[viewer.renderer.tabpage] = viewer
 	emit_event(viewer, "AtlasDiffOpened")
 	-- The first file may already be loaded during setup.
 	if viewer.renderer.current_file then

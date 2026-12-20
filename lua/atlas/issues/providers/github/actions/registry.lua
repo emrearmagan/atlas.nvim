@@ -9,8 +9,8 @@
 local actions = require("atlas.issues.actions")
 local utils = require("atlas.issues.actions.utils")
 local icons = require("atlas.ui.shared.icons")
+local layout = require("atlas.issues.ui.layouts.utils")
 local picker = require("atlas.ui.picker")
-local picker_format = require("atlas.ui.picker.format")
 local notify = require("atlas.core.notify")
 local cli = require("atlas.providers.github.client")
 local issues_api = require("atlas.issues.providers.github.api.issues")
@@ -59,7 +59,7 @@ local function close_available(ctx)
 	if ctx.issue == nil then
 		return false, "No issue selected"
 	end
-	return assert(ctx.issue).status_id ~= "closed", "Issue is already closed"
+	return assert(ctx.issue).status_category ~= "done", "Issue is already closed"
 end
 
 ---@param ctx AtlasIssueActionContext
@@ -85,7 +85,7 @@ local function reopen_available(ctx)
 	if ctx.issue == nil then
 		return false, "No issue selected"
 	end
-	return assert(ctx.issue).status_id == "closed", "Issue is not closed"
+	return assert(ctx.issue).status_category == "done", "Issue is not closed"
 end
 
 ---@param ctx AtlasIssueActionContext
@@ -130,8 +130,52 @@ end
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function transition(ctx, done)
 	local issue = assert(ctx.issue)
-	local action = issue.status_id == "closed" and "reopen" or "close"
-	return actions.run(action, ctx, done)
+	---@cast issue GitHubIssue
+	local toggle = issue.status_category == "done" and "reopen" or "close"
+	if cli.is_enterprise_server() then
+		return actions.run(toggle, ctx, done)
+	end
+
+	notify.loading("Loading statuses...")
+	return issues_api.list_statuses(issue.repo_full_name, function(statuses, err)
+		notify.clear()
+		if not statuses then
+			notify.error(err or "Failed to fetch issue statuses")
+			done(nil, err)
+			return
+		end
+		if #statuses == 0 then
+			actions.run(toggle, ctx, done)
+			return
+		end
+
+		picker.select({
+			title = "Status of " .. issue.key,
+			items = vim.tbl_filter(function(status)
+				return status.key ~= "duplicate"
+			end, statuses),
+			format_item = function(status)
+				local icon, icon_hl = layout.state_icon(status.category)
+				return icon .. " " .. status.name, { { icon .. " ", icon_hl }, { status.name } }
+			end,
+			on_select = function(status)
+				if not status then
+					done(nil, nil)
+					return
+				end
+				notify.loading("Setting status...")
+				issues_api.set_status(issue, status.id, function(ok, set_err)
+					if not ok then
+						notify.error(set_err or "Setting the status failed")
+						done(nil, set_err)
+						return
+					end
+					notify.success(string.format("%s is %s", issue.key, status.name), { timeout = 1200 })
+					done({ issue_key = issue.key }, nil)
+				end)
+			end,
+		})
+	end)
 end
 
 ---@param ctx AtlasIssueActionContext
@@ -467,62 +511,6 @@ local function select_repository(opts)
 	})
 end
 
----@param repo string
----@param ctx AtlasIssueActionContext
----@param done fun(result: IssuesActionResult|nil, err: string|nil)
-local function search_issues(repo, ctx, done)
-	picker.search({
-		title = repo ~= "" and "Search " .. repo .. " Issues" or "Search GitHub Issues",
-		fetch_on_open = false,
-		format_item = function(item)
-			local title = item.value.title .. " - "
-			return title .. item.id, { { title }, { item.id, "AtlasTextMuted" } }
-		end,
-		preview_item = function(item, preview_done, width)
-			local issue = item.value
-			return issues_api.fetch_issue(issue, nil, function(details, err)
-				if err or details == nil then
-					preview_done({ title = issue.key, lines = { err or "Failed to load issue" } })
-					return
-				end
-				preview_done(picker_format.issue(issue, details, width))
-			end)
-		end,
-		fetch = function(query, fetch_done)
-			query = vim.trim(query)
-			if query == "" then
-				fetch_done({}, nil)
-				return
-			end
-			local search = query .. " is:issue"
-			if repo ~= "" then
-				search = "repo:" .. repo .. " " .. search
-			end
-			return issues_api.search_issues(search, function(page, err)
-				if err ~= nil then
-					fetch_done(nil, err)
-					return
-				end
-				local items = {}
-				for _, issue in ipairs(page.items) do
-					table.insert(items, { id = issue.key, value = issue })
-				end
-				fetch_done(items, nil)
-			end, {
-				force_refresh = false,
-				pagelen = 30,
-			})
-		end,
-		on_select = function(item)
-			require("atlas.issues.ui.detail").open(item.value, { provider = ctx.provider })
-			done(nil, nil)
-		end,
-		on_cancel = function()
-			done(nil, nil)
-		end,
-	})
-end
-
 ---@param ctx AtlasIssueActionContext
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function search(ctx, done)
@@ -530,7 +518,12 @@ local function search(ctx, done)
 		title = "Search Issues - Repository",
 		include_all = true,
 		on_select = function(repo)
-			search_issues(repo, ctx, done)
+			require("atlas.commands.search").open({
+				title = repo ~= "" and "Search " .. repo .. " Issues" or "Search GitHub Issues",
+				repository = repo ~= "" and repo or nil,
+				issues = ctx.provider,
+			})
+			done(nil, nil)
 		end,
 		on_cancel = function()
 			done(nil, nil)
@@ -538,20 +531,15 @@ local function search(ctx, done)
 	})
 end
 
----@param _ AtlasIssueActionContext
+---@param ctx AtlasIssueActionContext
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
-local function open_repo(_, done)
+local function open_repo(ctx, done)
 	select_repository({
 		title = "Open Repository",
 		include_all = false,
 		on_select = function(repo)
-			require("atlas").open("issues", "github", {
-				initial_view = {
-					name = "Search",
-					layout = "compact",
-					search = "repo:" .. repo .. " is:issue",
-				},
-			})
+			local view = ctx.provider.search_view({ repository = repo })
+			require("atlas").open("issues", "github", { initial_view = view })
 			done(nil, nil)
 		end,
 		on_cancel = function()

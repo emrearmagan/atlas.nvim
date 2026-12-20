@@ -377,6 +377,16 @@ function M.register(buf, views)
 		)
 	end
 
+	if supports("browse_repository") then
+		utils.insert_if(
+			items,
+			item("ui.open_repository", {
+				index = 40,
+				callback = run_with_issue("browse_repository"),
+			})
+		)
+	end
+
 	utils.insert_if(
 		items,
 		item("ui.open_in_browser", {

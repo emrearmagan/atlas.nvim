@@ -69,20 +69,35 @@ local function type_highlight(note_type)
 	return "AtlasLogInfo"
 end
 
----@param value { start_line: integer, end_line: integer }
----@return string
+---@param value { start_line: integer|nil, end_line: integer|nil }
+---@return string|nil range Nil for a file note.
 function M.line_range(value)
+	if not value.start_line then
+		return nil
+	end
 	if value.start_line == value.end_line then
 		return tostring(value.start_line)
 	end
 	return string.format("%d-%d", value.start_line, value.end_line)
 end
 
----@param note_type AtlasNoteType
----@param value { file_path: string, start_line: integer, end_line: integer }
+---@param path string
+---@param value { start_line: integer|nil, end_line: integer|nil }
 ---@return string
+function M.location(path, value)
+	local range = M.line_range(value)
+	return range and path .. ":" .. range or path
+end
+
+---@param note_type AtlasNoteType
+---@param value { file_path: string, start_line: integer|nil, end_line: integer|nil }
+---@return [string, string|nil][]
 function M.note_title(note_type, value)
-	return string.format("Note [%s] %s:%s", note_type:upper(), value.file_path, M.line_range(value))
+	return {
+		{ " Note " },
+		{ "[" .. note_type:upper() .. "]", type_highlight(note_type) },
+		{ " " .. M.location(value.file_path, value) .. " " },
+	}
 end
 
 ---@param note AtlasNote
@@ -92,7 +107,7 @@ end
 function M.render_details(note, target, width)
 	local label = notes.target_label(target)
 	local note_type = note.type:upper()
-	local location = note.file_path .. ":" .. M.line_range(note)
+	local location = M.location(note.file_path, note)
 	local lines = { string.format("%s  %s  %s", note_type, location, label), "", "Target: " .. target.ref }
 	local spans = {
 		{ line = 0, start_col = 0, end_col = #note_type, hl_group = type_highlight(note.type) },
@@ -229,7 +244,7 @@ end
 local function list_item(item, opts)
 	local note = item.note
 	local path = note.file_path:match("([^/\\]+)$") or note.file_path
-	local metadata = { { path .. ":" .. M.line_range(note), "Normal" } }
+	local metadata = { { M.location(path, note), "Normal" } }
 	local timestamp = utils.relative_time(note.updated_at or note.created_at)
 	if timestamp ~= "" then
 		metadata[#metadata + 1] = { "  " .. timestamp, "AtlasTextMuted" }
@@ -271,6 +286,7 @@ function M.render_list(items, width, opts)
 		local offset = #lines
 		local item_lines, item_spans, item_map = threads.render({ list_item(item, opts) }, width, {
 			padding_x = padding_x,
+			content_prefix = "  ",
 		})
 		utils.append_block(lines, spans, { lines = item_lines, highlights = item_spans })
 		for line, entry in pairs(item_map) do
@@ -287,6 +303,7 @@ end
 ---@return string[], AtlasUIHighlight[], table<integer, AtlasNotesUIItem>
 function M.render_manager(opts)
 	local lines, spans, line_map = {}, {}, {}
+	local shown_repository
 	for _, document in ipairs(opts.documents) do
 		local items = {}
 		for _, note in ipairs(document.notes) do
@@ -298,10 +315,22 @@ function M.render_manager(opts)
 			})
 		end
 		if #items > 0 then
-			if #lines > 0 then
-				table.insert(lines, "")
+			local repository = document.target.host .. "/" .. document.target.repository
+			if repository ~= shown_repository then
+				if shown_repository then
+					table.insert(lines, "")
+				end
+				shown_repository = repository
+				table.insert(lines, document.target.repository)
+				table.insert(spans, {
+					line = #lines - 1,
+					start_col = 0,
+					end_col = #document.target.repository,
+					hl_group = "AtlasTextMuted",
+				})
 			end
-			local target = notes.target_label(document.target)
+
+			local target = document.target.kind == "pr" and "#" .. document.target.id or document.target.id
 			local key = "target:" .. document.target.ref
 			local expanded = opts.expanded[key] == true
 			local expander = icons.get(expanded and "fold_open" or "fold_closed")
@@ -335,7 +364,7 @@ function M.render_manager(opts)
 			if expanded then
 				local offset = #lines
 				local note_lines, note_spans, note_map = M.render_list(items, opts.width, {
-					padding_x = 4,
+					padding_x = 2,
 					action_keys = opts.action_keys,
 				})
 				utils.append_block(lines, spans, { lines = note_lines, highlights = note_spans })

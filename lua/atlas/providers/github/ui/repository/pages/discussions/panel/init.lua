@@ -4,7 +4,7 @@ local discussions = require("atlas.providers.github.discussions")
 local keymaps = require("atlas.providers.github.ui.repository.pages.discussions.panel.keymaps")
 local renderer = require("atlas.providers.github.ui.repository.pages.discussions.panel.renderer")
 local icons = require("atlas.ui.shared.icons")
-local image = require("atlas.ui.image")
+local links = require("atlas.ui.links")
 local threads = require("atlas.ui.components.threads")
 local utils = require("atlas.ui.shared.utils")
 local view = require("atlas.ui.popups.view")
@@ -98,6 +98,10 @@ end
 
 ---@param panel GitHubDiscussionPanel
 local function open_in_browser(panel)
+	if links.browse_at_cursor(panel.win, { repository_url = panel.repo.html_url }) then
+		return
+	end
+
 	if type(panel.discussion) == "table" then
 		vim.ui.open(panel.discussion.url)
 	end
@@ -105,9 +109,7 @@ end
 
 ---@param panel GitHubDiscussionPanel
 local function show_details(panel)
-	local url = utils.image_at_cursor(panel.win)
-	if url then
-		image.open(url, { provider = "github" })
+	if links.preview_at_cursor(panel.win, { provider = "github", repository_url = panel.repo.html_url }) then
 		return
 	end
 

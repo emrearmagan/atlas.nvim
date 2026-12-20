@@ -50,8 +50,9 @@ end
 ---@param buf integer
 ---@param content string
 ---@param path string
+---@param area { line: integer, max_height: integer }|nil
 ---@return AtlasImage
-function M.show(buf, content, path)
+function M.show(buf, content, path, area)
 	local image = image_module()
 	local closed = false
 	local placed = false
@@ -66,12 +67,17 @@ function M.show(buf, content, path)
 				return
 			end
 
-			utils.buffer.clear_first_line(buf)
+			if not area then
+				utils.buffer.clear_first_line(buf)
+			end
 			-- Keep the caller's buffer and window options.
 			image.placement.new(buf, file, {
 				inline = true,
 				conceal = true,
 				auto_resize = true,
+				pos = area and { area.line, 0 },
+				range = area and { area.line, 0, area.line, 0 },
+				max_height = area and area.max_height,
 				on_update_pre = function(placement)
 					-- Snacks hides extmarks itself; terminals without placeholders also need deletion.
 					if #placement:state().wins == 0 then

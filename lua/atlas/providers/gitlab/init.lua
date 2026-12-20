@@ -33,6 +33,7 @@ return {
 		notifications = notifications,
 		users = users,
 		images = { download = client.download_image, upload = client.upload_image },
+		oauth = require("atlas.providers.gitlab.oauth"),
 		fetch_links = links.fetch,
 	},
 }

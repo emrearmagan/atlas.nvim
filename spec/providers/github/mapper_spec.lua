@@ -74,6 +74,19 @@ describe("GitHub issue mapping", function()
 		assert.same(issue.type, details.type)
 	end)
 
+	it("maps the issue status, or open and closed without one", function()
+		local in_progress = assert(issue_mapper.to_issue(vim.tbl_extend("force", issue_raw(), {
+			status = { id = "IS_1", name = "In progress", category = { key = "started" } },
+		})))
+		local closed = assert(issue_mapper.to_issue(vim.tbl_extend("force", issue_raw(), { state = "CLOSED" })))
+
+		assert.same(
+			{ "In progress", "IS_1", "in_progress" },
+			{ in_progress.status, in_progress.status_id, in_progress.status_category }
+		)
+		assert.same({ "Closed", "closed", "done" }, { closed.status, closed.status_id, closed.status_category })
+	end)
+
 	it("leaves the type empty and falls back to muted for unknown colors", function()
 		local issue = assert(issue_mapper.to_issue(vim.tbl_extend("force", issue_raw(), { issueType = vim.NIL })))
 		local custom = assert(issue_mapper.to_issue_type({ id = "IT_2", name = "Spike", color = "TEAL" }))

@@ -9,6 +9,7 @@ local highlights = require("atlas.ui.highlights")
 local icons = require("atlas.ui.shared.icons")
 local image = require("atlas.ui.image")
 local table_tree = require("atlas.ui.components.table_tree")
+local view = require("atlas.ui.popups.view")
 
 local view_mode = "markdown"
 
@@ -112,6 +113,9 @@ function M.render(_issue, details, width)
 		else
 			local content = markdown.render(description, { width = width, padding = 1 })
 			local line_map = {}
+			for row = 1, #content.lines do
+				line_map[row] = { kind = "description", text = description }
+			end
 			render_attachments(content.lines, content.highlights, line_map, details.attachments, width)
 			return content.lines, content.highlights, line_map
 		end
@@ -126,6 +130,11 @@ end
 ---@param issue Issue
 ---@param entry table|nil
 function M.show_details(issue, entry)
+	if entry and entry.kind == "description" then
+		view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
+		return
+	end
+
 	local attachment = entry and entry.attachment
 	if not attachment then
 		return

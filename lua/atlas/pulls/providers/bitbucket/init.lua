@@ -34,15 +34,23 @@ local reviews_api = require("atlas.pulls.providers.bitbucket.api.reviews")
 local search_query = require("atlas.providers.bitbucket.query")
 local tasks_api = require("atlas.pulls.providers.bitbucket.api.tasks")
 
----@param repository AtlasTarget
----@param branch string|nil
+---@param opts { repository?: string, query?: string, branch?: string }
 ---@return AtlasBitbucketViewConfig
-local function repository_view(repository, branch)
-	local filter = branch and string.format('source.branch.name = "%s"', branch)
+local function search_view(opts)
+	local query = vim.trim((opts.query or ""):gsub('"', ""))
+	local filters = {}
+	if opts.branch then
+		table.insert(filters, string.format('source.branch.name = "%s"', opts.branch))
+	end
+	if query ~= "" then
+		table.insert(filters, string.format('title ~ "%s"', query))
+	end
+
 	return {
 		name = "Search",
 		layout = "compact",
-		search = search_query.for_repo(assert(repository.repo_full_name), filter),
+		search = search_query.for_repo(assert(opts.repository), table.concat(filters, " AND ")),
+		_states = query ~= "" and { "open", "merged", "declined" } or nil,
 	}
 end
 
@@ -107,13 +115,14 @@ end
 
 return {
 	views = views,
-	repository_view = repository_view,
+	search_view = search_view,
 	resolve_search = search_query.query,
 	capabilities = {
 		actions = require("atlas.pulls.providers.bitbucket.actions.registry"),
 		core = {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
+			fetch_commit_pull = pullrequests_api.fetch_commit_pull,
 			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
 			fetch_reviewers = pullrequests_api.fetch_reviewers,
 			fetch_merge_checks = checks_api.fetch,

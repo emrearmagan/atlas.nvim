@@ -16,7 +16,7 @@ local function open_diff(pr)
 	if not pr then
 		return
 	end
-	diff.open_pr(pr, function(err)
+	diff.open_pr(pr, nil, function(err)
 		if err then
 			notify.error("Unable to open diff: " .. tostring(err), { vim_notify = true })
 		end
@@ -38,7 +38,7 @@ local function open_repository(repository, branch)
 	local provider = assert(providers.load(repository.provider, "pulls"))
 	---@cast provider PullsProvider
 	local repo_full_name = assert(repository.repo_full_name, "Repository target missing repo_full_name")
-	local view = provider.repository_view(repository, branch)
+	local view = provider.search_view({ repository = repo_full_name, branch = branch })
 	local label = branch and (branch .. " in " .. repo_full_name) or repo_full_name
 	notify.info("Fetching pull requests for " .. label .. "...", { vim_notify = true })
 	requests.run(function(done)
@@ -71,11 +71,7 @@ local function open_repository(repository, branch)
 			key = function(pr)
 				return tostring(pr.id)
 			end,
-			format_item = function(pr)
-				local title = pr.title .. " - "
-				local id = "#" .. tostring(pr.id)
-				return title .. id, { { title }, { id, "AtlasTextMuted" } }
-			end,
+			format_item = picker_format.pullrequest_item,
 			preview_item = function(pr, done, width)
 				return provider.capabilities.core.fetch_pullrequest(
 					pr,
@@ -122,8 +118,9 @@ function M.open(target)
 		return
 	end
 
-	local function open_reference(repository)
-		local pr, err = providers.resolve(target, { repository = repository, domain = "pulls" })
+	requests.run(function(done)
+		return providers.find(target, { domain = "pulls" }, done)
+	end, function(pr, err)
 		if not pr or pr.domain ~= "pulls" or pr.entity ~= "pr" then
 			notify.error(err or "Expected a pull request URL or number", { vim_notify = true })
 			return
@@ -134,20 +131,12 @@ function M.open(target)
 			return
 		end
 
-		diff.open_pr(pr, function(open_err)
+		diff.open_pr(pr, nil, function(open_err)
 			if open_err then
 				notify.error(open_err, { vim_notify = true })
 			end
 		end)
-	end
-
-	if target:match("^[#!]?%d+$") then
-		requests.run(function(done)
-			return git.local_repository(nil, done)
-		end, open_reference)
-	else
-		open_reference(nil)
-	end
+	end)
 end
 
 return M

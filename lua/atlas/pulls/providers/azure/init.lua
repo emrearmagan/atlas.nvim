@@ -71,6 +71,12 @@ local function fetch_pullrequests(view, opts, on_done)
 		requests.run(function(done)
 			return pullrequests_api.fetch_states(resolved, search_query.api_states(resolved), opts, done)
 		end, function(page, err)
+			if resolved.title then
+				local title = resolved.title:lower()
+				page.items = vim.tbl_filter(function(pr)
+					return pr.title:lower():find(title, 1, true) ~= nil
+				end, page.items)
+			end
 			page.query = query
 			on_done(page, err)
 		end)
@@ -78,30 +84,33 @@ local function fetch_pullrequests(view, opts, on_done)
 	return requests
 end
 
----@param repository AtlasTarget
----@param branch string|nil
+---@param opts { repository?: string, query?: string, branch?: string }
 ---@return AtlasAzurePullsViewConfig
-local function repository_view(repository, branch)
-	local project, repo = assert(repository.repo_full_name):match("^([^/]+)/(.+)$")
+local function search_view(opts)
+	local project, repo = assert(opts.repository):match("^([^/]+)/(.+)$")
+	local query = vim.trim(opts.query or "")
 	return {
 		name = "Search",
 		layout = "compact",
 		project = project,
 		repository = repo,
 		scope = "all",
-		extra_params = branch and { ["searchCriteria.sourceRefName"] = "refs/heads/" .. branch } or nil,
+		title = query ~= "" and query or nil,
+		_states = query ~= "" and { "open", "merged", "declined" } or nil,
+		extra_params = opts.branch and { ["searchCriteria.sourceRefName"] = "refs/heads/" .. opts.branch } or nil,
 	}
 end
 
 return {
 	views = views,
-	repository_view = repository_view,
+	search_view = search_view,
 	resolve_search = search_query.query,
 	capabilities = {
 		actions = require("atlas.pulls.providers.azure.actions.registry"),
 		core = {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
+			fetch_commit_pull = pullrequests_api.fetch_commit_pull,
 			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
 			fetch_reviewers = reviews_api.fetch_reviewers,
 			merge = pullrequests_api.merge,

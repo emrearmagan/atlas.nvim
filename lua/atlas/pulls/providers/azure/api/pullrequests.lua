@@ -554,4 +554,37 @@ function M.reopen(pr, on_done)
 	return update_pullrequest(pr, { status = "active" }, on_done)
 end
 
+---@param repo_full_name string project/repo
+---@param sha string
+---@param on_done fun(id: integer|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_commit_pull(repo_full_name, sha, on_done)
+	local project, repo = repo_full_name:match("^(.-)/(.+)$")
+	local endpoint = string.format(
+		"/%s/_apis/git/repositories/%s/pullrequestquery",
+		service.url_encode(project),
+		service.url_encode(repo)
+	)
+	local body = { queries = { { type = "lastMergeCommit", items = { sha } }, { type = "commit", items = { sha } } } }
+	return service.request("POST", endpoint, body, function(result, err)
+		if not result then
+			on_done(nil, err)
+			return
+		end
+
+		local pulls = {}
+		for _, entry in ipairs(result.results or {}) do
+			vim.list_extend(pulls, entry[sha] or {})
+		end
+		local pull = pulls[1]
+		for _, item in ipairs(pulls) do
+			if item.status == "completed" then
+				pull = item
+				break
+			end
+		end
+		on_done(pull and pull.pullRequestId, nil)
+	end, { action = "Fetch commit pull request", repo = repo_full_name, sha = sha })
+end
+
 return M

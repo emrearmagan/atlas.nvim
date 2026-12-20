@@ -8,7 +8,6 @@
 local actions = require("atlas.issues.actions")
 local icons = require("atlas.ui.shared.icons")
 local picker = require("atlas.ui.picker")
-local picker_format = require("atlas.ui.picker.format")
 local issues_api = require("atlas.issues.providers.jira.api.issues")
 local projects_api = require("atlas.issues.providers.jira.api.projects")
 local notify = require("atlas.core.notify")
@@ -320,48 +319,11 @@ end
 
 ---@param project JiraIssueProject|nil
 ---@param ctx AtlasIssueActionContext
----@param done fun(result: IssuesActionResult|nil, err: string|nil)
-local function search_issues(project, ctx, done)
-	picker.search({
+local function search_issues(project, ctx)
+	require("atlas.commands.search").open({
 		title = project and "Search " .. project.key .. " Issues" or "Search Issues",
-		debounce_ms = 200,
-		format_item = function(item)
-			local title = item.value.title .. " - "
-			return title .. item.value.key, { { title }, { item.value.key, "AtlasTextMuted" } }
-		end,
-		preview_item = function(item, preview_done, width)
-			local issue = item.value
-			return issues_api.fetch_issue({ key = issue.key }, nil, function(details, err)
-				if err or details == nil then
-					preview_done({ title = issue.key, lines = { err or "Failed to load issue" } })
-					return
-				end
-				preview_done(picker_format.issue(issue, details, width, { provider = "jira" }))
-			end)
-		end,
-		fetch = function(query, fetch_done)
-			return issues_api.issue_picker(project, vim.trim(query), function(items, err)
-				if err ~= nil or items == nil then
-					fetch_done(nil, err or "Failed to search tickets")
-					return
-				end
-
-				local picker_items = {}
-				for _, issue in ipairs(items) do
-					table.insert(picker_items, { id = tostring(issue.id or issue.key), value = issue })
-				end
-
-				fetch_done(picker_items, nil)
-			end)
-		end,
-		on_select = function(item)
-			local issue = item.value
-			require("atlas.issues.ui.detail").open({ key = issue.key }, { provider = ctx.provider })
-			done(nil, nil)
-		end,
-		on_cancel = function()
-			done(nil, nil)
-		end,
+		repository = project and project.key,
+		issues = ctx.provider,
 	})
 end
 
@@ -376,7 +338,8 @@ local function search_issue(ctx, done)
 		end
 
 		if #projects <= 1 then
-			search_issues(projects[1], ctx, done)
+			search_issues(projects[1], ctx)
+			done(nil, nil)
 			return
 		end
 
@@ -395,11 +358,10 @@ local function search_issue(ctx, done)
 				return format_project(project)
 			end,
 			on_select = function(item)
-				if not item then
-					done(nil, nil)
-					return
+				if item then
+					search_issues(item.value, ctx)
 				end
-				search_issues(item.value, ctx, done)
+				done(nil, nil)
 			end,
 		})
 	end)

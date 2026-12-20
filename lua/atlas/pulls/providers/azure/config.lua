@@ -40,6 +40,7 @@
 ---@field project string
 ---@field repository string|nil
 ---@field scope "assigned_to_me"|"created_by_me"|"all"|nil
+---@field title string|nil Only pull requests whose title contains this text.
 ---@field extra_params table<string, string>|nil
 
 ---@class AtlasAzurePullsViewConfig : AtlasPullsViewConfig, AtlasAzurePullsSearchConfig

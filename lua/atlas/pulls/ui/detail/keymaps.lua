@@ -1,7 +1,6 @@
 local M = {}
 
 local help = require("atlas.ui.popups.help")
-local image = require("atlas.ui.image")
 local detail_window = require("atlas.pulls.ui.detail.window")
 local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
@@ -37,7 +36,7 @@ local function is_selectable(lnum)
 		return tab_mod.is_selectable_line(lnum, entry)
 	end
 
-	return true
+	return false
 end
 
 ---@param pr PullRequest
@@ -76,22 +75,36 @@ local function item(action_id, map_item)
 	return map_item
 end
 
----@return boolean
 local function open_current_line()
+	local win, pr = state.win, state.current_pr
+	if win == nil or not vim.api.nvim_win_is_valid(win) or pr == nil then
+		return
+	end
+
+	local entry = state.line_map[vim.api.nvim_win_get_cursor(win)[1]]
+	local tab_mod = state.tab_module(state.current_tab)
+	if entry and tab_mod and tab_mod.open and tab_mod.open(pr, entry) then
+		return
+	end
+
+	local back = require("atlas.pulls.ui.detail").way_back()
+	links.open_at_cursor(win, { back = back, repository_url = pr.link.html })
+end
+
+---@return boolean
+local function browse_current_line()
 	local win = state.win
 	if win == nil or not vim.api.nvim_win_is_valid(win) then
 		return false
 	end
 
-	local url = utils.url_at_cursor(win)
-	if url then
-		links.open(url, require("atlas.pulls.ui.detail").way_back())
+	local pr = state.current_pr
+	if links.browse_at_cursor(win, { repository_url = pr and pr.link.html }) then
 		return true
 	end
 
 	local lnum = vim.api.nvim_win_get_cursor(win)[1]
 	local entry = state.line_map[lnum]
-	local pr = state.current_pr
 	if not entry or not pr then
 		return false
 	end
@@ -144,11 +157,19 @@ function M.register(buf)
 	)
 	utils.insert_if(
 		items,
+		item("ui.select", {
+			index = 4,
+			opts = { nowait = true, silent = true },
+			callback = open_current_line,
+		})
+	)
+	utils.insert_if(
+		items,
 		item("ui.open_in_browser", {
 			index = 4,
 			opts = { nowait = true, silent = true },
 			callback = function()
-				if open_current_line() then
+				if browse_current_line() then
 					return
 				end
 				local pr = state.current_pr
@@ -174,9 +195,8 @@ function M.register(buf)
 					return
 				end
 
-				local url = utils.image_at_cursor(win)
-				if url then
-					image.open(url, { provider = provider.id, ref = pr.repo_full_name })
+				local link_context = { provider = provider.id, ref = pr.repo_full_name, repository_url = pr.link.html }
+				if links.preview_at_cursor(win, link_context) then
 					return
 				end
 
@@ -308,6 +328,7 @@ function M.register(buf)
 
 	M.remove(buf)
 	local general = items
+	local navigation = {}
 	utils.insert_if(
 		general,
 		item("ui.open_references", {
@@ -318,7 +339,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.next_panel_tab", {
 			index = 11,
 			opts = { nowait = true },
@@ -331,7 +352,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.previous_panel_tab", {
 			index = 10,
 			opts = { nowait = true },
@@ -344,7 +365,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.help", {
 			index = 100,
 			opts = { nowait = true, silent = true },
@@ -355,7 +376,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.toggle_panel", {
 			index = 12,
 			callback = function()
@@ -365,7 +386,7 @@ function M.register(buf)
 	)
 
 	utils.insert_if(
-		general,
+		navigation,
 		item("ui.close", {
 			index = 101,
 			opts = { nowait = true, silent = true },
@@ -397,7 +418,8 @@ function M.register(buf)
 	end)
 	registrations[buf] = {
 		{ group = "General", items = general, index = 1 },
-		{ group = "Custom", items = custom_items, index = 3 },
+		{ group = "Navigation", items = navigation, index = 2 },
+		{ group = "Custom", items = custom_items, index = 4 },
 	}
 	for _, registration in ipairs(registrations[buf]) do
 		help.register(registration.group, registration.items, { index = registration.index, buffer = buf })

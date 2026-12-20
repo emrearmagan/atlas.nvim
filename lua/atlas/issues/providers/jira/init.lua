@@ -146,9 +146,37 @@ local function views()
 	end, configured)
 end
 
+---@param opts { repository?: string, query?: string }
+---@return AtlasJiraViewConfig
+local function search_view(opts)
+	local query = vim.trim(opts.query or "")
+	local filters = {}
+	if opts.repository then
+		table.insert(filters, "project = " .. opts.repository)
+	end
+	if query == "" then
+		table.insert(filters, "resolution = Unresolved")
+	else
+		-- Reserved JQL characters break the text search: "fix(auth): login" -> "fix auth   login".
+		local text = vim.trim((query:gsub('[%+%-&|!%(%){}%[%]%^~%*%?\\:"]', " ")))
+		local key = query:upper():match("^%u[%u%d_]*%-%d+$")
+		if key then
+			table.insert(filters, string.format('(key = %s OR text ~ "%s")', key, text))
+		elseif text ~= "" then
+			table.insert(filters, string.format('text ~ "%s"', text))
+		end
+	end
+
+	return {
+		name = "Search",
+		jql = vim.trim(table.concat(filters, " AND ") .. " ORDER BY updated DESC"),
+	}
+end
+
 return {
 	views = views,
 	issue_ref = target_issue_ref,
+	search_view = search_view,
 	capabilities = {
 		actions = require("atlas.issues.providers.jira.actions.registry"),
 		core = {

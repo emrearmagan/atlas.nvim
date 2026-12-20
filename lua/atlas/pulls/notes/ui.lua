@@ -15,7 +15,7 @@ local namespace = vim.api.nvim_create_namespace("atlas.notes")
 ---@class AtlasNotesUIState
 ---@field buf integer|nil
 ---@field win integer|nil
----@field filter { host: string, repository: string, id: string|nil }|nil
+---@field filter { host: string, repository: string, ref: string|nil }|nil
 ---@field documents AtlasNotesUIManagerDocument[]
 ---@field line_map table<integer, AtlasNotesUIItem>
 ---@field expanded table<string, boolean>
@@ -57,11 +57,12 @@ local function render()
 	local lines, spans, line_map = renderer.render_manager({
 		documents = state.documents,
 		width = win and vim.api.nvim_win_get_width(win) or vim.o.columns,
-		filter_label = filter and filter.repository .. (filter.id and "#" .. filter.id or "") or nil,
+		filter_label = filter and (filter.ref and notes.target_label(filter) or filter.repository) or nil,
 		expanded = state.expanded,
 		action_keys = {
 			edit = key_label("ui.comments.edit"),
 			delete = key_label("ui.delete"),
+			toggle_resolved = key_label("ui.comments.toggle_resolved"),
 		},
 	})
 	state.line_map = line_map
@@ -115,7 +116,7 @@ local function refresh()
 			local target = document.target
 			return target.host == filter.host:lower()
 				and target.repository == filter.repository:lower()
-				and (filter.id == nil or target.id == filter.id)
+				and (filter.ref == nil or target.ref == filter.ref)
 		end, documents)
 	end
 	state.documents = documents
@@ -163,6 +164,22 @@ local function edit_note()
 		notify.info("Note updated", { vim_notify = true })
 		refresh()
 	end)
+end
+
+local function toggle_resolved()
+	local selected = selected_item()
+	if not selected or not selected.note then
+		notify.warn("Select a note to resolve", { vim_notify = true })
+		return
+	end
+	local resolved = not selected.note.resolved
+	local updated, err = notes.update(selected.target, selected.note.id, { resolved = resolved })
+	if not updated then
+		notify.error(err or "Unable to update note", { vim_notify = true })
+		return
+	end
+	notify.info(resolved and "Note resolved" or "Note reopened", { vim_notify = true })
+	refresh()
 end
 
 local function delete_notes()
@@ -223,7 +240,7 @@ local function close()
 end
 
 ---@param items AtlasHelpKeyItem[]
----@param action AtlasKeymapActionId
+---@param action AtlasKeymapActionId|AtlasKeymapActionId[]
 ---@param index integer
 ---@param callback function
 ---@param options { mode: string[]|nil, silent: boolean|nil }|nil
@@ -260,15 +277,16 @@ local function ensure_buffer()
 	local note_keys = {}
 	add_key(note_keys, "ui.show_details", 1, show_details)
 	add_key(note_keys, "ui.comments.edit", 2, edit_note)
-	add_key(note_keys, "ui.delete", 3, delete_notes, { mode = { "n", "x" } })
-	add_key(note_keys, "ui.toggle_fold", 4, toggle, { silent = true })
+	add_key(note_keys, "ui.comments.toggle_resolved", 3, toggle_resolved)
+	add_key(note_keys, "ui.delete", 4, delete_notes, { mode = { "n", "x" } })
+	add_key(note_keys, { "ui.toggle_fold", "ui.select" }, 5, toggle, { silent = true })
 	help.register("Notes", note_keys, { buffer = buf, index = 100 })
 	local view_keys = {}
-	add_key(view_keys, "ui.refresh_view", 5, refresh)
-	add_key(view_keys, "ui.help", 6, function()
+	add_key(view_keys, "ui.refresh_view", 6, refresh)
+	add_key(view_keys, "ui.help", 7, function()
 		help.toggle({ buffer = buf })
 	end)
-	add_key(view_keys, "ui.close", 7, close)
+	add_key(view_keys, "ui.close", 8, close)
 	help.register("View", view_keys, { buffer = buf, index = 110 })
 
 	vim.api.nvim_create_autocmd("BufWipeout", {
@@ -284,7 +302,7 @@ local function ensure_buffer()
 	return buf
 end
 
----@param filter { host: string, repository: string, id: string|nil }|nil Only notes of one pull request, or of a whole repository without `id`.
+---@param filter { host: string, repository: string, ref: string|nil }|nil Only notes of one pull request or branch, or of a whole repository without `ref`.
 function M.open(filter)
 	state.filter = filter
 

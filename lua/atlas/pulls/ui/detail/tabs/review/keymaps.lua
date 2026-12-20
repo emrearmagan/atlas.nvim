@@ -199,7 +199,7 @@ function M.setup(buf, refresh)
 		})
 	)
 
-	help.register("Detail", items, { index = 2, buffer = buf })
+	help.register("Review", items, { index = 3, buffer = buf })
 	registrations[buf] = items
 end
 
@@ -207,7 +207,7 @@ end
 function M.teardown(buf)
 	local registered = registrations[buf]
 	if registered then
-		help.remove("Detail", registered, { buffer = buf })
+		help.remove("Review", registered, { buffer = buf })
 		registrations[buf] = nil
 	end
 end

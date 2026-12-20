@@ -2,8 +2,11 @@ local M = {}
 
 local code_preview = require("atlas.ui.components.code_preview")
 local icons = require("atlas.ui.shared.icons")
+local issue_layout = require("atlas.issues.ui.layouts.utils")
 local markdown = require("atlas.formats.markdown")
 local utils = require("atlas.ui.shared.utils")
+
+local pr_icons = { draft = "draft_pr", merged = "merged_pr", declined = "declined_pr" }
 
 ---@param items { name: string, username: string|nil }[]|nil
 ---@return string
@@ -36,6 +39,46 @@ local function preview_lines(title, fields, description)
 	return lines
 end
 
+---@param icon string
+---@param icon_hl string
+---@param ref string
+---@param title string
+---@param user { name: string, username: string|nil }|nil
+---@param updated_at string|nil
+---@return string, AtlasPickerChunk[]
+local function item_row(icon, icon_hl, ref, title, user, updated_at)
+	local details = "  " .. names({ user }) .. "  " .. utils.relative_time(updated_at)
+	return icon .. " " .. ref .. " " .. title .. details,
+		{
+			{ icon .. " ", icon_hl },
+			{ ref .. " ", "AtlasTextMuted" },
+			{ title },
+			{ details, "AtlasTextMuted" },
+		}
+end
+
+---@param pr PullRequest
+---@param with_repository boolean|nil Shows "owner/repo#12" instead of "#12", for results across repositories.
+---@return string, AtlasPickerChunk[]
+function M.pullrequest_item(pr, with_repository)
+	local icon, icon_hl = icons.get(pr_icons[pr.state] or "pr")
+	local ref = (pr.provider == "gitlab" and "!" or "#") .. pr.id
+	if with_repository then
+		ref = pr.repo_full_name .. ref
+	end
+	return item_row(icon, icon_hl, ref, pr.title, pr.author, pr.updated_on)
+end
+
+---@param issue Issue
+---@return string, AtlasPickerChunk[]
+function M.issue_item(issue)
+	local icon, icon_hl = issue_layout.type_icon(issue)
+	if issue.status_category == "done" then
+		icon, icon_hl = issue_layout.state_icon(issue.status_category)
+	end
+	return item_row(icon, icon_hl, issue.key, issue.title, issue.reporter, issue.updated_at)
+end
+
 -- "lua/atlas/core/requests.lua", 3 -> "<icon> requests.lua:3  lua/atlas/core" with the folder muted.
 ---@param path string
 ---@param line integer|nil
@@ -57,6 +100,24 @@ end
 function M.markdown(preview, width)
 	local content = markdown.parse(table.concat(preview.lines, "\n"), { width = width })
 	return { title = preview.title, lines = content.lines, highlights = content.highlights }
+end
+
+---@param commit AtlasGitCommit
+---@return AtlasPickerPreview
+function M.commit(commit)
+	local lines = vim.split(commit.message:gsub("\r\n", "\n"), "\n", { plain = true })
+	while #lines > 0 and vim.trim(lines[#lines]) == "" do
+		table.remove(lines)
+	end
+
+	vim.list_extend(lines, {
+		"",
+		"Author: " .. commit.author,
+		"Date: " .. utils.format_date(commit.date),
+		"Commit: " .. commit.hash,
+	})
+
+	return { title = "Commit " .. commit.hash:sub(1, 8), lines = lines, filetype = "markdown" }
 end
 
 ---@param lines string[]

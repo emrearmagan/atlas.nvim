@@ -301,7 +301,8 @@ end
 ---@param note AtlasNote
 ---@return string
 local function note_location(note)
-	return "R" .. note_renderer.line_range(note)
+	local range = note_renderer.line_range(note)
+	return range and "R" .. range or vim.fs.basename(note.file_path)
 end
 
 ---@param items AtlasDiffAnnotation[]
@@ -518,6 +519,7 @@ function M.open(owner, session, path, items, on_action)
 		react = can_react and "ui.comments.react" or nil,
 		toggle_resolved = "ui.comments.toggle_resolved",
 		apply_suggestion = "ui.comments.apply_suggestion",
+		preview = "ui.show_details",
 	}
 	local keys, labels = {}, {}
 	for name, action_id in pairs(action_ids) do
@@ -647,6 +649,16 @@ function M.open(owner, session, path, items, on_action)
 	map(keys.react, action("react"))
 	map(keys.toggle_resolved, action("toggle_resolved"))
 	map(keys.apply_suggestion, action("apply_suggestion"))
+	map(keys.preview, function()
+		local pr = session.source.pr
+		if provider and pr then
+			require("atlas.ui.links").preview_at_cursor(win, {
+				provider = provider.id,
+				ref = pr.repo_full_name,
+				repository_url = pr.link.html,
+			})
+		end
+	end)
 end
 
 return M

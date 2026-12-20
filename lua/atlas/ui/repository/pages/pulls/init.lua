@@ -246,7 +246,7 @@ end
 local function open_diff(state)
 	local pr = current(state)
 	if pr then
-		diff.open_pr(pr, function(err)
+		diff.open_pr(pr, nil, function(err)
 			if err then
 				state.statusline:notify("error", err)
 			end
@@ -283,14 +283,13 @@ end
 function M.open(opts)
 	local provider = providers.load(opts.provider.id, "pulls")
 	---@cast provider PullsProvider|nil
-	local target = providers.resolve(opts.repo.html_url or "")
 	---@type RepositoryPulls
 	local state = {
 		buf = opts.buf,
 		win = opts.win,
 		sidebar_buf = opts.sidebar_buf,
 		provider = provider,
-		view = provider and target and provider.repository_view(target),
+		view = provider and provider.search_view({ repository = opts.repo.full_name }),
 		statusline = opts.statusline,
 		pulls = "loading",
 		page = 1,

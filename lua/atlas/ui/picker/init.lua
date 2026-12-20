@@ -9,6 +9,7 @@ local config = require("atlas.config")
 ---@field lines string[]
 ---@field title string|nil
 ---@field highlights AtlasUIHighlight[]|nil
+---@field filetype string|nil
 
 ---@alias AtlasPickerChunk { [1]: string, [2]: string|nil }
 ---@alias AtlasPickerFormatItem fun(item: any): string, string|AtlasPickerChunk[]|nil
@@ -40,7 +41,7 @@ local picker_modules = {
 
 local sizes = {
 	compact = { width = 0.6, height = 0.45 },
-	preview = { width = 0.7, height = 0.7 },
+	preview = { width = 0.85, height = 0.7 },
 }
 
 ---@param request AtlasPickerRequest

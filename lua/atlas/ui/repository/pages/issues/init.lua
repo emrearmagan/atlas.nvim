@@ -76,44 +76,6 @@ local function render(state)
 end
 
 ---@param state RepositoryIssues
----@return IssuesViewConfig|nil
-local function repository_view(state)
-	if state.provider.id == "github" then
-		return {
-			name = "Issues",
-			layout = "compact",
-			search = string.format("repo:%s is:open sort:created-desc", state.repo.full_name),
-		}
-	elseif state.provider.id == "gitlab" then
-		return {
-			name = "Issues",
-			layout = "compact",
-			project = state.repo.full_name,
-			scope = "all",
-			state = "opened",
-			order_by = "created_at",
-			sort = "desc",
-		}
-	elseif state.provider.id == "gitea" or state.provider.id == "forgejo" then
-		return {
-			name = "Issues",
-			layout = "compact",
-			repo = state.repo.full_name,
-			scope = "all",
-			state = "open",
-		}
-	elseif state.provider.id == "azure" then
-		return {
-			name = "Issues",
-			layout = "compact",
-			project = state.repo.full_name:match("^([^/]+)/"),
-			search = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project"
-				.. " ORDER BY [System.CreatedDate] DESC",
-		}
-	end
-end
-
----@param state RepositoryIssues
 ---@param force_refresh boolean|nil
 local function load(state, force_refresh)
 	state.requests.cancel()
@@ -316,6 +278,7 @@ function M.open(opts)
 		repo = opts.repo,
 		provider = opts.provider,
 		issue_provider = issue_provider,
+		view = issue_provider and issue_provider.search_view({ repository = opts.repo.full_name }),
 		statusline = opts.statusline,
 		issues = "loading",
 		page = 1,
@@ -326,7 +289,6 @@ function M.open(opts)
 		keymaps = {},
 	}
 
-	state.view = repository_view(state)
 	states[state.buf] = state
 	state.spinner.on_tick = function()
 		if state.spinner:is_running() then
