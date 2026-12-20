@@ -1,9 +1,10 @@
 local url = require("atlas.providers.url")
+local utils = require("atlas.core.utils")
 
 local M = {}
 
 ---@param service ForgeService
----@return { resolve: fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil }
+---@return { resolve: fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil, reference: fun(value: string, repository: AtlasTarget, domain: AtlasDomain|nil): AtlasTarget|nil, string|nil }
 function M.new(service)
 	local provider_id = service.id
 	local provider_name = service.name
@@ -79,11 +80,15 @@ function M.new(service)
 			owner, repo, number, tail = path:match("^/([^/]+)/([^/]+)/actions/runs/(%d+)(.*)$")
 			domain, entity = "pulls", "pipeline"
 		end
+		if owner == nil then
+			owner, repo, number, tail = path:match("^/([^/]+)/([^/]+)/commit/(%x+)(.*)$")
+			domain, entity = "pulls", "commit"
+		end
 		if owner then
 			if not url.valid_tail(tail) then
 				return nil, "Unsupported " .. provider_name .. " URL"
 			end
-			local id = assert(tonumber(number))
+			local id = entity ~= "commit" and tonumber(number) or number
 			local full_name, _, repository_url = repository(host, owner, repo)
 			return {
 				provider = provider_id,
@@ -123,6 +128,35 @@ function M.new(service)
 
 		return nil,
 			"Unsupported " .. provider_name .. " URL. Expected a repository, issue, pull request, or pipeline URL"
+	end
+
+	---@param value string "#12", "12", "owner/repo#12" or a commit hash
+	---@param target AtlasTarget
+	---@param domain AtlasDomain|nil
+	---@return AtlasTarget|nil, string|nil
+	function resolver.reference(value, target, domain)
+		if utils.looks_like_commit_hash(value) then
+			return vim.tbl_extend("force", {}, target, {
+				domain = "pulls",
+				entity = "commit",
+				url = (target.repository_url or target.url):gsub("%.git$", "") .. "/commit/" .. value,
+				id = value,
+			})
+		end
+
+		local repo_full_name, number = value:match("^([%w_.-]+/[%w_./-]+)#(%d+)$")
+		number = number or value:match("^#?(%d+)$")
+		if not number then
+			return nil
+		end
+
+		domain = domain or target.domain
+		return vim.tbl_extend("force", {}, target, {
+			repo_full_name = repo_full_name or target.repo_full_name,
+			domain = domain,
+			entity = domain == "pulls" and "pr" or "issue",
+			id = tonumber(number),
+		})
 	end
 
 	return resolver
