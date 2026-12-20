@@ -1,6 +1,5 @@
 local actions = require("atlas.pulls.actions")
 local picker = require("atlas.ui.picker")
-local picker_format = require("atlas.ui.picker.format")
 local core_notify = require("atlas.core.notify")
 local icons = require("atlas.ui.shared.icons")
 local query = require("atlas.pulls.providers.forge.query")
@@ -84,73 +83,6 @@ function M.new(service, pullrequests)
 				opts.on_select(item.id)
 			end,
 			on_cancel = opts.on_cancel,
-		})
-	end
-
-	---@param repo string
-	---@param ctx AtlasPullActionContext
-	---@param done fun(result: PullsActionResult|nil, err: string|nil)
-	local function search_results(repo, ctx, done)
-		picker.search({
-			title = repo ~= "" and ("Search " .. repo .. " Pull Requests")
-				or ("Search " .. provider_name .. " Pull Requests"),
-			fetch_on_open = false,
-			format_item = function(item)
-				return item.label
-			end,
-			preview_item = function(item, preview_done, width)
-				local pr = item.value
-				return pullrequests.get(pr, { force_refresh = false }, function(details, err)
-					if err or not details then
-						preview_done({ title = item.label, lines = { err or "Failed to load pull request" } })
-						return
-					end
-					preview_done(picker_format.pullrequest(pr, details, width))
-				end)
-			end,
-			fetch = function(input, fetch_done)
-				input = vim.trim(input)
-				if input == "" then
-					fetch_done({}, nil)
-					return
-				end
-				local view = { name = "Search" }
-				local ok, err = query.apply(view, input, { "open", "merged", "declined" })
-				if not ok then
-					fetch_done(nil, err)
-					return
-				end
-				view.repo = view.repo or repo
-				local api_view, statuses = query.for_api(view)
-				return pullrequests.search_global(
-					api_view,
-					statuses,
-					{ force_refresh = false, pagelen = 30 },
-					function(page, fetch_err)
-						if fetch_err then
-							fetch_done(nil, fetch_err)
-							return
-						end
-						local items = {}
-						for _, pr in ipairs(page.items) do
-							local id = string.format("%s#%s", pr.repo_full_name, tostring(pr.id))
-							table.insert(items, { id = id, label = id .. " - " .. pr.title, value = pr })
-						end
-						fetch_done(items, nil)
-					end
-				)
-			end,
-			on_select = function(item)
-				local pr = item.value
-				require("atlas.pulls.ui.detail").open(
-					{ id = pr.id, repo_full_name = pr.repo_full_name },
-					{ provider = ctx.provider }
-				)
-				done(nil, nil)
-			end,
-			on_cancel = function()
-				done(nil, nil)
-			end,
 		})
 	end
 
@@ -244,7 +176,13 @@ function M.new(service, pullrequests)
 				title = "Search Pull Requests - Repository",
 				include_all = true,
 				on_select = function(repo)
-					search_results(repo, ctx, done)
+					require("atlas.commands.search").open({
+						title = repo ~= "" and ("Search " .. repo .. " Pull Requests")
+							or ("Search " .. provider_name .. " Pull Requests"),
+						repository = repo ~= "" and repo or nil,
+						pulls = ctx.provider,
+					})
+					done(nil, nil)
 				end,
 				on_cancel = function()
 					done(nil, nil)
@@ -257,16 +195,13 @@ function M.new(service, pullrequests)
 		id = "open_repo",
 		label = "Open Repo",
 		icon = icons.get("search", "actions"),
-		run = function(_, done)
+		run = function(ctx, done)
 			select_repository({
 				title = "Open " .. provider_name .. " Repo",
 				include_all = false,
 				on_select = function(repo)
-					require("atlas").open(
-						"pulls",
-						provider_id,
-						{ initial_view = { name = "Search", layout = "compact", repo = repo } }
-					)
+					local view = ctx.provider.search_view({ repository = repo })
+					require("atlas").open("pulls", provider_id, { initial_view = view })
 					done(nil, nil)
 				end,
 				on_cancel = function()

@@ -337,6 +337,25 @@ local function new(service, mapper)
 		return requests
 	end
 
+	---@param repo_full_name string
+	---@param sha string
+	---@param on_done fun(id: integer|nil, err: string|nil)
+	---@return { cancel: fun() }|nil
+	function M.fetch_commit_pull(repo_full_name, sha, on_done)
+		local endpoint = repo_endpoint(repo_full_name)
+		if not endpoint then
+			on_done(nil, invalid_repository)
+			return nil
+		end
+		return service.request("GET", endpoint .. "/commits/" .. sha .. "/pull", nil, function(raw, err, status)
+			if err and status ~= 404 then
+				on_done(nil, err)
+				return
+			end
+			on_done(raw and raw.number, nil)
+		end)
+	end
+
 	local function review_data(pr, on_done)
 		local endpoint = pull_endpoint(pr) --[[@as string]]
 		return service.fetch_all(endpoint .. "/reviews", nil, nil, function(raw, err)

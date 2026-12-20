@@ -1,7 +1,6 @@
 local M = {}
 
 local picker = require("atlas.ui.picker")
-local picker_format = require("atlas.ui.picker.format")
 local query = require("atlas.issues.providers.forge.query")
 local search_prompt = require("atlas.providers.forge.completion.search")
 
@@ -45,70 +44,26 @@ function M.new(service, api)
 		})
 	end
 
-	local function preview(item, done, width)
-		local issue = item.value
-		return api.get(issue, {}, function(details, err)
-			if err or not details then
-				done({ title = issue.key, lines = { err or "Failed to load issue" } })
-				return
-			end
-			done(picker_format.issue(issue, details, width))
+	function actions.search(ctx, done)
+		select_repository("Search Issues - Repository", true, function(repo)
+			require("atlas.commands.search").open({
+				title = repo ~= "" and ("Search " .. repo .. " Issues") or ("Search " .. name .. " Issues"),
+				repository = repo ~= "" and repo or nil,
+				issues = ctx.provider,
+			})
+			done(nil, nil)
+		end, function()
+			done(nil, nil)
 		end)
 	end
 
-	function actions.search(ctx, done)
-		local function cancel()
-			done(nil, nil)
-		end
-		select_repository("Search Issues - Repository", true, function(repo)
-			picker.search({
-				title = repo ~= "" and ("Search " .. repo .. " Issues") or ("Search " .. name .. " Issues"),
-				fetch_on_open = false,
-				format_item = function(item)
-					return item.label
-				end,
-				preview_item = preview,
-				fetch = function(term, fetch_done)
-					term = vim.trim(term)
-					if term == "" then
-						fetch_done({}, nil)
-						return nil
-					end
-					local view = {}
-					local ok, parse_err = query.apply(view, term)
-					if not ok then
-						fetch_done(nil, parse_err)
-						return nil
-					end
-					view.repo = view.repo or repo
-					view.state = view.state or "all"
-					return api.list(view, { pagelen = 30 }, function(page, err)
-						if err then
-							fetch_done(nil, err)
-							return
-						end
-						local items = {}
-						for _, issue in ipairs(page.items) do
-							items[#items + 1] =
-								{ id = issue.key, label = issue.key .. " - " .. issue.title, value = issue }
-						end
-						fetch_done(items, nil)
-					end)
-				end,
-				on_select = function(item)
-					require("atlas.issues.ui.detail").open(item.value, { provider = ctx.provider })
-					done(nil, nil)
-				end,
-				on_cancel = cancel,
-			})
-		end, cancel)
-	end
-
-	function actions.open_repo(_, done)
+	function actions.open_repo(ctx, done)
 		select_repository("Open Repo", false, function(repo)
-			require("atlas").open("issues", provider_id, {
-				initial_view = { name = "Search", layout = "compact", repo = repo, state = "all" },
-			})
+			require("atlas").open(
+				"issues",
+				provider_id,
+				{ initial_view = ctx.provider.search_view({ repository = repo }) }
+			)
 			done(nil, nil)
 		end, function()
 			done(nil, nil)
