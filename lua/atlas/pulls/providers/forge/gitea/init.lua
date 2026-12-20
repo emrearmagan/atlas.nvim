@@ -24,7 +24,7 @@ return {
 	views = function()
 		return forge.views("gitea")
 	end,
-	repository_view = forge.repository_view,
+	search_view = forge.search_view,
 	resolve_search = query.resolve,
 	capabilities = {
 		actions = require("atlas.pulls.providers.forge.actions.registry").new(service, pullrequests_api),

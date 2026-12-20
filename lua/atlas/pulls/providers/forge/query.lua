@@ -76,6 +76,13 @@ local function parts(view)
 		parsed.scope or view.scope
 end
 
+---@param input string
+---@return PullsStateFilter[]|nil
+function M.states(input)
+	local parsed = parse(input)
+	return parsed and parsed.states
+end
+
 ---@param view AtlasPullsViewConfig
 ---@return string, PullsStateFilter[]
 function M.resolve(view)

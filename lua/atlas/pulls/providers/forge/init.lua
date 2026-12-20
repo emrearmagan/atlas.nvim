@@ -20,11 +20,18 @@ function M.views(provider_id)
 	end, configured)
 end
 
----@param repository AtlasTarget
----@param branch string|nil
+---@param opts { repository?: string, query?: string, branch?: string }
 ---@return AtlasPullsViewConfig
-function M.repository_view(repository, branch)
-	return { name = "Search", layout = "compact", repo = repository.repo_full_name, head = branch }
+function M.search_view(opts)
+	local search = vim.trim(opts.query or "")
+	return {
+		name = "Search",
+		layout = "compact",
+		repo = opts.repository,
+		head = opts.branch,
+		search = search ~= "" and search or nil,
+		_states = search ~= "" and query.states(search) == nil and { "open", "merged", "declined" } or nil,
+	}
 end
 
 local function resolve_view(provider_id, view, on_done)

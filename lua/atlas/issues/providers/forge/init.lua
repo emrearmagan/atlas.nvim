@@ -6,6 +6,20 @@ local request_scope = require("atlas.core.requests")
 local query = require("atlas.issues.providers.forge.query")
 local timeline_api = require("atlas.issues.providers.forge.api.timeline")
 
+---@param opts { repository?: string, query?: string }
+---@return AtlasGiteaIssuesViewConfig|AtlasForgejoIssuesViewConfig
+local function search_view(opts)
+	local search = vim.trim(opts.query or "")
+	return {
+		name = "Search",
+		layout = "compact",
+		repo = opts.repository,
+		scope = "all",
+		state = search ~= "" and "all" or "open",
+		search = search ~= "" and search or nil,
+	}
+end
+
 ---@param service ForgeService
 ---@param issues ForgeIssuesApi
 ---@return table
@@ -81,6 +95,7 @@ function M.new(service, issues)
 
 	return {
 		views = views,
+		search_view = search_view,
 		issue_ref = function(target)
 			if target.repo_full_name and target.id then
 				return { key = string.format("%s#%s", target.repo_full_name, target.id) }
