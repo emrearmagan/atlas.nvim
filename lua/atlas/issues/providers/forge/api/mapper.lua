@@ -118,6 +118,7 @@ function M.to_issue(raw, scoped_slug)
 		title = raw.title,
 		status = state == "closed" and "Closed" or "Open",
 		status_id = state,
+		status_category = state == "closed" and "done" or "todo",
 		type = nil,
 		assignee = user(raw_assignees[1]),
 		reporter = reporter,

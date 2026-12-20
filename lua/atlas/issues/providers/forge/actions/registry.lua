@@ -353,7 +353,7 @@ function M.new(service, api)
 			if not ok then
 				return false, err
 			end
-			return ctx.issue.status_id ~= "closed", "Issue is already closed"
+			return ctx.issue.status_category ~= "done", "Issue is already closed"
 		end,
 		run = function(ctx, done)
 			local issue = assert(ctx.issue)
@@ -380,7 +380,7 @@ function M.new(service, api)
 			if not ok then
 				return false, err
 			end
-			return ctx.issue.status_id == "closed", "Issue is not closed"
+			return ctx.issue.status_category == "done", "Issue is not closed"
 		end,
 		run = function(ctx, done)
 			local issue = assert(ctx.issue)
@@ -405,7 +405,7 @@ function M.new(service, api)
 		hidden = true,
 		is_available = has_issue,
 		run = function(ctx, done)
-			local action = ctx.issue.status_id == "closed" and "reopen" or "close"
+			local action = ctx.issue.status_category == "done" and "reopen" or "close"
 			return actions.run(action, ctx, done)
 		end,
 	})

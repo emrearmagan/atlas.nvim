@@ -3,6 +3,7 @@ local M = {}
 local icons = require("atlas.ui.shared.icons")
 local utils = require("atlas.ui.shared.utils")
 local helper = require("atlas.issues.ui.presentation")
+local layout = require("atlas.issues.ui.layouts.utils")
 local spinner = require("atlas.ui.components.spinner")
 local highlights = require("atlas.ui.highlights")
 
@@ -75,7 +76,7 @@ function M.header_fields(issue, details, loading)
 		{
 			label = "Status",
 			value = tostring(issue.status or "Open"),
-			hl = issue.status_id == "closed" and "AtlasIssueClosedChip" or "AtlasIssueOpenChip",
+			hl = layout.state_chip_hl(issue.status_category),
 		},
 		{
 			label = "Author",
