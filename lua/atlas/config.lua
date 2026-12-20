@@ -173,12 +173,21 @@
 ---@field picker AtlasPickerName|nil
 ---@field listed_buffer boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
 
+---@class AtlasKimchiIntegrationConfig
+---@field enabled? boolean Register the "Ask Kimchi" actions and keymaps (default: false)
+---@field file_key? string|false Keymap to ask Kimchi about the file shown in the diff view
+---@field mr_key? string|false Keymap to ask Kimchi about the whole pull request
+
+---@class AtlasIntegrationsConfig
+---@field kimchi AtlasKimchiIntegrationConfig|nil
+
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
 ---@field providers AtlasProvidersConfig|nil
 ---@field pulls AtlasPullsConfig|nil
 ---@field issues AtlasIssuesConfig|nil
 ---@field keymaps AtlasKeymapsConfig|nil  -- see core/keymaps.lua for type
+---@field integrations AtlasIntegrationsConfig|nil
 
 local M = {}
 
@@ -439,6 +448,13 @@ local defaults = {
 			templates = "gT",
 			delete_template = "<C-d>",
 			paste_image = "gp",
+		},
+	},
+	integrations = {
+		kimchi = {
+			enabled = false,
+			file_key = nil,
+			mr_key = nil,
 		},
 	},
 }
