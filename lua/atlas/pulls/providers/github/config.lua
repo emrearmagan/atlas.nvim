@@ -5,7 +5,7 @@
 --       github = {
 --         -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
 --         cache_ttl = 300, -- Seconds; 0 disables caching.
---         -- CI options: https://github.com/emrearmagan/atlas.nvim#pipeline-configuration
+--         -- CI options: https://github.com/emrearmagan/atlas.nvim#pipelines
 --       },
 --     },
 --     pulls = {

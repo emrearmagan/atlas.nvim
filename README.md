@@ -24,6 +24,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
 **Quick links**
 
 - [Configuration](#configuration)
+  - [Authentication](#authentication)
 - [Pull requests](#pulls)
   - [GitHub](#github)
   - [GitLab](#gitlab)
@@ -34,7 +35,9 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
   - [GitLab](#gitlab-issues)
   - [Jira](#jira)
   - [Azure DevOps](#azure-issues)
+- [Customization](#customization)
 - [Commands](#commands)
+- [Keymaps](#keymaps)
 
 ## Installation
 
@@ -80,9 +83,9 @@ require("atlas").setup({})
 - `git` and `curl` 7.83+ on `$PATH`
 - Jira: Jira Cloud REST API v3 (`*.atlassian.net`) or Jira Server REST API v2
 - Bitbucket: Bitbucket Cloud REST API 2.0 (`api.bitbucket.org`)
-- GitHub: GitHub CLI (`gh`) authenticated with `gh auth login`, or browser OAuth with your own OAuth app
-- GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted), Personal Access Token with `api` scope, or browser OAuth (GitLab 17.9+)
-- Azure DevOps: Personal Access Token (`dev.azure.com`)
+- GitHub: GitHub CLI (`gh`)
+- GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted)
+- Azure DevOps: `dev.azure.com`
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 </details>
@@ -315,7 +318,7 @@ done(true, "Checks passed")
 
 Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
 
-While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Atlas provides these completions through an in-process language server named `atlas`. Issue and pull request items also carry their status icon and its highlight group in the keys blink.cmp (`kind_icon`, `kind_hl`) and nvim-cmp (`cmp.kind_text`, `cmp.kind_hl_group`) read.
+While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Atlas provides these completions through an in-process language server named `atlas`.
 
 ### Bookmarks
 
@@ -345,7 +348,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 ```lua
 {
   ui = {
-    -- See Statusline below.
+    -- See Customization below.
     statusline = { ... },
     -- "auto", "default", "snacks", or "fzf-lua".
     picker = "auto",
@@ -358,30 +361,18 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     notes = false,
   },
 
+  -- See Authentication below.
   providers = {
     ---@type AtlasGitHubConfig
     github = {
       -- hostname = "github.company.com", -- Defaults to GH_HOST, then github.com.
-      -- Sign in through the browser with an OAuth app that has device flow
-      -- enabled, then run :Atlas auth github. The gh CLI still runs the requests.
-      -- auth_method = "oauth",
-      -- oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
     ---@type AtlasGitLabConfig
     gitlab = {
       base_url = "https://gitlab.com",
-      -- Personal Access Token with `api` scope:
-      -- https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html
       token = vim.env.GITLAB_TOKEN,
-      -- Or sign in through the browser: set auth_method = "oauth" and the
-      -- client id of a public (non-confidential) GitLab OAuth application (Atlas
-      -- never uses the secret) with the api scope and Device authorization grant
-      -- enabled, then run :Atlas auth gitlab. Requires GitLab 17.9+. The form
-      -- requires a redirect URI but the device flow never uses it; any valid URI works.
-      -- auth_method = "oauth",
-      -- oauth = { client_id = vim.env.ATLAS_GITLAB_CLIENT_ID },
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
@@ -395,9 +386,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     ---@type AtlasAzureConfig
     azure = {
       base_url = "https://dev.azure.com/your-organization",
-      -- https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
-      -- Leave unset to use the Azure CLI instead.
-      token = vim.env.AZURE_DEVOPS_TOKEN,
+      token = vim.env.AZURE_DEVOPS_TOKEN, -- Leave unset to use the Azure CLI instead.
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
@@ -405,9 +394,8 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
     jira = {
       base_url = "https://your-site.atlassian.net",
       email = "you@example.com", -- Required for basic authentication only.
-      --- See: https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/
       token = "your_jira_api_token",
-      auth_method = "basic", -- "basic" or "bearer", defaults to "basic". If using bearer, set `token` to your API token.
+      auth_method = "basic", -- "basic" or "bearer", defaults to "basic".
       api_type = "cloud", -- either "cloud" or "server", defaults to "cloud". Cloud API is v3, server API is v2
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
@@ -421,59 +409,44 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 }
 ```
 
-### OAuth sign-in
+### Authentication
 
-Atlas keeps personal access tokens and the `gh` CLI as the default sign-in methods. Providers that support a browser sign-in can use OAuth instead.
+- GitHub: sign in with `gh auth login`.
+- GitLab: a [personal access token](https://docs.gitlab.com/ee/user/profile/personal_access_tokens.html) with the `api` scope.
+- Bitbucket: your `user` and an API token.
+- Azure DevOps: a [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate), or the Azure CLI when `token` is unset.
+- Jira: an [API token](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/) with your `email`, or a bearer token with `auth_method = "bearer"`.
 
-Set `providers.<id>.auth_method` to `"oauth"` and `providers.<id>.oauth.client_id` to the client id of your own OAuth application, then run `:Atlas auth <id>`. Atlas opens the provider's verification page and stores the token under `stdpath("data")/atlas-oauth` with owner-only permissions. Tokens refresh automatically when the provider issues a refresh token. Run `:Atlas auth logout <id>` to delete the stored token, or `:Atlas auth` to see the current status.
+GitHub and GitLab can also sign in through the browser with OAuth.
 
-Atlas ships no OAuth client secret. Create your own OAuth application for each provider and use its public client id.
+<details>
+<summary><strong>OAuth sign-in</strong></summary>
 
-### Statusline
+Create your own OAuth application, Atlas ships no client id or secret:
 
-Atlas shows its own statusline in its windows. You can turn it off or change what it shows.
+- GitHub: an OAuth app with Device flow enabled. `gh` still has to be installed, it runs the requests.
+- GitLab 17.9+: a public (non-confidential) application with the `api` scope and Device authorization grant enabled. The form asks for a redirect URI, any valid one works.
 
 ```lua
-local components = require("atlas.ui.statusline.components")
-
-ui = {
-  statusline = {
-    -- false keeps your own statusline, a function decides per window.
-    enable = function(buf, win)
-      return vim.bo[buf].filetype ~= "atlas-ui.detail"
-    end,
-
-    -- Key hints for the current buffer, handy if you're new to Atlas.
-    show_hints = false,
-
-    -- Returning nil, or leaving layout unset, keeps the default.
-    layout = function(buf, win)
-      return {
-        components.user,
-        -- ctx has win, buf, user, pr, issue, list, diff and pipeline.
-        ---@param ctx AtlasStatuslineContext
-        function(ctx)
-          if ctx.pr then
-            -- A list of parts. Plain text or one { text, hl_group } work too. nil hides it.
-            return {
-              { text = "#" .. ctx.pr.id, hl_group = "AtlasFooterInfo" },
-              { text = ctx.pr.title },
-            }
-          end
-        end,
-        "%=", -- "%=" moves everything after it to the right.
-        components.version,
-        components.help,
-      }
-    end,
+providers = {
+  github = {
+    auth_method = "oauth",
+    oauth = { client_id = vim.env.ATLAS_GITHUB_CLIENT_ID },
+  },
+  gitlab = {
+    auth_method = "oauth",
+    oauth = { client_id = vim.env.ATLAS_GITLAB_CLIENT_ID },
   },
 },
 ```
 
+Then run `:Atlas auth <id>` and confirm the code in the browser. The token is stored under `stdpath("data")/atlas-oauth` with owner-only permissions and refreshes automatically when the provider allows it. `:Atlas auth` shows the status, `:Atlas auth logout <id>` deletes the token.
+
+</details>
+
 ## Pulls
 
-Use `:Atlas pulls [provider|.]` to browse and manage pull requests from GitHub, Bitbucket, GitLab, and Azure DevOps.
-Shared authentication and endpoints are configured in the top-level `providers` table.
+Use `:Atlas pulls [provider|.]` to browse and manage pull requests from GitHub, Bitbucket, GitLab, and Azure DevOps. Sign-in is set up under [Authentication](#authentication).
 
 ### Pulls Configuration
 
@@ -483,7 +456,6 @@ pulls = {
   default_merge_method = "merge", -- "merge" or "squash".
   default_delete_source_branch = false,
   git_transport = "https", -- "https" or "ssh" for Atlas-managed Git remotes.
-
 
   description = {
     include_summary = true,
@@ -539,9 +511,7 @@ pulls = {
     layout = "inline", -- "inline" or "side-by-side".
     compact = true, -- Start with only changed hunks and surrounding context visible.
     lsp = {
-      -- Back the new side of the diff with a detached worktree at the PR head so it is made of
-      -- real files and your language servers attach to it (AtlasDiff and CodeDiff). Off by default.
-      enabled = false,
+      enabled = false, -- Language servers on the new side of the diff (AtlasDiff and CodeDiff).
     },
     explorer = {
       grouped = true, -- Group changed files by directory.
@@ -775,8 +745,7 @@ pulls = {
 
 ## Issues
 
-Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, and Azure DevOps issues.
-Shared authentication and endpoints are configured in the top-level `providers` table.
+Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, and Azure DevOps issues. Sign-in is set up under [Authentication](#authentication).
 
 ### Issue Configuration
 
@@ -1010,7 +979,7 @@ issues = {
 <details>
 <summary><strong>Azure DevOps Work Items</strong></summary>
 
-Uses the shared `providers.azure` authentication. Views use flat [WIQL queries](https://learn.microsoft.com/en-us/azure/devops/boards/queries/wiql-syntax?view=azure-devops).
+Views use flat [WIQL queries](https://learn.microsoft.com/en-us/azure/devops/boards/queries/wiql-syntax?view=azure-devops).
 
 Azure supports both HTML and Markdown for work-item [descriptions](https://devblogs.microsoft.com/devops/markdown-support-arrives-for-work-items/) and [comments](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/comments/get-comments?view=azure-devops-rest-7.1#commentformat). [Pandoc](https://pandoc.org) is needed to view and edit HTML as Markdown. Saving converted content switches it to Markdown permanently.
 
@@ -1040,7 +1009,54 @@ issues = {
 
 </details>
 
-## Highlights
+## Customization
+
+<details>
+<summary><strong>Statusline</strong></summary>
+
+Atlas shows its own statusline in its windows. You can turn it off or change what it shows.
+
+```lua
+local components = require("atlas.ui.statusline.components")
+
+ui = {
+  statusline = {
+    -- false keeps your own statusline, a function decides per window.
+    enable = function(buf, win)
+      return vim.bo[buf].filetype ~= "atlas-ui.detail"
+    end,
+
+    -- Key hints for the current buffer, handy if you're new to Atlas.
+    show_hints = false,
+
+    -- Returning nil, or leaving layout unset, keeps the default.
+    layout = function(buf, win)
+      return {
+        components.user,
+        -- ctx has win, buf, user, pr, issue, list, diff and pipeline.
+        ---@param ctx AtlasStatuslineContext
+        function(ctx)
+          if ctx.pr then
+            -- A list of parts. Plain text or one { text, hl_group } work too. nil hides it.
+            return {
+              { text = "#" .. ctx.pr.id, hl_group = "AtlasFooterInfo" },
+              { text = ctx.pr.title },
+            }
+          end
+        end,
+        "%=", -- "%=" moves everything after it to the right.
+        components.version,
+        components.help,
+      }
+    end,
+  },
+},
+```
+
+</details>
+
+<details>
+<summary><strong>Highlights</strong></summary>
 
 Atlas builds its `Atlas*` groups from your colorscheme, so it fits light and dark themes. Override any of them after `setup()`:
 
@@ -1050,6 +1066,8 @@ vim.api.nvim_set_hl(0, "AtlasFooterInfo", { fg = "#7aa2f7", bold = true })
 ```
 
 See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua).
+
+</details>
 
 ## Commands
 
@@ -1083,6 +1101,9 @@ These `User` events fire after the corresponding cleanup or setup has completed:
 ## Keymaps
 
 Set an action to `false` to disable it, or set it to a list to add aliases.
+
+<details>
+<summary><strong>Default keymaps</strong></summary>
 
 ```lua
 keymaps = {
@@ -1246,7 +1267,10 @@ keymaps = {
 },
 ```
 
-### Custom Keymaps
+</details>
+
+<details>
+<summary><strong>Custom keymaps</strong></summary>
 
 You can add custom keymaps to run Atlas actions, commands, or your own Lua functions.
 
@@ -1278,6 +1302,8 @@ keymaps = {
   },
 }
 ```
+
+</details>
 
 ## Credits
 
