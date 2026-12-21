@@ -333,6 +333,7 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 - Set GitHub issue types like Task, Bug or Feature.
 - Jump between linked issues and pull requests and back, or browse related issues and sub-issues.
 - See a GitHub PR's position in its stack (e.g. `2/5`) and step through the stack with `]s` / `[s`.
+- See reviewer approvals and approver names in GitLab and GitHub pull request lists (e.g. `2/4 @alice, @bob`).
 - Read GitHub and GitLab notifications, open them in Atlas, and mark them as read or done.
 - Remap shortcuts or assign multiple keys to the same action.
 - Set local repository paths and PR templates per project.

@@ -30,6 +30,7 @@ M.github = {
 		{ key = "conversation", name = icons.get("conversation"), min_width = 2, can_grow = false },
 		{ key = "review", name = icons.get("success"), min_width = 1, can_grow = false },
 		{ key = "ci", name = icons.get("tasks"), min_width = 1, can_grow = false },
+		{ key = "reviewers", name = icons.get("people"), min_width = 1, can_grow = false },
 		{ key = "author", name = icons.get("user") .. " Author", min_width = 10, can_grow = false },
 		{ key = "diff", name = icons.get("changes"), min_width = 5, max_width = 15, can_grow = false },
 		{ key = "created", name = icons.get("created"), min_width = 4, can_grow = false },
@@ -41,6 +42,7 @@ M.github = {
 		local review, review_hl = utils.status_icon(github_reviews[pr.review_decision])
 		local ci, ci_hl = utils.status_icon(github_checks[(pr.check_status or ""):upper()])
 		local diff, diff_hl = utils.diff_stats(pr.lines_added or 0, pr.lines_removed or 0)
+		local reviewers, reviewers_hl = utils.reviewers(pr)
 
 		return {
 			name = icon .. " " .. utils.title(pr, "#", stack.indicator(pr.stack)),
@@ -49,6 +51,8 @@ M.github = {
 			review_hl = review_hl,
 			ci = ci,
 			ci_hl = ci_hl,
+			reviewers = reviewers,
+			reviewers_hl = reviewers_hl,
 			author = utils.author(pr),
 			diff = diff,
 			diff_hl = diff_hl,
@@ -59,6 +63,8 @@ M.github = {
 	highlights = function(row, column)
 		if column.key == "ci" then
 			return row.ci_hl
+		elseif column.key == "reviewers" then
+			return row.reviewers_hl
 		elseif column.key == "review" then
 			return row.review_hl
 		elseif column.key == "diff" then
@@ -73,6 +79,7 @@ M.gitlab = {
 		{ key = "name", name = "Title", min_width = 42 },
 		{ key = "conversation", name = icons.get("comment"), min_width = 2, can_grow = false },
 		{ key = "ci", name = icons.get("pipeline"), min_width = 1, can_grow = false },
+		{ key = "reviewers", name = icons.get("people"), min_width = 1, can_grow = false },
 		{ key = "author", name = icons.get("user") .. " Author", min_width = 10, can_grow = false },
 		{ key = "created", name = icons.get("created"), min_width = 4, can_grow = false },
 		{ key = "updated", name = icons.get("updated"), min_width = 4, can_grow = false },
@@ -85,12 +92,15 @@ M.gitlab = {
 		if status then
 			ci, ci_hl = icons.get(status, "status")
 		end
+		local reviewers, reviewers_hl = utils.reviewers(pr)
 
 		return {
 			name = icon .. " " .. utils.title(pr, "!"),
 			conversation = tostring(pr.comments_count),
 			ci = ci,
 			ci_hl = ci_hl,
+			reviewers = reviewers,
+			reviewers_hl = reviewers_hl,
 			author = utils.author(pr),
 			created = ui_utils.relative_time(pr.created_on),
 			updated = ui_utils.relative_time(pr.updated_on),
@@ -99,6 +109,8 @@ M.gitlab = {
 	highlights = function(row, column)
 		if column.key == "ci" then
 			return row.ci_hl
+		elseif column.key == "reviewers" then
+			return row.reviewers_hl
 		end
 	end,
 }

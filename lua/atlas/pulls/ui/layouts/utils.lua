@@ -57,6 +57,32 @@ function M.author(pr)
 	return string.format("%s %s", icons.get("user"), utils.shorten_name(presentation.user_handle(pr.author), 20))
 end
 
+---@param pr PullRequest
+---@return string, string|nil
+function M.reviewers(pr)
+	local reviewers = pr.reviewers or {}
+	if #reviewers == 0 then
+		return "", "AtlasTextMuted"
+	end
+
+	local approved, names = 0, {}
+	for _, reviewer in ipairs(reviewers) do
+		if reviewer.decision == "approved" then
+			approved = approved + 1
+			local handle = presentation.user_handle(reviewer)
+			if handle ~= "" and handle ~= "Unknown" then
+				table.insert(names, "@" .. handle)
+			end
+		end
+	end
+
+	local text = string.format("%d/%d", approved, #reviewers)
+	if #names > 0 then
+		text = text .. " " .. table.concat(names, ", ")
+	end
+	return text, approved == #reviewers and "AtlasTextPositive" or nil
+end
+
 ---@param additions number
 ---@param deletions number
 ---@return string, table[]
