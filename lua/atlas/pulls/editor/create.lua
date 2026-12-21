@@ -28,8 +28,10 @@ local utils = require("atlas.ui.shared.utils")
 ---@field reviewer_candidates PullsReviewerCandidate[]
 ---@field reviewer_candidates_error string|nil
 ---@field reviewers PullsReviewerCandidate[]
+---@field reviewers_loading boolean
 ---@field commits_buf integer
 ---@field requests AtlasRequestScope
+---@field description_request { cancel: fun() }|nil
 ---@field loading boolean
 ---@field submitting boolean
 ---@field write PullsWriteCapability
@@ -98,31 +100,28 @@ end
 ---@param state PullsCreatePRState
 ---@param editor AtlasForm
 local function refresh_description(state, editor)
-	state.requests.cancel()
+	if state.description_request then
+		state.description_request.cancel()
+	end
 	state.loading = true
 	editor.statusline:notify("loading", "Updating description...")
 	form.render_meta(editor)
 
-	state.requests = description.build(
-		state.repo_root,
-		state.repo_slug,
-		base_ref(state),
-		state.head,
-		state.repository,
-		function(content, err)
-			state.loading = false
-			form.render_meta(editor)
-			if not content then
-				---@cast err string
-				editor.statusline:notify("error", err)
-				return
-			end
-
-			form.set_content(editor, { body = content.body })
-			render_commits(state, content)
-			editor.statusline:clear_notice()
+	state.description_request = state.requests.run(function(done)
+		return description.build(state.repo_root, state.repo_slug, base_ref(state), state.head, state.repository, done)
+	end, function(content, err)
+		state.loading = false
+		form.render_meta(editor)
+		if not content then
+			---@cast err string
+			editor.statusline:notify("error", err)
+			return
 		end
-	)
+
+		form.set_content(editor, { body = content.body })
+		render_commits(state, content)
+		editor.statusline:clear_notice()
+	end)
 end
 
 ---@param state PullsCreatePRState
@@ -132,15 +131,20 @@ local function refresh_reviewers(state, editor)
 		return
 	end
 
+	local repo_slug = state.repo_slug
 	state.reviewer_candidates = {}
+	state.reviewer_candidates_error = nil
 	state.reviewers = {}
+	state.reviewers_loading = true
 	form.render_meta(editor)
 	state.requests.run(function(done)
-		return state.write.fetch_reviewer_candidates({ repo_slug = state.repo_slug }, done)
+		return state.write.fetch_reviewer_candidates({ repo_slug = repo_slug }, done)
 	end, function(candidates, err)
-		if editor.closed or state.submitting then
+		if editor.closed or state.submitting or repo_slug ~= state.repo_slug then
 			return
 		end
+
+		state.reviewers_loading = false
 		if err then
 			state.reviewer_candidates_error = err
 			editor.statusline:notify("warn", err)
@@ -148,7 +152,6 @@ local function refresh_reviewers(state, editor)
 			return
 		end
 
-		state.reviewer_candidates_error = nil
 		state.reviewer_candidates = candidates or {}
 		state.reviewers = vim.tbl_filter(function(reviewer)
 			return reviewer.selected
@@ -206,7 +209,7 @@ end
 ---@param state PullsCreatePRState
 ---@param editor AtlasForm
 local function select_reviewers(state, editor)
-	if state.submitting then
+	if state.submitting or state.reviewers_loading then
 		return
 	end
 	if #state.reviewer_candidates == 0 then
@@ -260,8 +263,8 @@ local function submit(state, editor)
 	if state.submitting then
 		return
 	end
-	if state.loading then
-		editor.statusline:notify("warn", "Wait for the description to finish updating")
+	if state.loading or state.reviewers_loading then
+		editor.statusline:notify("warn", "Wait for loading to finish")
 		return
 	end
 
@@ -357,7 +360,9 @@ local function render_meta(state)
 	}
 	if state.write.fetch_reviewer_candidates then
 		local empty = state.reviewer_candidates_error and "Unavailable" or "None"
-		rows[#rows + 1] = { meta.people("Reviewers:", reviewers, empty) }
+		local field = meta.people("Reviewers:", reviewers, empty)
+		field.loading = state.reviewers_loading
+		rows[#rows + 1] = { field }
 	end
 	return rows
 end
@@ -373,25 +378,25 @@ local function open_editor(state, content)
 				select_base(state, editor)
 			end,
 		},
-		{
-			keymap = "editor.draft",
-			action = function(editor)
-				if state.submitting then
-					return
-				end
-				state.draft = not state.draft
-				form.render_meta(editor)
-			end,
-		},
 	}
 	if state.write.fetch_reviewer_candidates then
-		table.insert(form_keymaps, 2, {
+		form_keymaps[#form_keymaps + 1] = {
 			keymap = "editor.reviewers",
 			action = function(editor)
 				select_reviewers(state, editor)
 			end,
-		})
+		}
 	end
+	form_keymaps[#form_keymaps + 1] = {
+		keymap = "editor.draft",
+		action = function(editor)
+			if state.submitting then
+				return
+			end
+			state.draft = not state.draft
+			form.render_meta(editor)
+		end,
+	}
 	form_keymaps[#form_keymaps + 1] = {
 		keymap = "pulls.open_diff",
 		action = function(editor)
@@ -476,11 +481,9 @@ function M.open()
 					return
 				end
 
-				---@type AtlasGitRemote
-				local base_remote_info = assert(base_remote)
-				---@type AtlasGitRemote
-				local head_remote_info = assert(head_remote)
-				local repository = base_remote_info.target --[[@as AtlasTarget]]
+				---@cast base_remote AtlasGitRemote
+				---@cast head_remote AtlasGitRemote
+				local repository = base_remote.target --[[@as AtlasTarget]]
 				local provider = providers.load(repository.provider, "pulls")
 				local write = provider and provider.capabilities.write
 				if not write or not write.create then
@@ -488,7 +491,7 @@ function M.open()
 					return
 				end
 
-				local compatible = create_remotes.compatible_remotes(values.remotes, base_remote_info)
+				local compatible = create_remotes.compatible_remotes(values.remotes, base_remote)
 				local remote_names = {}
 				for _, remote in ipairs(compatible) do
 					remote_names[#remote_names + 1] = remote.name
@@ -496,7 +499,7 @@ function M.open()
 
 				scope.all({
 					base = function(done)
-						return git.default_branch(root, base_remote_info.name, done)
+						return git.default_branch(root, base_remote.name, done)
 					end,
 					branches = function(done)
 						return git.list_all_remote_branches(root, remote_names, done)
@@ -508,13 +511,13 @@ function M.open()
 					end
 
 					local same_repository =
-						create_remotes.same_repository(head_remote_info.target, repository.repo_full_name)
-					local available = (remote_values.branches or {})[base_remote_info.name] or {}
+						create_remotes.same_repository(head_remote.target, repository.repo_full_name)
+					local available = (remote_values.branches or {})[base_remote.name] or {}
 					local reported_base = remote_values.base
 					local default_base =
 						create_remotes.base_branch(available, reported_base, values.head, same_repository)
 					if not default_base then
-						notify.error(remote_errors.base or ("No base branches found for " .. base_remote_info.name))
+						notify.error(remote_errors.base or ("No base branches found for " .. base_remote.name))
 						return
 					end
 
@@ -522,9 +525,9 @@ function M.open()
 					if reported_base and default_base ~= reported_base then
 						base_notice = string.format(
 							"Base branch %s/%s is not fetched; using %s/%s",
-							base_remote_info.name,
+							base_remote.name,
 							reported_base,
-							base_remote_info.name,
+							base_remote.name,
 							default_base
 						)
 					end
@@ -532,58 +535,41 @@ function M.open()
 					local branches = create_remotes.branch_options(
 						remote_values.branches or {},
 						compatible,
-						head_remote_info.name,
+						head_remote.name,
 						values.head,
-						head_remote_info.target
+						head_remote.target
 					)
 					if not (same_repository and default_base == values.head) then
-						branches = create_remotes.ensure_branch_option(branches, base_remote_info, default_base)
+						branches = create_remotes.ensure_branch_option(branches, base_remote, default_base)
 					end
 
-					local loads = {
-						content = function(done)
-							return description.build(
-								root,
-								repository.repo_full_name,
-								base_remote_info.name .. "/" .. default_base,
-								values.head,
-								repository,
-								done
-							)
-						end,
-					}
-					if write.fetch_reviewer_candidates then
-						loads.reviewers = function(done)
-							return write.fetch_reviewer_candidates({
-								repo_slug = repository.repo_full_name,
-							}, done)
-						end
-					end
-
-					scope.all(loads, function(loaded, load_errors)
-						local content_err = load_errors.content
-						local reviewer_err = load_errors.reviewers
-						local content = loaded.content or { title = "", body = "", commits = {}, diffstat = {} }
-						local candidates = loaded.reviewers or {}
-						local reviewers = vim.tbl_filter(function(reviewer)
-							return reviewer.selected
-						end, candidates)
+					scope.run(function(done)
+						return description.build(
+							root,
+							repository.repo_full_name,
+							base_remote.name .. "/" .. default_base,
+							values.head,
+							repository,
+							done
+						)
+					end, function(loaded, content_err)
+						local content = loaded or { title = "", body = "", commits = {}, diffstat = {} }
 
 						---@type PullsCreatePRState
 						local state = {
 							repo_root = root,
 							repo_slug = repository.repo_full_name,
 							repository = repository,
-							head_repository = head_remote_info.target,
-							head_remote = head_remote_info.name,
+							head_repository = head_remote.target,
+							head_remote = head_remote.name,
 							head = values.head,
-							base_remote = base_remote_info.name,
+							base_remote = base_remote.name,
 							base = default_base,
 							draft = false,
 							branches = branches,
-							reviewer_candidates = candidates,
-							reviewer_candidates_error = reviewer_err,
-							reviewers = reviewers,
+							reviewer_candidates = {},
+							reviewers = {},
+							reviewers_loading = false,
 							commits_buf = vim.api.nvim_create_buf(false, true),
 							requests = requests.new(),
 							loading = false,
@@ -595,24 +581,15 @@ function M.open()
 						local editor = open_editor(state, content)
 						if content_err then
 							editor.statusline:notify("error", content_err)
-						else
-							local notices = {}
-							if base_notice then
-								table.insert(notices, base_notice)
-							end
-							if reviewer_err then
-								table.insert(notices, reviewer_err)
-							end
-							if #notices > 0 then
-								editor.statusline:notify("warn", table.concat(notices, " | "))
-							end
+						elseif base_notice then
+							editor.statusline:notify("warn", base_notice)
 						end
+						refresh_reviewers(state, editor)
 					end)
 				end)
 			end)
 		end)
 	end)
-
 	return scope
 end
 
