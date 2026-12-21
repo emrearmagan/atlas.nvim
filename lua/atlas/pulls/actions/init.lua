@@ -48,6 +48,8 @@ local has_pr = utils.has_pr
 ---@field current_user AtlasUser|nil
 ---@field buf integer|nil
 ---@field page string|nil Repository page for `browse_repositories`
+---@field session AtlasDiffSessionInternal|nil Diff session, set when the action runs inside a diff view.
+---@field viewer AtlasDiffViewer|nil Diff viewer, set when the action runs inside a diff view.
 
 ---@class AtlasPullAction: AtlasAction
 ---@field is_available (fun(context: AtlasPullActionContext): boolean, string|nil)|nil

@@ -311,7 +311,11 @@ integrations = {
 
 This adds two entries to the action picker ("Ask Kimchi about this MR" and "Ask Kimchi about
 current file") and, when keys are set, two custom keymaps that work in the dashboard, the pull
-request detail view and the diff view. The action sends the pull request header, the changed file
+request detail view and the diff view. In the diff view, pressing the file key in visual mode asks
+about the selected lines instead: the payload carries the marked code, its old/new line range and
+the diff hunks containing the selection.
+
+The action sends the pull request header, the changed file
 list and a unified diff to the Kimchi terminal as a bracketed paste. It never submits, so you can
 type your question and press Enter. Large diffs are capped at 1500 lines with a truncation notice.
 kimchi.nvim is only required at send time; without it Atlas shows an error.

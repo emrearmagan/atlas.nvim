@@ -39,6 +39,9 @@ end
 vim.api.nvim_win_get_buf = function(win)
 	return win_bufs[win]
 end
+vim.fn.mode = function()
+	return "n"
+end
 
 --- Fire a recorded atlas `User` autocmd by pattern.
 ---@param pattern string
@@ -239,9 +242,16 @@ describe("atlas.integrations.kimchi", function()
 			for _, mapping in ipairs(keymaps) do
 				descs[mapping.desc] = true
 			end
-			assert.truthy(descs["Kimchi: ask about current file"])
+			assert.truthy(descs["Kimchi: ask about current file (visual: selected lines)"])
 			assert.truthy(descs["Kimchi: ask about this MR"])
 			assert.truthy(descs["User keymap"])
+
+			for _, mapping in ipairs(keymaps) do
+				if mapping.desc == "Kimchi: ask about current file (visual: selected lines)" then
+					assert.equals("n", mapping.mode[1])
+					assert.equals("x", mapping.mode[2])
+				end
+			end
 		end)
 
 		it("is idempotent across repeated setup", function()
@@ -249,6 +259,135 @@ describe("atlas.integrations.kimchi", function()
 			kimchi_integration.setup(config.options.integrations.kimchi)
 			assert.equals(3, #config.options.pulls.custom_actions)
 			assert.equals(3, #config.options.keymaps.pulls.custom)
+		end)
+	end)
+
+	describe("visual selection", function()
+		local blob = table.concat({
+			"code line 1",
+			"code line 2",
+			"code line 3",
+			"code line 4",
+			"code line 5",
+			"code line 6",
+			"code line 7",
+			"code line 8",
+			"code line 9",
+			"code line 10",
+			"code line 11",
+			"code line 12",
+			"code line 13",
+			"code line 14",
+			"code line 15",
+		}, "\n") .. "\n"
+		local selection = { file = { path = "services/users/retry.go" }, side = "RIGHT", first = 12, last = 13 }
+		local lines_patch =
+			"@@ -10,7 +10,7 @@\n ctx\n-removed\n+added\n ctx2\n@@ -100,2 +100,2 @@\n far\n-far2\n+far3\n"
+
+		local function fake_session(pr_range)
+			return {
+				full_range = { root = "/repo", base_revision = "mergebase", head_revision = "headsha" },
+				range = { root = "/repo", base_revision = "mergebase", head_revision = "headsha" },
+				pr_range = pr_range,
+			}
+		end
+
+		it("builds a payload with marked lines and overlapping hunks only", function()
+			local payload = kimchi_integration.build_lines_payload(
+				PR,
+				nil,
+				selection.file,
+				selection.side,
+				12,
+				13,
+				{ "12: code line 12", "13: code line 13" },
+				lines_patch
+			)
+			assert.truthy(payload:find("File: services/users/retry.go"))
+			assert.truthy(payload:find("Selection: new side, lines 12%-13"))
+			assert.truthy(payload:find("12: code line 12"))
+			assert.truthy(payload:find("Diff hunks containing the selection"))
+			assert.truthy(payload:find("@@ %-10,7 %+10,7 @@"))
+			assert.falsy(payload:find("@@ %-100,2 %+100,2 @@"))
+		end)
+
+		it("sends the selection from the head blob in visual mode", function()
+			kimchi_integration.setup(config.options.integrations.kimchi)
+			vim.fn.mode = function()
+				return "v"
+			end
+			fake_git({
+				["-C /repo show headsha:services/users/retry.go"] = { code = 0, stdout = blob },
+				["-C /repo merge-base mergebase headsha"] = { code = 0, stdout = "mergebase\n" },
+				["-C /repo diff --numstat mergebase headsha -- services/users/retry.go"] = {
+					code = 0,
+					stdout = NUMSTAT,
+				},
+				["-C /repo diff mergebase headsha -- services/users/retry.go"] = { code = 0, stdout = lines_patch },
+			})
+
+			local keymap
+			for _, mapping in ipairs(config.options.keymaps.pulls.custom) do
+				if mapping.desc == "Kimchi: ask about current file (visual: selected lines)" then
+					keymap = mapping
+				end
+			end
+			keymap.callback({
+				pr = PR,
+				details = nil,
+				session = fake_session(function(_, _, _, first, last)
+					return first, last
+				end),
+				viewer = { renderer = {
+					get_selection = function()
+						return selection, nil
+					end,
+				} },
+			})
+
+			assert.equals(0, #notifications.error)
+			local payload
+			for _, call in ipairs(kimchi_terminal.calls) do
+				if call.op == "send" then
+					payload = call.text
+				end
+			end
+			assert.truthy(payload:find("12: code line 12"))
+			assert.truthy(payload:find("13: code line 13"))
+			assert.falsy(payload:find("code line 5"))
+		end)
+
+		it("warns when the selection cannot be mapped to pull request lines", function()
+			kimchi_integration.setup(config.options.integrations.kimchi)
+			vim.fn.mode = function()
+				return "v"
+			end
+			fake_git({
+				["-C /repo show headsha:services/users/retry.go"] = { code = 0, stdout = blob },
+			})
+
+			local keymap
+			for _, mapping in ipairs(config.options.keymaps.pulls.custom) do
+				if mapping.desc == "Kimchi: ask about current file (visual: selected lines)" then
+					keymap = mapping
+				end
+			end
+			keymap.callback({
+				pr = PR,
+				details = nil,
+				session = fake_session(function()
+					return nil, nil
+				end),
+				viewer = { renderer = {
+					get_selection = function()
+						return selection, nil
+					end,
+				} },
+			})
+
+			assert.equals(1, #notifications.warn)
+			assert.truthy(notifications.warn[1]:find("Cannot map"))
+			assert.is_nil(kimchi_terminal.calls[1])
 		end)
 	end)
 
@@ -274,7 +413,7 @@ describe("atlas.integrations.kimchi", function()
 
 			local keymap
 			for _, mapping in ipairs(config.options.keymaps.pulls.custom) do
-				if mapping.desc == "Kimchi: ask about current file" then
+				if mapping.desc == "Kimchi: ask about current file (visual: selected lines)" then
 					keymap = mapping
 				end
 			end

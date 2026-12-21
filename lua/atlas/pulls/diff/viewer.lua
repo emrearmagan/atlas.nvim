@@ -745,7 +745,7 @@ end
 ---@param callback fun(context: AtlasPullActionContext, done: fun(result: PullsActionResult|nil, err: string|nil)): any
 ---@return any
 function Viewer:run_custom(callback)
-	return actions.run_custom(callback, { session = self.session }, function()
+	return actions.run_custom(callback, { session = self.session, viewer = self }, function()
 		update_review(self)
 	end)
 end

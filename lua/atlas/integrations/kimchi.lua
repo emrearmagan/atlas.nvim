@@ -175,10 +175,8 @@ end
 
 ---@param pr PullRequest
 ---@param details PullRequestDetails|nil
----@param numstat string|nil Raw `git diff --numstat` output.
----@param patch string|nil Unified diff.
----@return string
-function M.build_payload(pr, details, numstat, patch)
+---@return string[]
+local function header_lines(pr, details)
 	local lines = {
 		"Context for a code review question:",
 		"Title: " .. (pr.title or ""),
@@ -201,6 +199,16 @@ function M.build_payload(pr, details, numstat, patch)
 		lines[#lines + 1] = "Description:"
 		lines[#lines + 1] = description
 	end
+	return lines
+end
+
+---@param pr PullRequest
+---@param details PullRequestDetails|nil
+---@param numstat string|nil Raw `git diff --numstat` output.
+---@param patch string|nil Unified diff.
+---@return string
+function M.build_payload(pr, details, numstat, patch)
+	local lines = header_lines(pr, details)
 
 	local files = type(numstat) == "string" and file_list(numstat) or {}
 	if #files > 0 then
@@ -213,6 +221,112 @@ function M.build_payload(pr, details, numstat, patch)
 		lines[#lines + 1] = ""
 		lines[#lines + 1] = "Unified diff (old on the left, new on the right):"
 		lines[#lines + 1] = apply_cap(patch)
+	end
+
+	return table.concat(lines, "\n")
+end
+
+-- ===========================================================================
+-- Visual selection
+-- ===========================================================================
+
+---@class ParsedHunk
+---@field header string
+---@field old_start integer
+---@field old_end integer
+---@field new_start integer
+---@field new_end integer
+---@field lines string[]
+
+---@param patch string
+---@return ParsedHunk[]
+local function parse_hunks(patch)
+	local hunks = {}
+	local current = nil
+	for _, line in ipairs(vim.split(patch, "\n", { plain = true })) do
+		local old_start, old_count, new_start, new_count = line:match("^@@+ %-(%d+),?(%d*) %+(%d+),?(%d*) @@")
+		if old_start then
+			local count = function(value)
+				return tonumber(value ~= "" and value or "1")
+			end
+			current = {
+				header = line,
+				old_start = tonumber(old_start),
+				old_end = tonumber(old_start) + count(old_count) - 1,
+				new_start = tonumber(new_start),
+				new_end = tonumber(new_start) + count(new_count) - 1,
+				lines = {},
+			}
+			hunks[#hunks + 1] = current
+		elseif current then
+			current.lines[#current.lines + 1] = line
+		end
+	end
+	return hunks
+end
+
+---@param hunks ParsedHunk[]
+---@param side "LEFT"|"RIGHT"
+---@param first integer
+---@param last integer
+---@return ParsedHunk[]
+local function hunks_overlapping(hunks, side, first, last)
+	local matching = {}
+	for _, hunk in ipairs(hunks) do
+		local start = side == "LEFT" and hunk.old_start or hunk.new_start
+		local stop = side == "LEFT" and hunk.old_end or hunk.new_end
+		if last >= start and first <= stop then
+			matching[#matching + 1] = hunk
+		end
+	end
+	return matching
+end
+
+---@param content string
+---@param first integer
+---@param last integer
+---@return string[] Numbered lines in the form `index: text`.
+local function slice_numbered(content, first, last)
+	local all = vim.split(content, "\n", { plain = true })
+	local lines = {}
+	for index = first, last do
+		local text = all[index]
+		if text == nil then
+			break
+		end
+		lines[#lines + 1] = index .. ": " .. text
+	end
+	return lines
+end
+
+---@param pr PullRequest
+---@param details PullRequestDetails|nil
+---@param file AtlasDiffFile
+---@param side "LEFT"|"RIGHT"
+---@param first integer
+---@param last integer
+---@param selected string[] Numbered selected lines.
+---@param patch string|nil Unified diff of the file.
+---@return string
+function M.build_lines_payload(pr, details, file, side, first, last, selected, patch)
+	local lines = header_lines(pr, details)
+	local hunks = hunks_overlapping(parse_hunks(patch or ""), side, first, last)
+	lines[#lines + 1] = ""
+	lines[#lines + 1] = "File: " .. file.path
+	lines[#lines + 1] = "Selection: " .. (side == "LEFT" and "old" or "new") .. " side, lines " .. first .. "-" .. last
+	lines[#lines + 1] = ""
+	lines[#lines + 1] = "Marked code:"
+	vim.list_extend(lines, selected)
+
+	local hunk_lines = {}
+	for _, hunk in ipairs(hunks) do
+		hunk_lines[#hunk_lines + 1] = hunk.header
+		vim.list_extend(hunk_lines, hunk.lines)
+	end
+	if #hunk_lines > 0 then
+		lines[#lines + 1] = ""
+		lines[#lines + 1] = "Diff hunks containing the selection (old on the left, new on the right):"
+		lines[#lines + 1] = apply_cap(table.concat(hunk_lines, "\n"))
 	end
 
 	return table.concat(lines, "\n")
@@ -262,13 +376,78 @@ end
 -- Ask
 -- ===========================================================================
 
----@param pr PullRequest|nil
+---@param pr PullRequest
 ---@param details PullRequestDetails|nil
----@param scope "file"|"mr"
----@param buf integer|nil Buffer the action ran from; locates the tracked diff session.
----@param repo_path string|nil Local repository path from the custom action context.
----@param on_done fun(ok: boolean, message: string)|nil Custom action completion callback.
-local function ask(pr, details, scope, buf, repo_path, on_done)
+---@param session AtlasDiffSessionInternal
+---@param selection AtlasDiffSelection
+---@param report fun(ok: boolean, message: string)
+local function ask_lines(pr, details, session, selection, report)
+	local file = selection.file
+	local side = selection.side
+	local first = selection.first
+	local last = selection.last or selection.first
+	local range = session.full_range or session.range
+	local root = range and range.root
+	local base = range and range.base_revision
+	local head = range and range.head_revision
+	if not root or not base or not head or head == "" then
+		notify.warn("The pull request diff is not ready")
+		report(false, "Diff not ready")
+		return
+	end
+
+	-- Display lines are PR lines only when all commits are shown; map otherwise.
+	local pr_first, pr_last = session:pr_range(file.path, side, first, last)
+	if not pr_first or not pr_last then
+		notify.warn("Cannot map the selection to pull request lines")
+		report(false, "Unmapped selection")
+		return
+	end
+
+	-- Selected code from the base (LEFT) or head (RIGHT) blob.
+	local rev = side == "LEFT" and base or head
+	local blob_path = (side == "LEFT" and file.old_path) and file.old_path or file.path
+	local function with_content(content, err)
+		if err then
+			notify.error("Unable to read the selected lines.\n" .. err)
+			report(false, err)
+			return
+		end
+		local selected = slice_numbered(content, pr_first, pr_last)
+		if #selected == 0 then
+			notify.warn("The selected range is empty")
+			report(false, "Empty selection")
+			return
+		end
+		load_diff(root, base, head, file.path, function(_, patch, patch_err)
+			if patch_err then
+				notify.error("Unable to build the diff.\n" .. patch_err)
+				report(false, patch_err)
+				return
+			end
+			local payload = M.build_lines_payload(pr, details, file, side, pr_first, pr_last, selected, patch)
+			local sent = send_to_kimchi(payload)
+			report(sent, sent and "Sent to Kimchi" or "Kimchi send failed")
+		end)
+	end
+
+	git.run({ "-C", root, "show", rev .. ":" .. blob_path }, { text = true }, function(res)
+		if res.code ~= 0 then
+			local stderr = vim.trim(res.stderr or "")
+			with_content(nil, stderr ~= "" and stderr or "git show failed")
+			return
+		end
+		with_content(res.stdout or "", nil)
+	end)
+end
+
+---@param pr PullRequest|nil
+---@param opts { details?: PullRequestDetails, scope?: "file"|"mr"|"lines", buf?: integer, repo_path?: string, session?: AtlasDiffSessionInternal, selection?: AtlasDiffSelection, on_done?: fun(ok: boolean, message: string) }
+local function ask(pr, opts)
+	opts = opts or {}
+	local scope = opts.scope or "mr"
+	local on_done = opts.on_done
+
 	local function report(ok, message)
 		if on_done then
 			on_done(ok, message)
@@ -281,7 +460,18 @@ local function ask(pr, details, scope, buf, repo_path, on_done)
 		return
 	end
 
-	local session = session_for_buf(buf)
+	local session = opts.session or session_for_buf(opts.buf)
+
+	if scope == "lines" then
+		if not (session and opts.selection and opts.selection.file) then
+			notify.warn("Select lines in the pull request diff view first")
+			report(false, "No diff selection")
+			return
+		end
+		ask_lines(pr, opts.details, session, opts.selection, report)
+		return
+	end
+
 	local path = scope == "file" and (session and session.path or nil) or nil
 	if scope == "file" and not path then
 		notify.warn("Open the pull request diff view to ask Kimchi about a single file")
@@ -316,12 +506,12 @@ local function ask(pr, details, scope, buf, repo_path, on_done)
 				report(false, err)
 				return
 			end
-			local sent = send_to_kimchi(M.build_payload(pr, details, numstat, patch))
+			local sent = send_to_kimchi(M.build_payload(pr, opts.details, numstat, patch))
 			report(sent, sent and "Sent to Kimchi" or "Kimchi send failed")
 		end)
 	end
 
-	local root = session and session.root or repo_path
+	local root = session and session.root or opts.repo_path
 	if root then
 		finish(root)
 		return
@@ -344,14 +534,19 @@ local function register_actions()
 		id = "kimchi_ask_mr",
 		label = "Ask Kimchi about this MR",
 		run = function(pr, ctx, done)
-			ask(pr, nil, "mr", nil, ctx and ctx.repo_path or nil, done)
+			ask(pr, { scope = "mr", repo_path = ctx and ctx.repo_path or nil, on_done = done })
 		end,
 	})
 	table.insert(pulls.custom_actions, {
 		id = "kimchi_ask_file",
 		label = "Ask Kimchi about current file",
 		run = function(pr, ctx, done)
-			ask(pr, nil, "file", vim.api.nvim_get_current_buf(), ctx and ctx.repo_path or nil, done)
+			ask(pr, {
+				scope = "file",
+				buf = vim.api.nvim_get_current_buf(),
+				repo_path = ctx and ctx.repo_path or nil,
+				on_done = done,
+			})
 		end,
 	})
 end
@@ -364,10 +559,29 @@ local function register_keymaps(cfg)
 	if cfg.file_key then
 		entries[#entries + 1] = {
 			key = cfg.file_key,
-			desc = "Kimchi: ask about current file",
+			desc = "Kimchi: ask about current file (visual: selected lines)",
+			mode = { "n", "x" },
 			kimchi_integration = true,
 			callback = function(context)
-				ask(context and context.pr, context and context.details, "file", buf(context), nil, nil)
+				local viewer = context and context.viewer
+				if viewer and viewer.renderer and vim.fn.mode():find("[vV\22]") then
+					local selection, err = viewer.renderer:get_selection()
+					if selection then
+						ask(context.pr, {
+							details = context.details,
+							scope = "lines",
+							session = context.session,
+							selection = selection,
+						})
+						return
+					end
+					notify.info(err or "No diff selection")
+				end
+				ask(context and context.pr, {
+					details = context and context.details,
+					scope = "file",
+					buf = buf(context),
+				})
 			end,
 		}
 	end
@@ -377,7 +591,7 @@ local function register_keymaps(cfg)
 			desc = "Kimchi: ask about this MR",
 			kimchi_integration = true,
 			callback = function(context)
-				ask(context and context.pr, context and context.details, "mr", buf(context), nil, nil)
+				ask(context and context.pr, { details = context and context.details, scope = "mr", buf = buf(context) })
 			end,
 		}
 	end
