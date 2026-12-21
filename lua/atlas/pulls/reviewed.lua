@@ -12,7 +12,12 @@ local STALE_SECONDS = 30 * 24 * 60 * 60 -- 30 days
 ---@param pr PullRequest
 ---@return string|nil, string|nil
 local function path(pr)
-	local target, err = storage.pr_target(pr)
+	local target, err = storage.target({
+		host = pr.link.html:match("^https?://([^/?#]+)"),
+		repository = pr.repo_full_name,
+		kind = "pr",
+		id = pr.id,
+	})
 	if not target then
 		return nil, err
 	end

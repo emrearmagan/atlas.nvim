@@ -28,7 +28,9 @@ function M.setup(opts)
 	})
 
 	require("atlas.commands").setup()
-	logger.clear()
+	if config.options.buffer.notes then
+		require("atlas.buffer").setup()
+	end
 end
 
 ---@param domain "pulls"|"issues"

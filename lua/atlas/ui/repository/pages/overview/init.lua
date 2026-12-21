@@ -5,6 +5,7 @@ local help = require("atlas.ui.popups.help")
 local keymaps = require("atlas.ui.repository.pages.overview.keymaps")
 local renderer = require("atlas.ui.repository.pages.overview.renderer")
 local icons = require("atlas.ui.shared.icons")
+local links = require("atlas.ui.links")
 local utils = require("atlas.ui.shared.utils")
 
 ---@class RepositoryOverview
@@ -85,6 +86,11 @@ end
 
 ---@param state RepositoryOverview
 local function open_in_browser(state)
+	local win = vim.api.nvim_get_current_win()
+	if links.browse_at_cursor(win, { repository_url = state.repo.html_url }) then
+		return
+	end
+
 	if state.repo.html_url then
 		vim.ui.open(state.repo.html_url)
 	end

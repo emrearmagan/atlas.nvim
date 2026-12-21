@@ -14,6 +14,7 @@ local presentation = require("atlas.pulls.ui.presentation")
 local pipeline_api = require("atlas.pulls.pipelines")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
 local view = require("atlas.ui.popups.view")
+local image = require("atlas.ui.image")
 
 local PADDING_X = 1
 local MAX_DESCRIPTION_LINES = 15
@@ -591,6 +592,16 @@ end
 ---@return boolean|nil
 function M.open_in_browser(_pr, entry)
 	if entry.kind == "pipeline" and entry.url and entry.url ~= "" then
+		vim.ui.open(entry.url)
+		return true
+	end
+end
+
+---@param _pr PullRequest
+---@param entry table
+---@return boolean|nil
+function M.open(_pr, entry)
+	if entry.kind == "pipeline" and entry.url and entry.url ~= "" then
 		require("atlas.ui.links").open(entry.url)
 		return true
 	end
@@ -610,7 +621,8 @@ function M.show_details(pr, entry)
 			selected_job = entry.job,
 		})
 	elseif entry.kind == "description" then
-		view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
+		local buf, win = view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
+		image.attach(buf, win, { provider = pr.provider, ref = pr.repo_full_name })
 	end
 end
 

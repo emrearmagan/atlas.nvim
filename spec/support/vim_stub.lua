@@ -199,6 +199,14 @@ _G.vim = {
 
 	json = { encode = json_encode },
 
+	log = { levels = { TRACE = 0, DEBUG = 1, INFO = 2, WARN = 3, ERROR = 4, OFF = 5 } },
+
+	uv = {
+		fs_stat = function()
+			return nil
+		end,
+	},
+
 	fn = {
 		-- Layout fixtures use one-cell characters, including accented text and icons.
 		strdisplaywidth = strchars,
@@ -216,5 +224,6 @@ _G.vim = {
 		stdpath = function(_)
 			return "/tmp"
 		end,
+		mkdir = function() end,
 	},
 }

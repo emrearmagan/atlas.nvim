@@ -91,8 +91,9 @@ end
 ---@param base string
 ---@param head string|nil Nil compares against the working tree
 ---@param on_done fun(hunks: table<string, DiffHunk[]>|nil, err: string|nil)
+---@param path string|nil Only this file, nil for all of them.
 ---@return { cancel: fun() }
-function M.hunks(root, base, head, on_done)
+function M.hunks(root, base, head, on_done, path)
 	local args = {
 		"-c",
 		"core.quotePath=false",
@@ -110,6 +111,7 @@ function M.hunks(root, base, head, on_done)
 		args[#args + 1] = head
 	end
 	args[#args + 1] = "--"
+	args[#args + 1] = path
 
 	return run(root, args, function(output, err)
 		if not output then

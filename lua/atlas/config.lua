@@ -171,10 +171,14 @@
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
 ---@field picker AtlasPickerName|nil
----@field listed_buffer boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
+
+---@class AtlasBufferConfig
+---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
+---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
 
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
+---@field buffer AtlasBufferConfig|nil
 ---@field providers AtlasProvidersConfig|nil
 ---@field pulls AtlasPullsConfig|nil
 ---@field issues AtlasIssuesConfig|nil
@@ -191,7 +195,10 @@ local defaults = {
 			show_hints = false,
 		},
 		picker = "auto",
-		listed_buffer = false,
+	},
+	buffer = {
+		listed = false,
+		notes = false,
 	},
 	pulls = {
 		git_transport = "https",
@@ -291,7 +298,7 @@ local defaults = {
 			next_column = "l",
 			first_item = "gg",
 			last_item = "G",
-			select = "<CR>",
+			select = { "<CR>", "o" },
 			submit = "<C-s>",
 			help = "g?",
 			close = "q",
@@ -326,6 +333,7 @@ local defaults = {
 			open_actions = "A",
 			open_in_browser = "gx",
 			open_references = "gl",
+			open_repository = "go",
 			copy_id = "y",
 			copy_url = "gy",
 			show_details = "K",
@@ -342,7 +350,6 @@ local defaults = {
 		pulls = {
 			open_diff = "gd",
 			checkout = "gc",
-			open_repository = "o",
 			edit_pr = "ge",
 			stack = {
 				next = "]s",
@@ -502,6 +509,13 @@ function M.setup(opts)
 		require("atlas.core.notify").warn(
 			"keymaps.editor.complete was removed. Trigger completion with your completion plugin or <C-x><C-o>"
 		)
+	end
+
+	--TODO: Remove at some point. listed_buffer used to live under ui.
+	local listed = vim.tbl_get(resolved, "ui", "listed_buffer")
+	if listed ~= nil and vim.tbl_get(resolved, "buffer", "listed") == nil then
+		M.options.buffer.listed = listed
+		require("atlas.core.notify").warn("ui.listed_buffer moved to buffer.listed")
 	end
 
 	if M.options.ui.statusline.enable ~= false then
