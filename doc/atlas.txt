@@ -332,6 +332,8 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         dir = nil,       -- absolute path or fun(ctx): string|nil
         link = {},       -- e.g. { "node_modules", ".venv" }
         on_create = nil, -- fun(ctx, done, write) run once per new worktree
+        create = nil,    -- fun(ctx, done) replaces `git worktree add`
+        remove = nil,    -- fun(ctx, done) replaces `git worktree remove`
       },
       diff = {
         -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
@@ -444,7 +446,11 @@ runners and terminals act on the reviewed code.
 Configure it under `pulls.worktree`, for example to reuse your dependencies and
 generate code for each review:
 >lua
+  -- ctx is { dir, repo_root, head_sha, pr }.
   worktree = {
+    dir = function(ctx) -- defaults to the Neovim cache
+      return ctx.repo_root .. "-worktrees/" .. vim.fs.basename(ctx.dir) -- <repo>-worktrees/pr-123
+    end,
     link = { "node_modules" },
     on_create = function(ctx, done, write)
       local function output(_, data)
@@ -452,9 +458,11 @@ generate code for each review:
       end
       vim.system({ "npm", "run", "codegen" }, { cwd = ctx.dir, stdout = output, stderr = output }, done)
     end,
+    -- Set both to use another tool, such as worktrunk:
+    -- create = function(ctx, done) ... done(path) end, -- or done(nil, err)
+    -- remove = function(ctx, done) ... done() end, -- ctx.dir is the path from create
   }
 <
-`ctx` is `{ dir, repo_root, head_sha, pr }`, `pr` is nil without a pull request.
 
 ------------------------------------------------------------------------------
 PIPELINES                                             *atlas-pulls-pipelines*

@@ -67,6 +67,8 @@
 ---@field dir string|(fun(ctx: AtlasWorktreeContext): string|nil)|nil
 ---@field link string[]|nil
 ---@field on_create (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted), write: fun(text: string)))|nil
+---@field create (fun(ctx: AtlasWorktreeContext, done: fun(path: string|nil, err: string|nil)))|nil Requires `remove`.
+---@field remove (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted)))|nil Requires `create`.
 
 ---@class AtlasPullsDiffSignsConfig
 ---@field comment string|nil
@@ -229,6 +231,8 @@ local defaults = {
 			dir = nil,
 			link = {},
 			on_create = nil,
+			create = nil,
+			remove = nil,
 		},
 		diff = {
 			open_cmd = "auto",

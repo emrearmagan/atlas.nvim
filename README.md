@@ -146,7 +146,11 @@ The diff uses a temporary worktree as the working directory of its tab, removed 
 
 ```lua
 pulls = {
+  -- ctx is { dir, repo_root, head_sha, pr }.
   worktree = {
+    dir = function(ctx) -- defaults to the Neovim cache
+      return ctx.repo_root .. "-worktrees/" .. vim.fs.basename(ctx.dir) -- <repo>-worktrees/pr-123
+    end,
     link = { "node_modules" },
     on_create = function(ctx, done, write)
       local function output(_, data)
@@ -154,6 +158,9 @@ pulls = {
       end
       vim.system({ "npm", "run", "codegen" }, { cwd = ctx.dir, stdout = output, stderr = output }, done)
     end,
+    -- Set both to use another tool, such as worktrunk:
+    -- create = function(ctx, done) ... done(path) end, -- or done(nil, err)
+    -- remove = function(ctx, done) ... done() end, -- ctx.dir is the path from create
   },
 },
 ```
@@ -495,10 +502,13 @@ pulls = {
   },
 
   -- Worktrees used by `diff.lsp` and edit mode.
+  -- ctx is { dir, repo_root, head_sha, pr }.
   worktree = {
     dir = nil, -- Absolute path or fun(ctx): string|nil. Defaults to the Neovim cache.
     link = {}, -- Folders symlinked from your checkout, e.g. { "node_modules", ".venv" }
     on_create = nil, -- fun(ctx, done, write), runs once per new worktree; files open after done().
+    create = nil, -- fun(ctx, done), replaces `git worktree add`; call done(path) or done(nil, err).
+    remove = nil, -- fun(ctx, done), replaces `git worktree remove`; required with `create`.
   },
 
   diff = {
