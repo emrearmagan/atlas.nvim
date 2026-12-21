@@ -1,3 +1,4 @@
+local utils = require("atlas.core.utils")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
 
 local M = {}
@@ -66,8 +67,7 @@ local function render(buf)
 		return
 	end
 
-	-- Loaded here, so setup stays light.
-	local file = require("atlas.pulls.diff.worktree").relative_path(root, path)
+	local file = utils.relative_path(root, path)
 	if not file then
 		return
 	end

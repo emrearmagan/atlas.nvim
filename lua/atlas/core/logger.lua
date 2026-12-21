@@ -54,32 +54,10 @@ local function context_suffix(context)
 end
 
 local function enforce_max_size(path)
-	local max_bytes = 1024 * 1024
-
 	local st = vim.uv.fs_stat(path)
-	if not st or not st.size or st.size <= max_bytes then
-		return
+	if st and st.size > 1024 * 1024 then
+		vim.uv.fs_rename(path, path .. ".old")
 	end
-
-	local lines = vim.fn.readfile(path)
-	if #lines == 0 then
-		return
-	end
-
-	-- Keep newest tail that fits max_bytes (approx by byte length of lines + newlines).
-	local first = #lines + 1
-	local total = 0
-	for i = #lines, 1, -1 do
-		local line = lines[i]
-		local cost = #line + 1
-		if total + cost > max_bytes then
-			break
-		end
-		first = i
-		total = total + cost
-	end
-
-	vim.fn.writefile(vim.list_slice(lines, first), path)
 end
 
 ---@param level AtlasLogLevel
@@ -150,6 +128,7 @@ function M.clear()
 	if file then
 		file:close()
 	end
+	os.remove(M.path .. ".old")
 end
 
 return M

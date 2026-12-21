@@ -13,6 +13,7 @@ local annotations = require("atlas.pulls.diff.codediff.annotations")
 local keymaps = require("atlas.pulls.diff.codediff.keymaps")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
+local utils = require("atlas.core.utils")
 local worktree = require("atlas.pulls.diff.worktree")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 local has_refresh, refresh = pcall(require, "codediff.ui.refresh")
@@ -258,7 +259,7 @@ local function setup_worktree(renderer)
 		callback = function(event)
 			local buf = event.buf
 			local name = vim.api.nvim_buf_get_name(buf)
-			local relative = worktree.relative_path(root, name)
+			local relative = utils.relative_path(root, name)
 			if relative and not vim.bo[buf].modified then
 				worktree.protect(buf)
 			end
