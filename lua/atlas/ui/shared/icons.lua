@@ -45,7 +45,6 @@ local ICONS = {
 	comment = { icon = "", hl_group = "AtlasTextMuted" },
 	upvote = { icon = "", hl_group = "AtlasTextMuted" },
 	conversation = { icon = "", hl_group = "AtlasTextMuted" },
-	people = { icon = "󰡉", hl_group = "AtlasTextMuted" },
 	review = { icon = "", hl_group = "AtlasTextMuted" },
 
 	activity = { icon = "󱐋", hl_group = "AtlasTextMuted" },

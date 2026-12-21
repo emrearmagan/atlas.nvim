@@ -30,6 +30,7 @@ CONTENTS                                                       *atlas-contents*
   6. Customization .......................... |atlas-customization|
      Statusline ............................. |atlas-statusline|
      Highlights ............................. |atlas-highlights|
+     List columns ........................... |atlas-list-columns|
   7. Commands ............................... |atlas-commands|
   8. Events ................................. |atlas-events|
   9. Keymaps ................................ |atlas-keymaps|
@@ -924,6 +925,31 @@ dark themes. Override any of them after `setup()`: >lua
 
 All groups:
 https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua
+
+------------------------------------------------------------------------------
+LIST COLUMNS                                                *atlas-list-columns*
+
+Use `pulls.columns` to hide, reorder or add columns in the pull request lists.
+`issues.columns` works the same way and gets issues. Both get the columns of
+the current layout and return the ones to show. >lua
+  pulls = {
+    -- ctx = { layout = "compact"|"plain"|"grouped", provider = "github"|"gitlab"|..., view }
+    columns = function(columns, ctx)
+      columns = vim.tbl_filter(function(column)
+        return column.key ~= "diff"
+      end, columns)
+
+      table.insert(columns, 2, {
+        key = "branch",
+        name = "Branch",
+        value = function(pr)
+          return pr.source.branch, "AtlasTextMuted"
+        end,
+      })
+      return columns
+    end,
+  }
+<
 
 ==============================================================================
 7. COMMANDS                                                    *atlas-commands*

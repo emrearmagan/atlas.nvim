@@ -72,25 +72,16 @@ end
 
 local loading_spinner = spinner.create({
 	interval_ms = 120,
-	on_tick = function(frame)
-		state.reload_spinner_frame = frame
-		render_if_active()
-	end,
+	on_tick = render_if_active,
 })
-
-local function stop_loading_spinner()
-	loading_spinner:stop()
-	state.reload_spinner_frame = "⠋"
-end
 
 local function sync_loading_spinner()
 	if state.is_loading or next(state.reloading_pr_keys) ~= nil then
 		if not loading_spinner:is_running() then
 			loading_spinner:start()
 		end
-		state.reload_spinner_frame = loading_spinner:current_frame()
 	else
-		stop_loading_spinner()
+		loading_spinner:stop()
 	end
 end
 
@@ -119,7 +110,7 @@ local function cancel_active_requests()
 	pr_reload_requests.cancel()
 	pr_reload_requests = requests.new()
 	state.is_loading = false
-	stop_loading_spinner()
+	loading_spinner:stop()
 	state.reloading_pr_keys = {}
 end
 

@@ -101,7 +101,7 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 
 - Browse files, commits, hunks, and review history.
 - Review commit by commit or a range of commits.
-- Comment, suggest changes, manage threads, or leave notes.
+- Comment, react, suggest changes, manage threads, or leave notes.
 - Track tasks, checklists, and reviewed files.
 - Submit, approve, request changes, or merge.
 - Edit the pull request's files in a separate worktree, then commit and push them to its branch.
@@ -324,7 +324,7 @@ While you write descriptions and comments, type `#` to reference issues and pull
 
 <img alt="bookmarks" src="https://github.com/user-attachments/assets/c51d1fbd-29b3-41de-a398-122caf867447" />
 
-Save searches as bookmarks, or press `*` to star a pull request or issue. Both appear alongside your configured views.
+Save searches as bookmarks, or star pull requests and issues to find them again quickly.
 
 ### Other features
 
@@ -336,8 +336,10 @@ Save searches as bookmarks, or press `*` to star a pull request or issue. Both a
 - Set GitHub issue types like Task, Bug or Feature.
 - Jump between linked issues and pull requests and back, or browse related issues and sub-issues.
 - See a GitHub PR's position in its stack (e.g. `2/5`) and step through the stack with `]s` / `[s`.
-- See reviewer approvals and approver names in GitLab and GitHub pull request lists (e.g. `2/4 @alice, @bob`).
+- Hide, reorder or add your own columns in pull request and issue lists, for example reviewer approvals, see [Customization](#customization).
 - Read GitHub and GitLab notifications, open them in Atlas, and mark them as read or done.
+- Open PR, issue and commit links, Jira keys or `owner/repo#12` in Atlas, and preview `#12` references in descriptions with `K`.
+- See images in descriptions and comments, and paste images from your clipboard while writing.
 - Remap shortcuts or assign multiple keys to the same action.
 - Set local repository paths and PR templates per project.
 
@@ -1066,6 +1068,33 @@ vim.api.nvim_set_hl(0, "AtlasFooterInfo", { fg = "#7aa2f7", bold = true })
 ```
 
 See [all highlight groups](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/ui/highlights.lua).
+
+</details>
+
+<details>
+<summary><strong>List columns</strong></summary>
+
+Use `pulls.columns` to hide, reorder or add columns in the pull request lists. `issues.columns` works the same way and gets issues. Both get the columns of the current layout and return the ones to show.
+
+```lua
+pulls = {
+  -- ctx = { layout = "compact"|"plain"|"grouped", provider = "github"|"gitlab"|..., view }
+  columns = function(columns, ctx)
+    columns = vim.tbl_filter(function(column)
+      return column.key ~= "diff"
+    end, columns)
+
+    table.insert(columns, 2, {
+      key = "branch",
+      name = "Branch",
+      value = function(pr)
+        return pr.source.branch, "AtlasTextMuted"
+      end,
+    })
+    return columns
+  end,
+}
+```
 
 </details>
 
