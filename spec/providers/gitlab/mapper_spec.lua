@@ -274,3 +274,70 @@ describe("GitLab merge request activity", function()
 		}, activities)
 	end)
 end)
+
+describe("GitLab merge request reviewers", function()
+	local function merge_request()
+		return {
+			iid = 7,
+			reference = "group/project!7",
+			title = "MR",
+			state = "opened",
+			author = { id = "gid://gitlab/User/1", username = "author", name = "Author" },
+			reviewers = {
+				nodes = {
+					{
+						id = "gid://gitlab/User/2",
+						username = "alice",
+						name = "Alice",
+						mergeRequestInteraction = { reviewState = "APPROVED" },
+					},
+					{
+						id = "gid://gitlab/User/3",
+						username = "bob",
+						name = "Bob",
+						mergeRequestInteraction = { reviewState = "REQUESTED_CHANGES" },
+					},
+					{
+						id = "gid://gitlab/User/4",
+						username = "carol",
+						name = "Carol",
+						mergeRequestInteraction = { reviewState = "REVIEWED" },
+					},
+				},
+			},
+			approvedBy = {
+				nodes = {
+					{ id = "gid://gitlab/User/2", username = "alice", name = "Alice" },
+					{ id = "gid://gitlab/User/5", username = "dave", name = "Dave" },
+				},
+			},
+		}
+	end
+
+	it("maps review states and approvedBy into reviewers", function()
+		local pr = assert(mapper.to_pull_request(merge_request()))
+		local by_username = {}
+		for _, reviewer in ipairs(pr.reviewers) do
+			by_username[reviewer.username] = reviewer
+		end
+
+		assert.equal(4, #pr.reviewers)
+		assert.equal("approved", by_username.alice.decision)
+		assert.equal("reviewer", by_username.alice.role)
+		assert.equal("changes_requested", by_username.bob.decision)
+		assert.equal("reviewed", by_username.carol.decision)
+		assert.equal("approved", by_username.dave.decision)
+		assert.equal("participant", by_username.dave.role)
+	end)
+
+	it("keeps reviewers pending without interaction data", function()
+		local raw = merge_request()
+		raw.reviewers.nodes[1].mergeRequestInteraction = nil
+		raw.approvedBy = nil
+
+		local pr = assert(mapper.to_pull_request(raw))
+
+		assert.equal(3, #pr.reviewers)
+		assert.equal("pending", pr.reviewers[1].decision)
+	end)
+end)

@@ -57,6 +57,7 @@ fragment PullRequestFields on PullRequest {
   repository { name nameWithOwner url sshUrl }
 %s
 %s
+%s
 }
 ]]
 
@@ -92,8 +93,22 @@ local function check_status_fields()
 end
 
 ---@return string
+local function review_fields_gql()
+	return string.format(
+		[[
+  latestReviews(first: 10) {
+    nodes { state author { login ... on User { id name } ... on Bot { id } } }
+  }
+  reviewRequests(first: 10) {
+    nodes { requestedReviewer { %s } }
+  }]],
+		reviews_api.reviewer_fields()
+	)
+end
+
+---@return string
 local function pull_request_fields_gql()
-	return string.format(PULL_REQUEST_FIELDS_GQL, check_status_fields(), stack_fields(false))
+	return string.format(PULL_REQUEST_FIELDS_GQL, check_status_fields(), stack_fields(false), review_fields_gql())
 end
 
 local SEARCH_GQL = [[
@@ -145,7 +160,7 @@ end
 function M.fetch_search(queries, opts, on_done)
 	local cursor_key = opts.cursor == nil and "first" or vim.json.encode(opts.cursor)
 	local cache_key = string.format(
-		"github:pulls:search:v2:%s:limit:%d:cursor:%s",
+		"github:pulls:search:v3:%s:limit:%d:cursor:%s",
 		vim.json.encode(queries),
 		opts.pagelen,
 		cursor_key

@@ -6,7 +6,7 @@
 --         base_url = "https://gitlab.com",
 --         token    = vim.env.GITLAB_TOKEN,
 --         cache_ttl = 300, -- Seconds; 0 disables caching.
---         -- CI options: https://github.com/emrearmagan/atlas.nvim#pipeline-configuration
+--         -- CI options: https://github.com/emrearmagan/atlas.nvim#pipelines
 --       },
 --     },
 --     pulls = {

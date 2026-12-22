@@ -23,7 +23,7 @@
 ---@field name string
 
 ---@class IssuesProvider
----@field id string
+---@field id AtlasIssuesProviderId
 ---@field name string
 ---@field icon string
 ---@field hl_group string

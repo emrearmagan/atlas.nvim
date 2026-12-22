@@ -1,31 +1,18 @@
 local icons = require("atlas.ui.shared.icons")
 local presentation = require("atlas.pulls.ui.presentation")
+local spinner = require("atlas.ui.components.spinner")
 local table_tree = require("atlas.ui.components.table_tree")
 local utils = require("atlas.ui.shared.utils")
 
 local M = {}
 
 local STAR_ICON, STAR_HIGHLIGHT = icons.get("star")
-local STACK_ICON = icons.get("stack")
 local STATE_ICONS = {
 	open = { icons.get("pr") },
 	draft = { icons.get("draft_pr") },
 	merged = { icons.get("merged_pr") },
 	declined = { icons.get("declined_pr") },
 }
-
----@param pr PullRequest
----@param opts table
----@return string, string
-function M.pull_icon(pr, opts)
-	local key = pr.repo_full_name .. ":" .. tostring(pr.id)
-	if opts.reloading and opts.reloading[key] then
-		return opts.spinner or "⠋", "AtlasTextMuted"
-	end
-
-	local style = STATE_ICONS[pr.state]
-	return style[1], style[2]
-end
 
 ---@param pulls PullRequest[]
 ---@return PullRequest[]
@@ -40,21 +27,61 @@ function M.starred_first(pulls)
 end
 
 ---@param pr PullRequest
+---@param opts table
 ---@param reference string
 ---@param suffix string|nil
----@return string
-function M.title(pr, reference, suffix)
-	local title = (pr.is_starred and STAR_ICON .. " " or "") .. reference .. tostring(pr.id) .. " " .. pr.title
-	if suffix then
-		title = title .. "  " .. suffix
+---@return string, table[]
+function M.title(pr, opts, reference, suffix)
+	local state = STATE_ICONS[pr.state]
+	local icon, icon_hl = state[1], state[2]
+	if opts.reloading and opts.reloading[pr.repo_full_name .. ":" .. tostring(pr.id)] then
+		icon, icon_hl = spinner.frame(), "AtlasTextMuted"
 	end
-	return title
+
+	local text = icon .. " "
+	local spans = { { start_col = 0, end_col = #icon, hl_group = icon_hl } }
+
+	if pr.is_starred then
+		table.insert(spans, { start_col = #text, end_col = #text + #STAR_ICON, hl_group = STAR_HIGHLIGHT })
+		text = text .. STAR_ICON .. " "
+	end
+
+	local ref = reference .. tostring(pr.id)
+	table.insert(spans, { start_col = #text, end_col = #text + #ref, hl_group = "AtlasTextMuted" })
+	text = text .. ref .. " " .. pr.title
+
+	if suffix then
+		text = text .. "  "
+		table.insert(spans, { start_col = #text, end_col = #text + #suffix, hl_group = "AtlasTextMuted" })
+		text = text .. suffix
+	end
+
+	return text, spans
 end
 
 ---@param pr PullRequest
 ---@return string
+function M.comments(pr)
+	return tostring(pr.comments_count)
+end
+
+---@param pr PullRequest
+---@return string, string
 function M.author(pr)
-	return string.format("%s %s", icons.get("user"), utils.shorten_name(presentation.user_handle(pr.author), 20))
+	local handle = presentation.user_handle(pr.author)
+	return string.format("%s %s", icons.get("user"), utils.shorten_name(handle, 20)), presentation.author_hl(handle)
+end
+
+---@param pr PullRequest
+---@return string, string
+function M.created(pr)
+	return utils.relative_time(pr.created_on), "AtlasTextMuted"
+end
+
+---@param pr PullRequest
+---@return string, string
+function M.updated(pr)
+	return utils.relative_time(pr.updated_on), "AtlasTextMuted"
 end
 
 ---@param additions number
@@ -85,79 +112,33 @@ function M.status_icon(status)
 	return icons.get("inprogress", "status"), "AtlasTextMuted"
 end
 
-local function cell_highlights(row, column, context, opts)
-	local pr = row.kind == "pr" and row._item.pr or nil
-	if column.key == "name" and row.kind == "repo" then
-		local name_end = math.min(#row._item.repo.full_name, #context.text)
-		return {
-			{ start_col = 0, end_col = name_end, hl_group = "AtlasColumnHeader" },
-			{ start_col = name_end, end_col = #context.text, hl_group = "AtlasTextMuted" },
-		}
+---@param pr PullRequest
+---@param columns table[]
+---@param opts table
+---@return table
+function M.pr_row(pr, columns, opts)
+	local row = { _hl = {}, _item = { kind = "pr", id = pr.id, repo = pr.repo, pr = pr } }
+	for _, column in ipairs(columns) do
+		row[column.key], row._hl[column.key] = column.value(pr, opts)
 	end
-
-	if (column.key == "name" or column.key == "repo_pr") and pr then
-		local icon, icon_hl = M.pull_icon(pr, opts)
-		local spans = { { start_col = 0, end_col = #icon, hl_group = icon_hl } }
-
-		if context.text:find(icon .. " " .. STAR_ICON .. " ", 1, true) == 1 then
-			table.insert(spans, { start_col = #icon + 1, end_col = #icon + 1 + #STAR_ICON, hl_group = STAR_HIGHLIGHT })
-		end
-
-		local stack_start = context.text:find(STACK_ICON, 1, true)
-		if stack_start then
-			table.insert(spans, { start_col = stack_start - 1, end_col = #context.text, hl_group = "AtlasTextMuted" })
-		end
-
-		return spans
-	end
-
-	if column.key == "created" or column.key == "updated" or (row.kind == "meta" and column.key == "repo_pr") then
-		return "AtlasTextMuted"
-	end
-
-	if column.key == "author" then
-		return presentation.author_hl(pr and presentation.user_handle(pr.author))
-	end
-end
-
-local function reference_highlights(lines, line_map, spans, reference)
-	for line_number, item in pairs(line_map) do
-		if item.kind == "pr" then
-			local start_col, end_col = lines[line_number]:find(reference .. tostring(item.pr.id), 1, true)
-
-			if start_col then
-				table.insert(spans, {
-					line = line_number - 1,
-					start_col = start_col - 1,
-					end_col = end_col,
-					hl_group = "AtlasTextMuted",
-				})
-			end
-		end
-	end
+	return row
 end
 
 ---@param opts table
 ---@param rows table[]
 ---@param columns table[]
----@param highlights? fun(row: table, column: table, context: table): string|table[]|nil
----@param reference string
 ---@return string[], table<integer, table>, table[]
-function M.render(opts, rows, columns, highlights, reference)
-	local lines, line_map, spans = table_tree.render({
+function M.render(opts, rows, columns)
+	return table_tree.render({
 		width = opts.width,
 		margin = 1,
 		columns = columns,
 		rows = rows,
 		hide_columns = { "diff", "author", "created", "updated" },
-		cell_hl = function(row, column, context)
-			return highlights and highlights(row, column, context) or cell_highlights(row, column, context, opts)
+		cell_hl = function(row, column)
+			return row._hl and row._hl[column.key]
 		end,
 	})
-
-	reference_highlights(lines, line_map, spans, reference)
-
-	return lines, line_map, spans
 end
 
 return M

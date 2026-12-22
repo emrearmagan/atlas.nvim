@@ -44,4 +44,20 @@ function M.looks_like_commit_hash(value)
 		and value:find("%l") ~= nil
 end
 
+---@param root string|nil
+---@param path string
+---@return string|nil
+function M.relative_path(root, path)
+	if not root then
+		return
+	end
+
+	-- Linked dependencies may live outside the checkout.
+	root = vim.uv.fs_realpath(root)
+	local resolved_path = vim.uv.fs_realpath(path)
+	if root and resolved_path and resolved_path:sub(1, #root + 1) == root .. "/" then
+		return resolved_path:sub(#root + 2)
+	end
+end
+
 return M
