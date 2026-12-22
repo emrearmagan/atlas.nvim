@@ -1,7 +1,6 @@
 local M = {}
 
 local config = require("atlas.config")
-local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 local highlights = require("atlas.ui.highlights")
 local request_scope = require("atlas.core.requests")
@@ -29,7 +28,9 @@ function M.setup(opts)
 	})
 
 	require("atlas.commands").setup()
-	logger.clear()
+	if config.options.buffer.notes then
+		require("atlas.buffer").setup()
+	end
 end
 
 ---@param domain "pulls"|"issues"
@@ -80,7 +81,7 @@ end
 function M.open(domain, provider_id, opts)
 	requests.cancel()
 	requests = request_scope.new()
-	logger.loginfo("Atlas open requested", { domain = domain, provider_id = provider_id })
+	require("atlas.core.logger").loginfo("Atlas open requested", { domain = domain, provider_id = provider_id })
 
 	if provider_id ~= nil and provider_id ~= "" then
 		open_with_provider(domain, provider_id, opts)

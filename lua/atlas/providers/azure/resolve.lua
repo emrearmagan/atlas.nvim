@@ -5,6 +5,7 @@ local utils = require("atlas.core.utils")
 
 local ROUTES = {
 	{ path = "/pullrequest/(%d+)", entity = "pr" },
+	{ path = "/commit/(%x+)", entity = "commit" },
 	{ path = "/pullrequests", page = "pulls" },
 	{ path = "/branches", page = "branches" },
 	{ path = "/tags", page = "tags" },
@@ -91,13 +92,42 @@ function M.resolve(value, parsed)
 			return vim.tbl_extend("force", target, {
 				entity = route.entity or "repo",
 				url = value,
-				id = route.entity and tonumber(captures[1]) or captures[1],
+				id = route.entity and route.entity ~= "commit" and tonumber(captures[1]) or captures[1],
 				page = route.page,
 			})
 		end
 	end
 
 	return nil, "Unsupported Azure DevOps URL. Expected a repository, pull request, or work item URL"
+end
+
+---@param value string "#12", "12", "project/repo#12" or a commit hash
+---@param repository AtlasTarget
+---@param domain AtlasDomain|nil
+---@return AtlasTarget|nil, string|nil
+function M.reference(value, repository, domain)
+	if utils.looks_like_commit_hash(value) then
+		return vim.tbl_extend("force", {}, repository, {
+			domain = "pulls",
+			entity = "commit",
+			url = (repository.repository_url or repository.url) .. "/commit/" .. value,
+			id = value,
+		})
+	end
+
+	local repo_full_name, number = value:match("^([%w_.-]+/[%w_./-]+)#(%d+)$")
+	number = number or value:match("^#?(%d+)$")
+	if not number then
+		return nil
+	end
+
+	domain = domain or repository.domain
+	return vim.tbl_extend("force", {}, repository, {
+		repo_full_name = repo_full_name or repository.repo_full_name,
+		domain = domain,
+		entity = domain == "pulls" and "pr" or "issue",
+		id = tonumber(number),
+	})
 end
 
 return M

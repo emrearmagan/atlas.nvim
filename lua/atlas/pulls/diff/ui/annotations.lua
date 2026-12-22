@@ -301,7 +301,8 @@ end
 ---@param note AtlasNote
 ---@return string
 local function note_location(note)
-	return "R" .. note_renderer.line_range(note)
+	local range = note_renderer.line_range(note)
+	return range and "R" .. range or vim.fs.basename(note.file_path)
 end
 
 ---@param items AtlasDiffAnnotation[]

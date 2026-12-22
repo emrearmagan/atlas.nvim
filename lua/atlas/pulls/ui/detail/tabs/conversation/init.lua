@@ -7,6 +7,7 @@ local notify = require("atlas.core.notify")
 local detail = require("atlas.pulls.ui.detail.state")
 local threads = require("atlas.ui.components.threads")
 local view = require("atlas.ui.popups.view")
+local image = require("atlas.ui.image")
 
 M.reset = state.reset
 
@@ -76,12 +77,17 @@ function M.open_in_browser(_pr, entry)
 	end
 end
 
----@param _pr PullRequest
+---@param pr PullRequest
 ---@param entry PullsConversationLine|nil
-function M.show_details(_pr, entry)
+function M.show_details(pr, entry)
 	local subject = entry and (entry.comment or entry.review_entry)
 	if entry and entry.item and subject and subject.body and subject.body ~= "" then
-		view.open({ title = threads.header_chunks(entry.item), text = subject.body, filetype = "markdown" })
+		local buf, win = view.open({
+			title = threads.header_chunks(entry.item),
+			text = subject.body,
+			filetype = "markdown",
+		})
+		image.attach(buf, win, { provider = pr.provider, ref = pr.repo_full_name })
 	end
 end
 

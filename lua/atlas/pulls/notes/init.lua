@@ -13,8 +13,8 @@ M.types = { "issue", "suggestion", "note", "praise" }
 ---@class AtlasNoteInput
 ---@field file_path string
 ---@field commit string
----@field start_line integer
----@field end_line integer
+---@field start_line integer|nil Nil for a file note.
+---@field end_line integer|nil
 ---@field body string
 ---@field type AtlasNoteType|nil
 ---@field context { start_line: integer, lines: string[] }|nil
@@ -23,8 +23,8 @@ M.types = { "issue", "suggestion", "note", "praise" }
 ---@field id string
 ---@field file_path string
 ---@field commit string
----@field start_line integer
----@field end_line integer
+---@field start_line integer|nil Nil for a file note.
+---@field end_line integer|nil
 ---@field body string
 ---@field type AtlasNoteType
 ---@field resolved boolean
@@ -42,8 +42,8 @@ M.types = { "issue", "suggestion", "note", "praise" }
 ---@field notes AtlasNote[]
 
 ---@class AtlasNotePosition
----@field start_line integer
----@field end_line integer
+---@field start_line integer|nil
+---@field end_line integer|nil
 ---@field outdated boolean
 
 ---@param value any
@@ -56,6 +56,9 @@ end
 ---@param hunks DiffHunk[] Changes from the note's commit to the current file.
 ---@return AtlasNotePosition
 local function position(note, hunks)
+	if not note.start_line then
+		return { outdated = false }
+	end
 	local start_line, end_line = diff.map_range(hunks, "LEFT", note.start_line, note.end_line)
 	if not start_line or not end_line then
 		local line = math.max(1, (diff.map_line(hunks, "LEFT", note.start_line)))
@@ -65,17 +68,18 @@ local function position(note, hunks)
 end
 
 ---@param root string
----@param head string
+---@param head string|nil Nil for the working tree.
 ---@param items AtlasNote[]
 ---@param on_done fun(positions: table<string, AtlasNotePosition>)
+---@param path string|nil Only diff this file, when all items are on it.
 ---@return { cancel: fun() }
-function M.locate(root, head, items, on_done)
+function M.locate(root, head, items, on_done, path)
 	local requests = request_scope.new()
 	local starts = {}
 	for _, note in ipairs(items) do
-		if note.commit ~= head and not starts[note.commit] then
+		if note.start_line and note.commit ~= head and not starts[note.commit] then
 			starts[note.commit] = function(done)
-				return diff.hunks(root, note.commit, head, done)
+				return diff.hunks(root, note.commit, head, done, path)
 			end
 		end
 	end
@@ -83,7 +87,7 @@ function M.locate(root, head, items, on_done)
 	requests.all(starts, function(hunks)
 		local positions = {}
 		for _, note in ipairs(items) do
-			local changes = note.commit == head and {} or hunks[note.commit]
+			local changes = (not note.start_line or note.commit == head) and {} or hunks[note.commit]
 			positions[note.id] = changes and position(note, changes[note.file_path] or {})
 				or { start_line = note.start_line, end_line = note.end_line, outdated = true }
 		end
@@ -136,16 +140,20 @@ local function normalize_note(value)
 	if not commit:match("^%x+$") then
 		return nil, "Note commit must be a commit hash"
 	end
-	local start_line = tonumber(value.start_line)
-	if not start_line or start_line < 1 or start_line % 1 ~= 0 then
-		return nil, "Start line must be a positive integer"
-	end
-	local end_line = tonumber(value.end_line)
-	if not end_line or end_line < start_line or end_line % 1 ~= 0 then
-		return nil, "End line must be an integer from the start line on"
+	local start_line, end_line = tonumber(value.start_line), tonumber(value.end_line)
+	if value.start_line ~= nil or value.end_line ~= nil then
+		if not start_line or start_line < 1 or start_line % 1 ~= 0 then
+			return nil, "Start line must be a positive integer"
+		end
+		if not end_line or end_line < start_line or end_line % 1 ~= 0 then
+			return nil, "End line must be an integer from the start line on"
+		end
 	end
 	local context = value.context
 	if context ~= nil then
+		if not start_line then
+			return nil, "File notes cannot have source context"
+		end
 		local context_start = type(context) == "table" and tonumber(context.start_line)
 		if not context_start or context_start < 1 or context_start % 1 ~= 0 then
 			return nil, "Invalid note context"
@@ -201,12 +209,12 @@ local function normalize_document(value, expected)
 	if type(value) ~= "table" or type(value.notes) ~= "table" or not vim.islist(value.notes) then
 		return nil, "Invalid notes document"
 	end
-	local target, target_error = storage.target(value.target)
+	local target, target_error = storage.parse(type(value.target) == "table" and value.target.ref or "")
 	if not target then
 		return nil, target_error
 	end
 	if expected and target.ref ~= expected.ref then
-		return nil, "Notes document belongs to another pull request"
+		return nil, "Notes document belongs to another target"
 	end
 	local items = {}
 	for _, value_note in ipairs(value.notes) do
@@ -222,6 +230,17 @@ local function normalize_document(value, expected)
 	}, nil
 end
 
+---@param pr PullRequest
+---@return AtlasStorageTarget|nil, string|nil
+local function pr_target(pr)
+	return storage.target({
+		host = pr.link.html:match("^https?://([^/?#]+)"),
+		repository = pr.repo_full_name,
+		kind = "pr",
+		id = pr.id,
+	})
+end
+
 ---@param target AtlasStorageTarget
 ---@return string
 local function document_path(target)
@@ -230,7 +249,10 @@ end
 
 ---@return string[]
 local function document_paths()
-	return vim.fn.globpath(storage.root(), "**/pr-*/notes.json", false, true)
+	return vim.list_extend(
+		vim.fn.globpath(storage.root(), "**/pr-*/notes.json", false, true),
+		vim.fn.globpath(storage.root(), "**/branch-*/notes.json", false, true)
+	)
 end
 
 ---@param target AtlasStorageTarget
@@ -282,12 +304,15 @@ function M.resolve_target(value)
 	if not target or target.entity ~= "pr" then
 		return nil, err or "Expected a pull request URL or canonical reference"
 	end
-	return storage.target({ host = target.host, repository = target.repo_full_name, id = target.id })
+	return storage.target({ host = target.host, repository = target.repo_full_name, kind = "pr", id = target.id })
 end
 
 ---@param target AtlasStorageTarget
 ---@return string
 function M.target_label(target)
+	if target.kind == "branch" then
+		return string.format("%s %s", target.repository, target.id)
+	end
 	return string.format("%s#%s", target.repository, target.id)
 end
 
@@ -335,10 +360,10 @@ function M.list(target)
 	return document and document.notes or nil, read_error
 end
 
----@param pr PullRequest
+---@param target AtlasStorageTarget|nil
+---@param target_error string|nil
 ---@return { target: AtlasStorageTarget, items: AtlasNote[] }|nil, string|nil
-function M.for_pull_request(pr)
-	local target, target_error = storage.pr_target(pr)
+local function load(target, target_error)
 	if not target then
 		return nil, target_error
 	end
@@ -347,6 +372,31 @@ function M.for_pull_request(pr)
 		return nil, read_error
 	end
 	return { target = target, items = items }, nil
+end
+
+---@param pr PullRequest
+---@return { target: AtlasStorageTarget, items: AtlasNote[] }|nil, string|nil
+function M.for_pull_request(pr)
+	return load(pr_target(pr))
+end
+
+---@param repository AtlasTarget The local repository, as `git.local_repository` finds it.
+---@param branch string
+---@return { target: AtlasStorageTarget, items: AtlasNote[] }|nil, string|nil
+function M.for_branch(repository, branch)
+	return load(storage.target({
+		host = repository.host,
+		repository = repository.repo_full_name,
+		kind = "branch",
+		id = branch,
+	}))
+end
+
+---@param repository AtlasTarget The local repository, as `git.local_repository` finds it.
+---@return boolean
+function M.has_branch_notes(repository)
+	local folder = vim.fs.joinpath(storage.root(), repository.host:lower(), repository.repo_full_name:lower())
+	return #vim.fn.globpath(folder, "branch-*/notes.json", false, true) > 0
 end
 
 ---@param target AtlasStorageTarget
@@ -424,7 +474,7 @@ function M.clear(pr)
 	if (require("atlas.config").options.pulls or {}).delete_notes ~= true then
 		return
 	end
-	local target, err = storage.pr_target(pr)
+	local target, err = pr_target(pr)
 	if target then
 		err = storage.delete(document_path(target))
 	end
@@ -446,8 +496,6 @@ function M.clear_all()
 			return false, err
 		end
 	end
-	-- TODO: Drop this at some point. It only cleans up the old notes folder.
-	vim.fn.delete(vim.fs.joinpath(storage.root(), "notes"), "rf")
 	storage.prune()
 	return true, nil
 end

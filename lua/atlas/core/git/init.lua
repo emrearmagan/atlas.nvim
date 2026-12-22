@@ -56,7 +56,6 @@ function M.run(args, opts, on_done, on_progress)
 	local system_opts = vim.tbl_extend("force", {}, opts or {})
 	local command = vim.list_extend({ "git" }, args)
 	local context = { command = vim.tbl_map(redact, command), cwd = system_opts.cwd }
-	logger.loginfo("git", context)
 	---@type AtlasConsoleOutput|nil
 	local output
 	if system_opts.console then
@@ -234,6 +233,46 @@ function M.current_branch(root, on_done)
 		end
 		on_done(branch, nil)
 	end)
+end
+
+---@param root string
+---@param revision string
+---@param on_done fun(commit: string|nil, err: string|nil)
+---@return { cancel: fun() }
+function M.resolve_commit(root, revision, on_done)
+	return M.run(
+		{ "rev-parse", "--verify", "--end-of-options", revision .. "^{commit}" },
+		{ cwd = root, text = true },
+		function(res)
+			if res.code ~= 0 then
+				on_done(nil, trim(res.stderr))
+				return
+			end
+			on_done(trim(res.stdout), nil)
+		end
+	)
+end
+
+-- Commit of your files as they are on disk, uncommitted changes included.
+-- Nothing points to it, so git gc removes it after about two weeks.
+---@param root string
+---@param on_done fun(commit: string|nil, err: string|nil)
+---@return AtlasRequestScope
+function M.snapshot(root, on_done)
+	local scope = requests.new()
+	scope.run(function(done)
+		return M.run({ "-C", root, "stash", "create" }, { text = true }, done)
+	end, function(res)
+		local commit = res.code == 0 and trim(res.stdout) or ""
+		if commit ~= "" then
+			on_done(commit, nil)
+			return
+		end
+		scope.run(function(done)
+			return M.resolve_commit(root, "HEAD", done)
+		end, on_done)
+	end)
+	return scope
 end
 
 ---@param root string

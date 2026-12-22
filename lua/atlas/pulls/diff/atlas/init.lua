@@ -8,6 +8,7 @@ local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 local render = require("atlas.pulls.diff.atlas.render")
 local requests = require("atlas.core.requests")
+local utils = require("atlas.core.utils")
 local worktree = require("atlas.pulls.diff.worktree")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 
@@ -176,7 +177,7 @@ end
 local function owns_buffer(renderer, buf)
 	return buf == renderer.left.buf
 		or buf == renderer.revision_buf
-		or worktree.relative_path(files_root(renderer), vim.api.nvim_buf_get_name(buf)) ~= nil
+		or utils.relative_path(files_root(renderer), vim.api.nvim_buf_get_name(buf)) ~= nil
 end
 
 local function release_buffer(renderer, buf)
@@ -583,10 +584,10 @@ local function setup_autocmds(renderer)
 		callback = function(event)
 			local buf = event.buf
 			local name = vim.api.nvim_buf_get_name(buf)
-			if worktree.relative_path(renderer.session.worktree_root, name) and not vim.bo[buf].modified then
+			if utils.relative_path(renderer.session.worktree_root, name) and not vim.bo[buf].modified then
 				worktree.protect(buf)
 			end
-			local path = worktree.relative_path(files_root(renderer), name)
+			local path = utils.relative_path(files_root(renderer), name)
 			if vim.api.nvim_get_current_win() ~= renderer.right.win or buf == renderer.right.buf then
 				return
 			end

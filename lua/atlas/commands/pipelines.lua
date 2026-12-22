@@ -121,15 +121,6 @@ function M.open(value)
 	end
 	value = vim.trim(value)
 
-	local function open_reference(repository)
-		local target, err = providers.resolve(value, { repository = repository, domain = "pulls" })
-		if not target or target.domain ~= "pulls" or (target.entity ~= "pr" and target.entity ~= "pipeline") then
-			notify.error(err or "Expected a branch, pull request reference, or pipeline URL", { vim_notify = true })
-			return
-		end
-		open_target(target)
-	end
-
 	if value == "." then
 		requests.run(function(done)
 			return git.repo_root(nil, done)
@@ -156,16 +147,16 @@ function M.open(value)
 				open_target(values.repository, values.branch)
 			end)
 		end)
-	elseif value:find("://", 1, true) or value:match("^<") then
-		open_reference(nil)
 	else
 		requests.run(function(done)
-			return git.local_repository(nil, done)
-		end, function(repository)
-			if value:match("^[#!]?%d+$") then
-				open_reference(repository)
-			else
+			return providers.find(value, { domain = "pulls" }, done)
+		end, function(target, err, repository)
+			if target and target.domain == "pulls" and (target.entity == "pr" or target.entity == "pipeline") then
+				open_target(target)
+			elseif repository and not target then
 				open_target(repository, value)
+			else
+				notify.error(err or "Expected a branch, pull request reference, or pipeline URL", { vim_notify = true })
 			end
 		end)
 	end

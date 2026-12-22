@@ -5,7 +5,8 @@
 --       azure = {
 --         base_url = "https://dev.azure.com/your-organization",
 --         token = vim.env.AZURE_DEVOPS_TOKEN,
---         cache_ttl = 300,
+--         cache_ttl = 300, -- Seconds; 0 disables caching.
+--         -- CI options: https://github.com/emrearmagan/atlas.nvim#pipelines
 --       },
 --     },
 --     pulls = {
@@ -15,9 +16,12 @@
 --           {
 --             name = "Reviewing",
 --             key = "1",
+--             layout = "compact", -- "compact" | "grouped" | "plain"
 --             project = "YourProject",
---             repository = "YourRepository",
---             scope = "assigned_to_me",
+--             repository = "YourRepository", -- Omit to include all repositories in the project.
+--             -- current_repo = true, -- Limit this view to the local repository.
+--             scope = "assigned_to_me", -- "assigned_to_me" | "created_by_me" | "all"
+--             -- title = "fix", -- Only pull requests whose title contains this text.
 --           },
 --           {
 --             name = "Created",
@@ -26,6 +30,19 @@
 --             scope = "created_by_me",
 --             extra_params = {
 --               ["searchCriteria.targetRefName"] = "refs/heads/main",
+--             },
+--           },
+--         },
+--         bookmarks = {
+--           -- key   = "S",      -- default
+--           -- label = "Search", -- default
+--           items = {
+--             ["Into main"] = {
+--               project = "YourProject",
+--               scope = "all",
+--               extra_params = {
+--                 ["searchCriteria.targetRefName"] = "refs/heads/main",
+--               },
 --             },
 --           },
 --         },
@@ -48,8 +65,8 @@
 ---@class AtlasAzurePullsBookmarkConfig : AtlasPullsBookmarkConfig, AtlasAzurePullsSearchConfig
 
 ---@class AtlasAzurePullsBookmarksConfig
----@field key string|nil
----@field label string|nil
+---@field key string|nil    -- default "S"
+---@field label string|nil  -- default "Search"
 ---@field items table<string, AtlasAzurePullsBookmarkConfig>|nil
 
 ---@class AtlasAzurePullsConfig

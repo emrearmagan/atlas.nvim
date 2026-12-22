@@ -102,6 +102,24 @@ function M.markdown(preview, width)
 	return { title = preview.title, lines = content.lines, highlights = content.highlights }
 end
 
+---@param commit AtlasGitCommit
+---@return AtlasPickerPreview
+function M.commit(commit)
+	local lines = vim.split(commit.message:gsub("\r\n", "\n"), "\n", { plain = true })
+	while #lines > 0 and vim.trim(lines[#lines]) == "" do
+		table.remove(lines)
+	end
+
+	vim.list_extend(lines, {
+		"",
+		"Author: " .. commit.author,
+		"Date: " .. utils.format_date(commit.date),
+		"Commit: " .. commit.hash,
+	})
+
+	return { title = "Commit " .. commit.hash:sub(1, 8), lines = lines, filetype = "markdown" }
+end
+
 ---@param lines string[]
 ---@param path string
 ---@return AtlasPickerPreview

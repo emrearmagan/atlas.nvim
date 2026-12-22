@@ -1,5 +1,6 @@
 local notify = require("atlas.core.notify")
 local info = require("atlas.ui.popups.info")
+local picker_format = require("atlas.ui.picker.format")
 local utils = require("atlas.ui.shared.utils")
 
 ---@class AtlasDiffCommits
@@ -56,28 +57,6 @@ end
 local function current(state)
 	local row = state.win and vim.api.nvim_win_get_cursor(state.win)[1] or state.cursor_row
 	return state.items[row - 1]
-end
-
----@param commit AtlasGitCommit
----@return { title: string, lines: string[], filetype: string }
-local function preview(commit)
-	local lines = vim.split(commit.message:gsub("\r\n", "\n"), "\n", { plain = true })
-	while #lines > 0 and vim.trim(lines[#lines]) == "" do
-		table.remove(lines)
-	end
-
-	vim.list_extend(lines, {
-		"",
-		"Author: " .. commit.author,
-		"Date: " .. utils.format_date(commit.date),
-		"Commit: " .. commit.hash,
-	})
-
-	return {
-		title = " Commit " .. commit.hash:sub(1, 8) .. " ",
-		lines = lines,
-		filetype = "markdown",
-	}
 end
 
 ---@param items AtlasGitCommit[]
@@ -253,7 +232,7 @@ function Commits:show_details()
 		content = function(line)
 			local commit = self.items[line - 1]
 			if commit then
-				return preview(commit)
+				return picker_format.commit(commit)
 			end
 		end,
 	})

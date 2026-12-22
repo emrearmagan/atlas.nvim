@@ -1,5 +1,6 @@
 local resolver = require("atlas.core.keymaps")
 local help = require("atlas.ui.popups.help")
+local links = require("atlas.ui.links")
 
 local M = {}
 
@@ -18,6 +19,18 @@ function M.setup(state, callbacks)
 				index = 80,
 				callback = function()
 					callbacks.load(state)
+				end,
+				opts = { nowait = true, silent = true },
+			})
+		end
+		local select = resolver.resolve("ui.select")
+		if select and buf == state.buf then
+			table.insert(items, {
+				key = select.key,
+				desc = select.desc,
+				index = 4,
+				callback = function()
+					links.open_at_cursor(state.win, { repository_url = state.repo.html_url })
 				end,
 				opts = { nowait = true, silent = true },
 			})

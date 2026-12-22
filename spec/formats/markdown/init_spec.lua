@@ -482,6 +482,17 @@ describe("Markdown parsing", function()
 		end
 	end)
 
+	it("highlights commit hashes, but not numbers, hex words or hashes inside words and paths", function()
+		local result = markdown.parse("Fixed in a3a632db.")
+		has_span(result, span(0, #"Fixed in ", #"Fixed in a3a632db", "AtlasMarkdownReference"))
+
+		for _, source in ipairs({ "1234567", "deadbeef", "a3a632dbz", "x-a3a632db", "src/a3a632db", "`a3a632db`" }) do
+			for _, highlight in ipairs(markdown.parse(source).highlights) do
+				assert.are_not.equal("AtlasMarkdownReference", highlight.hl_group)
+			end
+		end
+	end)
+
 	it("does not return targets for links inside literal code or comments", function()
 		for _, source in ipairs({
 			"`[link](url) ![image](image.png) <img src='image.png'>`",

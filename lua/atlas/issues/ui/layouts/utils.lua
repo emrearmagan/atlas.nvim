@@ -1,30 +1,12 @@
 local presentation = require("atlas.issues.ui.presentation")
 local icons = require("atlas.ui.shared.icons")
+local spinner = require("atlas.ui.components.spinner")
+local table_tree = require("atlas.ui.components.table_tree")
 local utils = require("atlas.ui.shared.utils")
 
 local M = {}
 
----@param columns table[]
----@return table
-function M.blank_row(columns)
-	local row = {}
-	for _, column in ipairs(columns) do
-		row[column.key] = ""
-	end
-
-	return row
-end
-
----@param rows table[]
----@param columns table[]
----@param spinner string|nil
-function M.append_loading(rows, columns, spinner)
-	local loading = M.blank_row(columns)
-	loading.name = (spinner and (spinner .. " ") or "") .. "Loading..."
-
-	table.insert(rows, M.blank_row(columns))
-	table.insert(rows, loading)
-end
+local STAR_ICON, STAR_HIGHLIGHT = icons.get("star")
 
 ---@param parts string[]
 ---@return string
@@ -39,64 +21,69 @@ function M.join(parts)
 	return table.concat(present, "  ")
 end
 
----@param spans table[]
----@param text string
----@param needle string
----@param hl_group string
----@return table[]
-function M.highlight_match(spans, text, needle, hl_group)
-	local start_col, end_col = text:find(needle, 1, true)
-	if start_col and needle ~= "" then
-		table.insert(spans, { start_col = start_col - 1, end_col = end_col, hl_group = hl_group })
-	end
-
-	return spans
-end
-
----@param text string
+---@param issue Issue
+---@param prefix string|nil
+---@param icon string
+---@param icon_hl string|nil
 ---@param key string
----@param key_hl string
----@return table[]
-function M.key_title_highlights(text, key, key_hl)
-	local spans = M.highlight_match({}, text, key, key_hl)
-	local key_end = spans[1] and spans[1].end_col
-	if key_end and key_end + 1 < #text then
-		table.insert(spans, { start_col = key_end + 1, end_col = #text, hl_group = "Normal" })
+---@param key_hl string|nil
+---@param suffix { text: string, hl?: string }[]|nil
+---@return string, table[]
+function M.title(issue, prefix, icon, icon_hl, key, key_hl, suffix)
+	local text = prefix or ""
+	local spans = {}
+
+	if icon ~= "" then
+		table.insert(spans, { start_col = #text, end_col = #text + #icon, hl_group = icon_hl })
+		text = text .. icon .. " "
 	end
 
-	return spans
-end
+	if issue.is_starred then
+		table.insert(spans, { start_col = #text, end_col = #text + #STAR_ICON, hl_group = STAR_HIGHLIGHT })
+		text = text .. STAR_ICON .. " "
+	end
 
----@param user AtlasUser|nil
----@param fallback string
----@return string
-function M.person_value(user, fallback)
-	return icons.get("user") .. " " .. utils.shorten_name(user and presentation.person_name(user) or fallback, 20)
+	table.insert(spans, { start_col = #text, end_col = #text + #key, hl_group = key_hl or "AtlasTextMuted" })
+	text = text .. key .. " "
+
+	table.insert(spans, { start_col = #text, end_col = #text + #issue.title, hl_group = "Normal" })
+	text = text .. issue.title
+
+	for _, part in ipairs(suffix or {}) do
+		if part.text ~= "" then
+			text = text .. "  "
+			table.insert(spans, { start_col = #text, end_col = #text + #part.text, hl_group = part.hl })
+			text = text .. part.text
+		end
+	end
+
+	return text, spans
 end
 
 ---@param issue Issue
----@param key string
----@return string|nil
-function M.person_hl(issue, key)
-	if key == "assignee" or key == "reporter" then
-		return presentation.person_hl(issue[key] and presentation.person_name(issue[key]))
-	end
+---@return string, string
+function M.assignee(issue)
+	local name = issue.assignee and presentation.person_name(issue.assignee)
+	return icons.get("user") .. " " .. utils.shorten_name(name or "Unassigned", 20), presentation.person_hl(name)
 end
 
 ---@param issue Issue
----@param opts { reloading?: table<string, boolean>, spinner?: string }
----@return string
-function M.status_value(issue, opts)
-	local reloading = opts.reloading and opts.reloading[issue.key]
-	return " " .. (reloading and opts.spinner or issue.status or "") .. " "
+---@return string, string
+function M.reporter(issue)
+	local name = issue.reporter and presentation.person_name(issue.reporter)
+	return icons.get("user") .. " " .. utils.shorten_name(name or "Unknown", 20), presentation.person_hl(name)
 end
 
 ---@param issue Issue
 ---@param opts { reloading?: table<string, boolean> }
----@param hl_group string
----@return string
-function M.status_hl(issue, opts, hl_group)
-	return opts.reloading and opts.reloading[issue.key] and "AtlasTextMuted" or hl_group
+---@param hl string|nil
+---@return string, string|nil
+function M.status(issue, opts, hl)
+	if opts.reloading and opts.reloading[issue.key] then
+		return " " .. spinner.frame() .. " ", "AtlasTextMuted"
+	end
+
+	return " " .. (issue.status or "") .. " ", hl
 end
 
 ---@param category IssueStatusCategory|nil
@@ -134,6 +121,47 @@ end
 function M.due_text(issue)
 	local due = utils.format_date(issue.duedate)
 	return due ~= "" and (icons.get("created") .. " " .. due) or ""
+end
+
+---@param issue Issue
+---@param columns table[]
+---@param opts table
+---@param prefix string|nil
+---@return table
+function M.issue_row(issue, columns, opts, prefix)
+	local row = { _hl = {}, _item = { kind = "issue", issue = issue } }
+	for _, column in ipairs(columns) do
+		row[column.key], row._hl[column.key] = column.value(issue, opts, prefix)
+	end
+	return row
+end
+
+---@param opts { width: integer, collapsed: table<string, boolean>|nil }
+---@param rows table[]
+---@param columns table[]
+---@return string[], table<integer, table>, table[]
+function M.render(opts, rows, columns)
+	local collapsed = opts.collapsed or {}
+
+	return table_tree.render({
+		width = opts.width,
+		margin = 1,
+		columns = columns,
+		rows = rows,
+		hide_columns = { "reporter", "assignee", "created", "updated" },
+		tree = {
+			column_key = "name",
+			indent = "",
+			leaf_prefix = "",
+			show_indicator = false,
+			is_expanded = function(row)
+				return collapsed[row._item.issue.key] ~= true
+			end,
+		},
+		cell_hl = function(row, column)
+			return row._hl and row._hl[column.key]
+		end,
+	})
 end
 
 return M

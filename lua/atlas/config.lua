@@ -23,6 +23,11 @@
 ---@field layout AtlasIssuesViewLayout|nil
 ---@field search string|nil
 
+---@class AtlasListColumn
+---@field key string
+---@field name string Header text or icon.
+---@field value fun(item: PullRequest|Issue): string, string|nil Cell text and highlight group.
+
 ---@class AtlasPullsRepoConfig
 ---@field settings table<string, AtlasPullsRepoSettings>|nil
 ---@field paths table<string, string>|nil
@@ -67,6 +72,8 @@
 ---@field dir string|(fun(ctx: AtlasWorktreeContext): string|nil)|nil
 ---@field link string[]|nil
 ---@field on_create (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted), write: fun(text: string)))|nil
+---@field create (fun(ctx: AtlasWorktreeContext, done: fun(path: string|nil, err: string|nil)))|nil Requires `remove`.
+---@field remove (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted)))|nil Requires `create`.
 
 ---@class AtlasPullsDiffSignsConfig
 ---@field comment string|nil
@@ -136,6 +143,7 @@
 ---@field default_delete_source_branch boolean|nil
 ---@field comment_templates AtlasPullsCommentTemplatesConfig|nil
 ---@field custom_actions AtlasPullsCustomAction[]|nil
+---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasPullsViewLayout, provider: AtlasPullsProviderId|nil, view: AtlasPullsViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the pull request lists.
 ---@field azure AtlasAzurePullsConfig|nil
 ---@field bitbucket AtlasBitbucketPullsConfig|nil
 ---@field github AtlasGitHubPullsConfig|nil
@@ -157,6 +165,7 @@
 ---@field azure AtlasAzureIssuesConfig|nil
 ---@field with_relationships boolean|nil
 ---@field custom_actions AtlasIssuesCustomAction[]|nil
+---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasIssuesViewLayout, provider: AtlasIssuesProviderId|nil, view: AtlasIssuesViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the issue lists.
 ---@field github AtlasGitHubIssuesConfig|nil
 ---@field gitlab AtlasGitLabIssuesConfig|nil
 ---@field jira AtlasJiraIssuesConfig|nil
@@ -171,7 +180,10 @@
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
 ---@field picker AtlasPickerName|nil
----@field listed_buffer boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
+
+---@class AtlasBufferConfig
+---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
+---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
 
 ---@class AtlasKimchiIntegrationConfig
 ---@field enabled? boolean Register the "Ask Kimchi" actions and keymaps (default: false)
@@ -183,6 +195,7 @@
 
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
+---@field buffer AtlasBufferConfig|nil
 ---@field providers AtlasProvidersConfig|nil
 ---@field pulls AtlasPullsConfig|nil
 ---@field issues AtlasIssuesConfig|nil
@@ -200,7 +213,10 @@ local defaults = {
 			show_hints = false,
 		},
 		picker = "auto",
-		listed_buffer = false,
+	},
+	buffer = {
+		listed = false,
+		notes = false,
 	},
 	pulls = {
 		git_transport = "https",
@@ -231,6 +247,8 @@ local defaults = {
 			dir = nil,
 			link = {},
 			on_create = nil,
+			create = nil,
+			remove = nil,
 		},
 		diff = {
 			open_cmd = "auto",
@@ -300,7 +318,7 @@ local defaults = {
 			next_column = "l",
 			first_item = "gg",
 			last_item = "G",
-			select = "<CR>",
+			select = { "<CR>", "o" },
 			submit = "<C-s>",
 			help = "g?",
 			close = "q",
@@ -335,6 +353,7 @@ local defaults = {
 			open_actions = "A",
 			open_in_browser = "gx",
 			open_references = "gl",
+			open_repository = "go",
 			copy_id = "y",
 			copy_url = "gy",
 			show_details = "K",
@@ -351,7 +370,6 @@ local defaults = {
 		pulls = {
 			open_diff = "gd",
 			checkout = "gc",
-			open_repository = "o",
 			edit_pr = "ge",
 			stack = {
 				next = "]s",
@@ -518,6 +536,13 @@ function M.setup(opts)
 		require("atlas.core.notify").warn(
 			"keymaps.editor.complete was removed. Trigger completion with your completion plugin or <C-x><C-o>"
 		)
+	end
+
+	--TODO: Remove at some point. listed_buffer used to live under ui.
+	local listed = vim.tbl_get(resolved, "ui", "listed_buffer")
+	if listed ~= nil and vim.tbl_get(resolved, "buffer", "listed") == nil then
+		M.options.buffer.listed = listed
+		require("atlas.core.notify").warn("ui.listed_buffer moved to buffer.listed")
 	end
 
 	if M.options.ui.statusline.enable ~= false then

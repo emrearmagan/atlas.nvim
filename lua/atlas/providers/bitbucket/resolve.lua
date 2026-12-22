@@ -1,10 +1,12 @@
 local M = {}
 
 local url = require("atlas.providers.url")
+local utils = require("atlas.core.utils")
 
 local ROUTES = {
 	{ path = "/pull%-requests/(%d+)", entity = "pr" },
 	{ path = "/pipelines/results/(%d+)", entity = "pipeline" },
+	{ path = "/commits/(%x+)", entity = "commit" },
 	{ path = "/pull%-requests", page = "pulls" },
 	{ path = "/branches", page = "branches" },
 	{ path = "/pipelines", page = "builds" },
@@ -78,13 +80,44 @@ function M.resolve(value, parsed)
 			return vim.tbl_extend("force", target, {
 				entity = route.entity or "repo",
 				url = value,
-				id = route.entity and tonumber(captures[1]) or captures[1],
+				id = route.entity and route.entity ~= "commit" and tonumber(captures[1]) or captures[1],
 				page = route.page,
 			})
 		end
 	end
 
 	return nil, "Unsupported Bitbucket URL. Expected a Cloud repository, pull request, or pipeline URL"
+end
+
+---@param value string "#12", "12", "workspace/repo#12" or a commit hash
+---@param repository AtlasTarget
+---@param domain AtlasDomain|nil
+---@return AtlasTarget|nil, string|nil
+function M.reference(value, repository, domain)
+	if utils.looks_like_commit_hash(value) then
+		return vim.tbl_extend("force", {}, repository, {
+			domain = "pulls",
+			entity = "commit",
+			url = (repository.repository_url or repository.url):gsub("%.git$", "") .. "/commits/" .. value,
+			id = value,
+		})
+	end
+
+	local repo_full_name, number = value:match("^([%w_.-]+/[%w_./-]+)#(%d+)$")
+	number = number or value:match("^#?(%d+)$")
+	if not number then
+		return nil
+	end
+	if domain == "issues" then
+		return nil, "Bitbucket has no issues"
+	end
+
+	return vim.tbl_extend("force", {}, repository, {
+		repo_full_name = repo_full_name or repository.repo_full_name,
+		domain = "pulls",
+		entity = "pr",
+		id = tonumber(number),
+	})
 end
 
 return M

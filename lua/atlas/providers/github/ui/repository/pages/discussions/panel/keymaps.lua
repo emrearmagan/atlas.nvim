@@ -1,6 +1,7 @@
 local resolver = require("atlas.core.keymaps")
 local actions = require("atlas.providers.github.ui.repository.pages.discussions.panel.actions")
 local help = require("atlas.ui.popups.help")
+local links = require("atlas.ui.links")
 
 local M = {}
 
@@ -96,6 +97,13 @@ function M.setup(panel, callbacks)
 				callbacks.load(panel)
 			end,
 			index = 80,
+		},
+		{
+			keymap = resolver.resolve("ui.select"),
+			callback = function()
+				links.open_at_cursor(panel.win, { repository_url = panel.repo.html_url })
+			end,
+			index = 4,
 		},
 		{
 			keymap = resolver.resolve("ui.open_in_browser"),

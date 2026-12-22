@@ -159,7 +159,7 @@ local function sections(session, filter)
 				key = note_renderer.note_key(session.notes.target, note),
 				note = vim.tbl_extend("force", note, position),
 				path = note.file_path,
-				line = position.end_line,
+				line = position.end_line or 0,
 				timestamp = note.updated_at or note.created_at,
 			}
 		end

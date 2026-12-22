@@ -402,7 +402,7 @@ function M.register(buf, views)
 
 	utils.insert_if(
 		general,
-		item("pulls.open_repository", {
+		item("ui.open_repository", {
 			index = 40,
 			callback = function()
 				local node = navigation.current_item()

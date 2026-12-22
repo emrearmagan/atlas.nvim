@@ -7,23 +7,33 @@ local notes = require("atlas.pulls.notes")
 
 local USAGE = [[
 Usage:
-  atlas-notes add --target <url-or-ref> --commit <sha> --file <path>
-                  --start-line <number> [--end-line <number>] --body <text>
+  atlas-notes add <target> --commit <sha> --file <path>
+                  [--start-line <number>] [--end-line <number>] --body <text>
                   [--type issue|suggestion|note|praise] [--context <source>]
-  atlas-notes list [--target <url-or-ref>]
+  atlas-notes update <target> --id <id> [--body <text>]
+                     [--type issue|suggestion|note|praise] [--resolved true|false]
+  atlas-notes delete <target> --id <id>
+  atlas-notes list [<target>]
+
+Targets:
+  --target <url-or-ref>  A pull request: its URL, or an Atlas ref like
+                         github.com/owner/repo/pr-2.
+  --branch <name>        A branch of the repository in the current directory.
 
 Options:
-  --target <url-or-ref>  Pull request URL, or an Atlas ref like
-                         github.com/owner/repo/pr-2.
-  --commit <sha>         Pull request head commit the line numbers refer to.
+  --id <id>              Note id, as shown by list.
+  --commit <sha>         Commit the note's lines refer to.
   --file <path>          Repository-relative file path.
   --start-line <number>  First line of the note, 1-based, in that commit.
+                         Omit for a file note.
   --end-line <number>    Last line of a multi-line note. Defaults to
                          --start-line.
   --body <text>          Note text.
   --type <type>          Note type: issue, suggestion, note, or praise.
                          Defaults to note.
   --context <source>     Source lines of the note, shown with it in Atlas.
+                         Needs --start-line.
+  --resolved <bool>      Mark the note resolved (true) or open (false).
 ]]
 
 ---@param message string
@@ -60,14 +70,33 @@ local function required(options, name)
 	return value
 end
 
----@param value string
+---@param options table<string, string>
 ---@return AtlasStorageTarget
-local function target(value)
-	local result, err = notes.resolve_target(value)
-	if not result then
-		fail(err or "invalid pull request target")
+local function target(options)
+	if not options.branch then
+		local result, err = notes.resolve_target(required(options, "target"))
+		if not result then
+			fail(err or "invalid pull request target")
+		end
+		return result
 	end
-	return result
+
+	local found
+	require("atlas.core.git").local_repository(nil, function(...)
+		found = { ... }
+	end)
+	vim.wait(10000, function()
+		return found ~= nil
+	end, 20)
+	local repository, err = unpack(found or {})
+	if not repository then
+		fail(err or "unable to read the Git remotes")
+	end
+	local data, load_err = notes.for_branch(repository, options.branch)
+	if not data then
+		fail(load_err or "invalid branch")
+	end
+	return data.target
 end
 
 local command = arg[1]
@@ -79,9 +108,9 @@ end
 local options = parse_options()
 if command == "add" then
 	local file_path = required(options, "file")
-	local start_line = tonumber(required(options, "start-line"))
-	local end_line = tonumber(options["end-line"] or start_line)
-	local note_target = target(required(options, "target"))
+	local start_line = options["start-line"]
+	local end_line = options["end-line"] or start_line
+	local note_target = target(options)
 	local note, err = notes.add(note_target, {
 		file_path = file_path,
 		commit = required(options, "commit"),
@@ -90,7 +119,7 @@ if command == "add" then
 		body = required(options, "body"),
 		type = options.type,
 		context = options.context and {
-			start_line = start_line,
+			start_line = tonumber(start_line),
 			lines = vim.split(options.context, "\n", { plain = true }),
 		} or nil,
 	})
@@ -98,10 +127,36 @@ if command == "add" then
 		fail(err or "unable to add note")
 	end
 	io.stdout:write(vim.json.encode(note) .. "\n")
+elseif command == "update" then
+	local note_target = target(options)
+	local resolved = ({ ["true"] = true, ["false"] = false })[options.resolved]
+	if options.resolved ~= nil and resolved == nil then
+		fail("--resolved must be true or false")
+	end
+	if options.body == nil and options.type == nil and resolved == nil then
+		fail("nothing to update: pass --body, --type, or --resolved")
+	end
+	local note, err = notes.update(note_target, required(options, "id"), {
+		body = options.body,
+		type = options.type,
+		resolved = resolved,
+	})
+	if not note then
+		fail(err or "unable to update note")
+	end
+	io.stdout:write(vim.json.encode(note) .. "\n")
+elseif command == "delete" then
+	local note_target = target(options)
+	local id = required(options, "id")
+	local deleted, err = notes.delete(note_target, id)
+	if not deleted then
+		fail(err or "unable to delete note")
+	end
+	io.stdout:write(vim.json.encode({ deleted = true, id = id }) .. "\n")
 elseif command == "list" then
 	local value, err
-	if options.target then
-		local note_target = target(options.target)
+	if options.target or options.branch then
+		local note_target = target(options)
 		local items
 		items, err = notes.list(note_target)
 		value = items and { target = note_target, notes = items } or nil
