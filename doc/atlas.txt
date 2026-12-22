@@ -381,7 +381,9 @@ NOTES                                                          *atlas-notes*
 
 Notes let you leave something on the diff of a pull request or branch without
 posting it. Each note is attached to a file, or to lines in it, and can be an
-ISSUE, SUGGESTION, NOTE, or PRAISE. Add a file note from the file explorer.
+ISSUE, SUGGESTION, NOTE, or PRAISE. Add a file note from the file explorer,
+or a note on your branch from any file with `:Atlas notes add`. `:Atlas hover`
+shows the note under the cursor to edit, resolve or delete it.
 `:Atlas export notes` copies them as a Markdown list.
 
 For scripts, use `bin/atlas-notes` to list, add, update, or delete notes.
@@ -979,16 +981,21 @@ the current layout and return the ones to show. >lua
         Open the diff of the pull request that last changed the current line,
         or of the commit when there is no pull request.
 
+:Atlas hover
+        Show what Atlas has under the cursor, like a note to edit, resolve or
+        delete.
+
 :Atlas pipelines [target|.]
         Open pipelines by branch name, PR URL or number (`123`, `#123`, or
         GitLab `!123`), or a GitHub Actions, GitLab pipeline, or Bitbucket
         Pipelines build URL. Branch names use the local repository;
         `.` uses the current branch.
 
-:Atlas notes [target|.]
+:Atlas notes [target|.|add]
         Open the notes manager, optionally filtered to a pull request. `.`
         shows the notes of the current repository's pull requests and
-        branches.
+        branches. `add` adds a note of your branch to the current line, or to
+        the selected lines with `:'<,'>Atlas notes add`.
 
 :Atlas export notes|comments
         Copy the open notes or review comments of the open review as a

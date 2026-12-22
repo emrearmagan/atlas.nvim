@@ -115,7 +115,7 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 
 ### Notes
 
-Notes let you leave something on the diff of a pull request or branch without posting it. Each note is attached to a file, or to lines in it, and can be an `ISSUE`, `SUGGESTION`, `NOTE`, or `PRAISE`. Add a file note from the file explorer. `:Atlas export notes` copies them as a Markdown list.
+Notes let you leave something on the diff of a pull request or branch without posting it. Each note is attached to a file, or to lines in it, and can be an `ISSUE`, `SUGGESTION`, `NOTE`, or `PRAISE`. Add a file note from the file explorer, or a note on your branch from any file with `:Atlas notes add`. `:Atlas hover` shows the note under the cursor to edit, resolve or delete it. `:Atlas export notes` copies them as a Markdown list.
 
 <img alt="notes" src="https://github.com/user-attachments/assets/ab7b054f-5c41-4b37-bb9b-a6a36ca8a86e" />
 
@@ -1106,13 +1106,14 @@ pulls = {
 - `:Atlas review [pull-request-url|number|.]` - Review a pull request with the configured diff viewer; without an argument, pick one from the current repository; `.` reviews the current branch's pull request
 - `:Atlas diff [ref|base...head]` - Open a Git range with the configured diff viewer; a single ref compares it with your working tree, no argument shows your uncommitted changes
 - `:Atlas blame` - Open the diff of the pull request that last changed the current line, or of the commit when there is no pull request
+- `:Atlas hover` - Show what Atlas has under the cursor, like a note to edit, resolve or delete
 - `:Atlas pipelines [target|.]` - Open pipelines by branch name, PR URL or number, or build URL; `.` uses the current branch
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
 - `:Atlas search [provider|.]` - Search configured pull-request and issue providers; `.` searches the current repository's pull requests and issues, starting with the open ones
 - `:Atlas open [target|.]` - Open a provider URL, commit URL or hash, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
-- `:Atlas notes [target|.]` - Inspect notes; `.` shows the current repository's notes
+- `:Atlas notes [target|.|add]` - Inspect notes; `.` shows the current repository's notes; `add` adds a note of your branch to the current line, or to the selected lines with `:'<,'>Atlas notes add`
 - `:Atlas export notes|comments` - Copy the open notes or review comments of the open review as a Markdown list; without a review, `notes` uses the current branch
 - `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items

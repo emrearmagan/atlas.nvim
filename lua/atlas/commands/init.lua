@@ -7,7 +7,7 @@ local M = {}
 ---@field name string
 ---@field usage string|nil
 ---@field description string
----@field run fun(args: string[]): boolean|nil Return false for invalid arguments to show the usage.
+---@field run fun(args: string[], range: { first: integer, last: integer }|nil): boolean|nil Return false for invalid arguments to show the usage.
 ---@field complete (fun(arglead: string, args?: string[]): string[])|nil
 ---@field choices (fun(): { args: string[], description: string }[])|nil
 
@@ -210,6 +210,14 @@ M.register({
 })
 
 M.register({
+	name = "hover",
+	description = "Show what Atlas has under the cursor",
+	run = function()
+		require("atlas.commands.hover").run()
+	end,
+})
+
+M.register({
 	name = "pipelines",
 	usage = "pipelines [target|.]",
 	description = "Open branch, pull request, or build pipelines",
@@ -248,16 +256,20 @@ M.register({
 		return {
 			{ args = {}, description = "Open review notes" },
 			{ args = { "." }, description = "Open review notes for the current repository" },
+			{ args = { "add" }, description = "Add a note to the current line of your branch" },
 		}
 	end,
 	complete = function(arglead, args)
 		if #args > 1 then
 			return {}
 		end
-		return vim.list_extend(complete_options(arglead, { "." }), require("atlas.pulls.notes").complete(arglead, args))
+		return vim.list_extend(
+			complete_options(arglead, { ".", "add" }),
+			require("atlas.pulls.notes").complete(arglead, args)
+		)
 	end,
-	run = function(args)
-		require("atlas.commands.notes").open(args[1])
+	run = function(args, range)
+		require("atlas.commands.notes").run(args, range)
 	end,
 })
 
@@ -342,8 +354,9 @@ M.register({
 
 ---@param command AtlasCommand
 ---@param args string[]
-local function run_command(command, args)
-	if command.run(args) == false then
+---@param range { first: integer, last: integer }|nil
+local function run_command(command, args, range)
+	if command.run(args, range) == false then
 		notify.error("Usage: :Atlas " .. (command.usage or command.name), { vim_notify = true })
 	end
 end
@@ -383,7 +396,8 @@ local function pick_command()
 end
 
 ---@param args string[]
-function M.run(args)
+---@param range { first: integer, last: integer }|nil
+function M.run(args, range)
 	if #args == 0 then
 		pick_command()
 		return
@@ -395,7 +409,7 @@ function M.run(args)
 		return
 	end
 
-	run_command(command, command_args)
+	run_command(command, command_args, range)
 end
 
 ---@param arglead string
@@ -425,10 +439,11 @@ function M.setup()
 	pcall(vim.api.nvim_del_user_command, "Atlas")
 
 	vim.api.nvim_create_user_command("Atlas", function(opts)
-		M.run(opts.fargs)
+		M.run(opts.fargs, opts.range > 0 and { first = opts.line1, last = opts.line2 } or nil)
 	end, {
 		desc = "Open Atlas or run a command",
 		nargs = "*",
+		range = true,
 		complete = complete,
 	})
 end
