@@ -184,6 +184,7 @@
 ---@class AtlasBufferConfig
 ---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
 ---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
+---@field completion string[]|nil Filetypes that get reference and mention completions, e.g. { "gitcommit", "markdown" } (default: {})
 
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
@@ -208,6 +209,7 @@ local defaults = {
 	buffer = {
 		listed = false,
 		notes = false,
+		completion = {},
 	},
 	pulls = {
 		git_transport = "https",

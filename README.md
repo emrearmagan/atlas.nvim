@@ -318,8 +318,6 @@ done(true, "Checks passed")
 
 Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
 
-While you write descriptions and comments, type `#` to reference issues and pull requests, `@` to mention people and `:` for emoji. GitLab and Azure DevOps use `!` for merge requests and pull requests. Atlas provides these completions through an in-process language server named `atlas`.
-
 ### Bookmarks
 
 <img alt="bookmarks" src="https://github.com/user-attachments/assets/c51d1fbd-29b3-41de-a398-122caf867447" />
@@ -330,6 +328,7 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
 
 - Compare branches or commits with `:Atlas diff main...HEAD`, or review, stage and edit your uncommitted changes with `:Atlas diff`.
 - Search with GitHub queries or Jira JQL, with query completion.
+- Type `#` or `!` to reference issues and pull requests, `@` to mention people and `:` for emoji while you write. References and mentions also work in your own files with `buffer.completion`.
 - Use Conventional Comments templates or define your own.
 - Save issue descriptions as templates and reuse them when creating issues.
 - Close or reopen GitHub/GitLab issues and change Jira workflow states.
@@ -361,6 +360,8 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
     listed = false,
     -- Experimental: show your branch notes in your files.
     notes = false,
+    -- Reference and mention completions in these filetypes, e.g. { "gitcommit", "markdown" }.
+    completion = {},
   },
 
   -- See Authentication below.

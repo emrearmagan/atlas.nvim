@@ -105,6 +105,9 @@ up and what's missing.
       listed = false,
       -- Experimental: show your branch notes in your files.
       notes = false,
+      -- Reference and mention completions in these filetypes,
+      -- e.g. { "gitcommit", "markdown" }.
+      completion = {},
     },
 
     -- See |atlas-authentication|.
@@ -984,8 +987,7 @@ the current layout and return the ones to show. >lua
 :Atlas hover
         Show what Atlas has under the cursor: a note to edit, resolve or
         delete, or a preview of a pull request, issue or commit like `#12`,
-        `APP-12` or a link. Run it again to move into the preview, where
-        `<CR>` opens it in Atlas.
+        `APP-12` or a link.
 
 :Atlas pipelines [target|.]
         Open pipelines by branch name, PR URL or number (`123`, `#123`, or
@@ -1009,12 +1011,6 @@ the current layout and return the ones to show. >lua
 
 :Atlas create pr
         Create a pull request from the current branch.
-
-                                                        *atlas-completion*
-        In descriptions and comments, `#` completes issues and pull requests,
-        `@` mentions people and `:` inserts emoji. GitLab and Azure DevOps use
-        `!` for merge requests and pull requests. Atlas provides these through
-        an in-process language server named "atlas".
 
 :Atlas create issue [provider|.]
         Create an issue. Without a provider, it uses the only one that can
