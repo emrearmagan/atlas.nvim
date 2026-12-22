@@ -982,8 +982,10 @@ the current layout and return the ones to show. >lua
         or of the commit when there is no pull request.
 
 :Atlas hover
-        Show what Atlas has under the cursor, like a note to edit, resolve or
-        delete.
+        Show what Atlas has under the cursor: a note to edit, resolve or
+        delete, or a preview of a pull request, issue or commit like `#12`,
+        `APP-12` or a link. Run it again to move into the preview, where
+        `<CR>` opens it in Atlas.
 
 :Atlas pipelines [target|.]
         Open pipelines by branch name, PR URL or number (`123`, `#123`, or

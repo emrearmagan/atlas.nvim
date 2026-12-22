@@ -21,7 +21,7 @@ vim.api.nvim_create_autocmd("User", {
 ---@param target AtlasTarget
 ---@param entity PullRequest|Issue|nil
 ---@param back fun()|nil
-local function open_target(target, entity, back)
+function M.open_target(target, entity, back)
 	local provider = providers.load(target.provider, target.domain)
 
 	if target.entity == "pipeline" or (target.entity == "pr" and target.page == "builds") then
@@ -45,62 +45,17 @@ local function open_target(target, entity, back)
 	end
 end
 
--- A number can be a pull request or an issue, so it is tried as a pull request first.
----@param value string A reference like "#12" or "owner/repo#12".
----@param repository AtlasTarget The reference is resolved against this repository.
----@param on_done fun(target: AtlasTarget|nil, item: PullRequest|Issue|nil, err: string|nil)
----@return { cancel: fun() }
-function M.find_reference(value, repository, on_done)
-	local scope = request_scope.new()
-	local domains = { "pulls", "issues" }
-
-	local function try(err)
-		local domain = table.remove(domains, 1)
-		if not domain then
-			on_done(nil, nil, err or "Reference not found")
-			return
-		end
-
-		local target, resolve_err = providers.reference(value, repository, domain)
-		if not target then
-			try(err or resolve_err)
-			return
-		end
-
-		local provider = assert(providers.load(target.provider, domain))
-		local ref = domain == "pulls" and { id = target.id, repo_full_name = target.repo_full_name }
-			or provider.issue_ref(target)
-		if not ref then
-			try(err or "Could not determine issue key")
-			return
-		end
-
-		scope.run(function(done)
-			return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = true }, done)
-		end, function(items, fetch_err)
-			if items and items[1] then
-				on_done(target, items[1])
-			else
-				try(fetch_err)
-			end
-		end)
-	end
-
-	try()
-	return { cancel = scope.cancel }
-end
-
 ---@param value string
 ---@param repository AtlasTarget
 ---@param back fun()|nil
 local function open_reference(value, repository, back)
 	notify.loading("Loading " .. value .. "...")
 	requests.run(function(done)
-		return M.find_reference(value, repository, done)
+		return providers.find_item(value, repository, done)
 	end, function(target, item, err)
 		notify.clear()
 		if target and item then
-			open_target(target, item, back)
+			M.open_target(target, item, back)
 		else
 			notify.error(err, { vim_notify = true })
 		end
@@ -204,7 +159,7 @@ function M.open(value, opts)
 		elseif repository and target.entity ~= "commit" then
 			open_reference(value, repository, back)
 		else
-			open_target(target, nil, back)
+			M.open_target(target, nil, back)
 		end
 	end)
 end

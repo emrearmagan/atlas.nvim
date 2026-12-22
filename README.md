@@ -1106,7 +1106,7 @@ pulls = {
 - `:Atlas review [pull-request-url|number|.]` - Review a pull request with the configured diff viewer; without an argument, pick one from the current repository; `.` reviews the current branch's pull request
 - `:Atlas diff [ref|base...head]` - Open a Git range with the configured diff viewer; a single ref compares it with your working tree, no argument shows your uncommitted changes
 - `:Atlas blame` - Open the diff of the pull request that last changed the current line, or of the commit when there is no pull request
-- `:Atlas hover` - Show what Atlas has under the cursor, like a note to edit, resolve or delete
+- `:Atlas hover` - Show what Atlas has under the cursor: a note to edit, resolve or delete, or a preview of a pull request, issue or commit like `#12`, `APP-12` or a link
 - `:Atlas pipelines [target|.]` - Open pipelines by branch name, PR URL or number, or build URL; `.` uses the current branch
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider

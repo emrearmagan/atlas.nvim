@@ -7,6 +7,9 @@ function M.run()
 	if require("atlas.buffer.notes").hover(buf) then
 		return
 	end
+	if require("atlas.buffer.references").hover(buf) then
+		return
+	end
 
 	notify.info("Nothing to show under the cursor", { vim_notify = true })
 end
