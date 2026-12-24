@@ -65,6 +65,18 @@ local inline_marks = {
 	["`"] = "code",
 }
 
+-- A delimiter with whitespace on both sides, as in "2 * 3", is plain text.
+---@param text string
+---@param delimiter string
+---@param i integer
+---@return boolean
+local function is_spaced(text, delimiter, i)
+	local stop = i + #delimiter
+	return delimiter ~= "`"
+		and (i == 1 or text:find("^%s", i - 1) ~= nil)
+		and (stop > #text or text:find("^%s", stop) ~= nil)
+end
+
 local function parse_inline(text)
 	local nodes = {}
 	local i = 1
@@ -108,7 +120,8 @@ local function parse_inline(text)
 			delimiter = icon
 			mark = inline_marks[delimiter]
 		end
-		local close = mark and text:find(delimiter, i + #delimiter, true)
+		local spaced = mark and is_spaced(text, delimiter, i)
+		local close = mark and not spaced and text:find(delimiter, i + #delimiter, true)
 
 		if emoji_start == i then
 			local short_name = ":" .. emoji_code .. ":"
@@ -183,6 +196,9 @@ local function parse_inline(text)
 		elseif close then
 			append_text(nodes, text:sub(i + #delimiter, close - 1), { { type = mark } })
 			i = close + #delimiter
+		elseif spaced then
+			append_text(nodes, delimiter)
+			i = i + #delimiter
 		else
 			append_text(nodes, icon)
 			i = i + size
