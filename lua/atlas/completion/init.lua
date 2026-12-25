@@ -198,18 +198,6 @@ function M.handle(params, done)
 	return scope
 end
 
----@param state AtlasCompletionBuffer
----@return AtlasRequestScope
-local function prefetch(state)
-	local scope = requests.new()
-	for _, entry in ipairs(state.sources) do
-		scope.run(function(callback)
-			return entry.source.complete(state.context, "", callback)
-		end, function() end)
-	end
-	return scope
-end
-
 ---@param provider IssuesProvider|PullsProvider
 ---@param user AtlasUser|nil
 ---@return string|nil
@@ -237,10 +225,9 @@ function M.attach(buf, opts)
 		return
 	end
 
-	---@type AtlasCompletionBuffer
-	local state = { context = opts.context, sources = sources, enabled = opts.enabled }
-	local pending = prefetch(state)
-	require("atlas.lsp").attach(buf, { completion = state, on_detach = pending.cancel })
+	require("atlas.lsp").attach(buf, {
+		completion = { context = opts.context, sources = sources, enabled = opts.enabled },
+	})
 end
 
 return M

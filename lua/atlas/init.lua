@@ -27,9 +27,7 @@ function M.setup(opts)
 	})
 
 	require("atlas.commands").setup()
-	if config.options.buffer.notes then
-		require("atlas.buffer").setup()
-	end
+	require("atlas.buffer").setup()
 end
 
 ---@param domain "pulls"|"issues"

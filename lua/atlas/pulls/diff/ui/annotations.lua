@@ -494,15 +494,15 @@ function M.close(owner)
 end
 
 ---@param owner integer
----@param session AtlasDiffSessionInternal
+---@param opts { provider: PullsProvider|nil, pr: PullRequest|nil }
 ---@param path string
 ---@param items AtlasDiffAnnotation[]
 ---@param on_action fun(action: AtlasReviewActionId, target: {comment?: PullsComment, note?: AtlasNote, pending?: boolean}, on_submit: fun())
-function M.open(owner, session, path, items, on_action)
+function M.open(owner, opts, path, items, on_action)
 	M.close()
 	local source_win = vim.api.nvim_get_current_win()
 
-	local provider = session.provider
+	local provider = opts.provider
 	local tasks = provider and provider.capabilities.tasks
 	local can_add_task = tasks and tasks.add_task ~= nil
 	local reviews = provider and provider.capabilities.reviews
@@ -512,7 +512,7 @@ function M.open(owner, session, path, items, on_action)
 
 	local action_ids = {
 		close = "ui.close",
-		reply = "ui.comments.reply",
+		reply = opts.pr and "ui.comments.reply" or nil,
 		add_task = can_add_task and "pulls.review.add_task" or nil,
 		edit = "ui.comments.edit",
 		delete = "ui.delete",
@@ -650,7 +650,7 @@ function M.open(owner, session, path, items, on_action)
 	map(keys.toggle_resolved, action("toggle_resolved"))
 	map(keys.apply_suggestion, action("apply_suggestion"))
 	map(keys.preview, function()
-		local pr = session.source.pr
+		local pr = opts.pr
 		if provider and pr then
 			require("atlas.ui.links").preview_at_cursor(win, {
 				provider = provider.id,
