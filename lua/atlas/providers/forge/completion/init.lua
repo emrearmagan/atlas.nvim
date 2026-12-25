@@ -1,3 +1,5 @@
+local references = require("atlas.providers.forge.completion.references")
+
 local M = {}
 
 ---@param service ForgeService
@@ -5,7 +7,8 @@ local M = {}
 function M.new(service)
 	return {
 		users = require("atlas.providers.forge.completion.users").new(service),
-		references = require("atlas.providers.forge.completion.references").new(service),
+		issues = references.new(service, "issues"),
+		pulls = references.new(service, "pulls"),
 	}
 end
 
