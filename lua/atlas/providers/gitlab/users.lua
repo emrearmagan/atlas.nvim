@@ -4,6 +4,7 @@ local mapper = require("atlas.providers.gitlab.mapper")
 
 local M = {
 	-- get_assignable_users = nil,
+	MEMBERS_LIMIT = 100,
 }
 ---@cast M AtlasUsersCapability
 
@@ -35,7 +36,8 @@ end
 ---@return { cancel: fun() }|nil
 function M.list_members(project_path, query, on_done)
 	local q = vim.trim(tostring(query or ""))
-	local endpoint = string.format("/projects/%s/members/all?per_page=100", service.url_encode(project_path))
+	local endpoint =
+		string.format("/projects/%s/members/all?per_page=%d", service.url_encode(project_path), M.MEMBERS_LIMIT)
 	if q ~= "" then
 		endpoint = endpoint .. "&query=" .. service.url_encode(q)
 	end

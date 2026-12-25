@@ -1,3 +1,5 @@
+local timers = require("spec.support.timers")
+
 local modules = {
 	"atlas.providers.bitbucket.client",
 	"atlas.providers.bitbucket.completion",
@@ -24,6 +26,7 @@ describe("Bitbucket completion", function()
 		end
 		reference_calls, failure = {}, nil
 		references = { { id = 42, title = "Fix login", state = "OPEN", draft = false } }
+		timers.install()
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
 				return name, "hl_" .. name
@@ -70,6 +73,7 @@ describe("Bitbucket completion", function()
 	end)
 
 	after_each(function()
+		timers.restore()
 		for _, name in ipairs(modules) do
 			package.loaded[name] = saved[name]
 		end
@@ -127,7 +131,7 @@ describe("Bitbucket completion", function()
 			{ provider = "bitbucket", repository = "acme/create" },
 			{ provider = "bitbucket", pr = { id = 7, repo_full_name = "acme/pulls" } },
 		}) do
-			pull_source.complete(reference_context, "login", function(items, err)
+			pull_source.complete(reference_context, "", function(items, err)
 				assert.is_nil(err)
 				assert.same({
 					{
@@ -164,8 +168,8 @@ describe("Bitbucket completion", function()
 			{ id = 45, title = "Declined PR", state = "DECLINED", draft = true },
 			{ id = 46, title = "Superseded PR", state = "SUPERSEDED", draft = true },
 		}
-		for _, query in ipairs({ "", "4", "42", "Open" }) do
-			pull_source.complete(context, query, function(items, err)
+		for _ = 1, 2 do
+			pull_source.complete(context, "", function(items, err)
 				assert.is_nil(err)
 				assert.same(
 					{
@@ -193,8 +197,8 @@ describe("Bitbucket completion", function()
 
 	it("caches empty PR lists and retries failed requests", function()
 		references = {}
-		for _, query in ipairs({ "", "42" }) do
-			pull_source.complete(context, query, function(items, err)
+		for _ = 1, 2 do
+			pull_source.complete(context, "", function(items, err)
 				assert.is_nil(err)
 				assert.same({}, items)
 			end)
@@ -209,5 +213,25 @@ describe("Bitbucket completion", function()
 			end)
 		end
 		assert.equal(3, #reference_calls)
+	end)
+
+	it("filters titles and IDs after a delay", function()
+		local texts
+		pull_source.complete(context, "", function() end)
+		references = { { id = 7, title = "Login crash", state = "MERGED" } }
+		for index, query in ipairs({ "Login", "7" }) do
+			pull_source.complete(context, query, function(items, err)
+				assert.is_nil(err)
+				texts = vim.tbl_map(function(item)
+					return item.insert_text
+				end, items)
+			end)
+			assert.equal(index, #reference_calls)
+			timers.fire()
+			assert.same({ "pull request #7", "pull request #42" }, texts)
+		end
+		assert.truthy(reference_calls[2]:find("pagelen=20", 1, true))
+		assert.truthy(reference_calls[2]:find("&q=title%20~%20%22Login%22", 1, true))
+		assert.truthy(reference_calls[3]:find("&q=id%20%3D%207", 1, true))
 	end)
 end)
