@@ -23,6 +23,11 @@
 ---@field layout AtlasIssuesViewLayout|nil
 ---@field search string|nil
 
+---@class AtlasListColumn
+---@field key string
+---@field name string Header text or icon.
+---@field value fun(item: PullRequest|Issue): string, string|nil Cell text and highlight group.
+
 ---@class AtlasPullsRepoConfig
 ---@field settings table<string, AtlasPullsRepoSettings>|nil
 ---@field paths table<string, string>|nil
@@ -67,6 +72,8 @@
 ---@field dir string|(fun(ctx: AtlasWorktreeContext): string|nil)|nil
 ---@field link string[]|nil
 ---@field on_create (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted), write: fun(text: string)))|nil
+---@field create (fun(ctx: AtlasWorktreeContext, done: fun(path: string|nil, err: string|nil)))|nil Requires `remove`.
+---@field remove (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted)))|nil Requires `create`.
 
 ---@class AtlasPullsDiffSignsConfig
 ---@field comment string|nil
@@ -138,6 +145,7 @@
 ---@field default_delete_source_branch boolean|nil
 ---@field comment_templates AtlasPullsCommentTemplatesConfig|nil
 ---@field custom_actions AtlasPullsCustomAction[]|nil
+---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasPullsViewLayout, provider: AtlasPullsProviderId|nil, view: AtlasPullsViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the pull request lists.
 ---@field azure AtlasAzurePullsConfig|nil
 ---@field bitbucket AtlasBitbucketPullsConfig|nil
 ---@field github AtlasGitHubPullsConfig|nil
@@ -161,6 +169,7 @@
 ---@field azure AtlasAzureIssuesConfig|nil
 ---@field with_relationships boolean|nil
 ---@field custom_actions AtlasIssuesCustomAction[]|nil
+---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasIssuesViewLayout, provider: AtlasIssuesProviderId|nil, view: AtlasIssuesViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the issue lists.
 ---@field github AtlasGitHubIssuesConfig|nil
 ---@field gitlab AtlasGitLabIssuesConfig|nil
 ---@field gitea AtlasGiteaIssuesConfig|nil
@@ -181,6 +190,7 @@
 ---@class AtlasBufferConfig
 ---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
 ---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
+---@field completion string[]|nil Filetypes that get reference and mention completions, e.g. { "gitcommit", "markdown" } (default: {})
 
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
@@ -205,6 +215,7 @@ local defaults = {
 	buffer = {
 		listed = false,
 		notes = false,
+		completion = {},
 	},
 	pulls = {
 		git_transport = "https",
@@ -235,6 +246,8 @@ local defaults = {
 			dir = nil,
 			link = {},
 			on_create = nil,
+			create = nil,
+			remove = nil,
 		},
 		diff = {
 			open_cmd = "auto",

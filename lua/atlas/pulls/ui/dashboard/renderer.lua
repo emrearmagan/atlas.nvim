@@ -3,6 +3,7 @@ local icons = require("atlas.ui.shared.icons")
 local navbar = require("atlas.ui.components.navbar")
 local notifications = require("atlas.ui.notifications")
 local layouts = require("atlas.pulls.ui.layouts")
+local spinner = require("atlas.ui.components.spinner")
 local state = require("atlas.pulls.state")
 local bookmarks = require("atlas.ui.shared.bookmarks")
 local utils = require("atlas.ui.shared.utils")
@@ -114,7 +115,7 @@ end
 function M.render(opts)
 	local lines, spans, line_map = {}, {}, {}
 	local pulls = state.pulls
-	local loading = string.format("%s Loading...", state.reload_spinner_frame)
+	local loading = spinner.with_text("Loading...")
 
 	table.insert(lines, "")
 	render_header(lines, spans, opts.width)
@@ -146,8 +147,8 @@ function M.render(opts)
 			width = opts.width,
 			provider_id = state.provider and state.provider.id,
 			layout = layout,
+			view = search_view,
 			reloading = state.reloading_pr_keys,
-			spinner = state.reload_spinner_frame,
 		}, pulls)
 		local base = #lines
 		utils.append_block(lines, spans, { lines = body_lines, highlights = body_spans })

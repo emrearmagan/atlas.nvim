@@ -7,6 +7,7 @@ local git_diff = require("atlas.core.git.diff")
 local keymaps = require("atlas.core.keymaps")
 local notify = require("atlas.core.notify")
 local request_scope = require("atlas.core.requests")
+local utils = require("atlas.core.utils")
 
 local M = {}
 
@@ -50,7 +51,7 @@ local function unsaved_buffers(root)
 	return vim.tbl_filter(function(buf)
 		return vim.api.nvim_buf_is_loaded(buf)
 			and vim.bo[buf].modified
-			and diff_worktree.relative_path(root, vim.api.nvim_buf_get_name(buf)) ~= nil
+			and utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) ~= nil
 	end, vim.api.nvim_list_bufs())
 end
 

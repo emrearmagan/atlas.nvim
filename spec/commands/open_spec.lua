@@ -12,6 +12,7 @@ describe("commands.open", function()
 	local configured
 	local calls
 	local original_loaded
+	local original_load
 
 	local mocked_modules = {
 		"atlas.commands.open",
@@ -86,6 +87,12 @@ describe("commands.open", function()
 			},
 		}
 
+		local function load(_, domain)
+			return domain == "pulls" and pull_provider or issue_provider
+		end
+		original_load = providers.load
+		providers.load = load
+
 		package.loaded["atlas.core.git"] = {
 			default_cwd = function()
 				return "/repo"
@@ -131,9 +138,8 @@ describe("commands.open", function()
 			domain = function(_, domain)
 				return domain == "pulls" or domain == "issues"
 			end,
-			load = function(_, domain)
-				return domain == "pulls" and pull_provider or issue_provider
-			end,
+			load = load,
+			find_item = providers.find_item,
 		}
 		package.loaded["atlas.pulls.ui.detail"] = {
 			open = function(entity, opts)
@@ -163,6 +169,7 @@ describe("commands.open", function()
 		for _, name in ipairs(mocked_modules) do
 			package.loaded[name] = original_loaded[name]
 		end
+		providers.load = original_load
 	end)
 
 	it("opens each link in the view that shows it", function()

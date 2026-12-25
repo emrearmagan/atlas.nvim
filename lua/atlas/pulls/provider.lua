@@ -16,7 +16,7 @@
 ---@field total_pages integer|nil
 
 ---@class PullsProvider
----@field id string
+---@field id AtlasPullsProviderId
 ---@field name string
 ---@field icon string
 ---@field hl_group string

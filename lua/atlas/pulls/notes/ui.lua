@@ -305,6 +305,9 @@ end
 ---@param filter { host: string, repository: string, ref: string|nil }|nil Only notes of one pull request or branch, or of a whole repository without `ref`.
 function M.open(filter)
 	state.filter = filter
+	if filter and filter.ref then
+		state.expanded["target:" .. filter.ref] = true
+	end
 
 	local buf = ensure_buffer()
 	if valid_window() then

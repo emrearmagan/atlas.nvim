@@ -123,8 +123,13 @@ function M.validate(cfg)
 	if type(dir) == "string" and not is_absolute(dir) then
 		return false, "worktree.dir must be an absolute path"
 	end
-	if cfg.on_create ~= nil and type(cfg.on_create) ~= "function" then
-		return false, "worktree.on_create must be a function"
+	for _, name in ipairs({ "on_create", "create", "remove" }) do
+		if cfg[name] ~= nil and type(cfg[name]) ~= "function" then
+			return false, string.format("worktree.%s must be a function", name)
+		end
+	end
+	if (cfg.create == nil) ~= (cfg.remove == nil) then
+		return false, "worktree.create and worktree.remove must be set together"
 	end
 	if cfg.link ~= nil then
 		if type(cfg.link) ~= "table" then
@@ -190,7 +195,9 @@ end
 
 -- Claims
 
----@type table<string, { repo_root: string }>
+-- Worktrees in use, by the directory picked in claim(). With `worktree.create`, `ctx.dir` is the path it
+-- returned and `remove` replaces our own removal.
+---@type table<string, { ctx: AtlasWorktreeContext, remove: function|nil }>
 local claims = {}
 
 ---@param dir string
@@ -199,9 +206,19 @@ local function is_claimed(dir)
 	return claims[dir] ~= nil
 end
 
+---@param name string
+local function release(name)
+	claims[name] = nil
+end
+
 ---@param dir string
-local function release(dir)
-	claims[dir] = nil
+---@return string|nil name
+local function claim_name(dir)
+	for name, claim in pairs(claims) do
+		if claim.ctx.dir == dir then
+			return name
+		end
+	end
 end
 
 -- A worktree is only shared sequentially: while a session holds one, the next session gets its own
@@ -231,8 +248,8 @@ function M.claim(repo_root, head_sha, pr, cfg)
 		index = index + 1
 		candidate = string.format("%s-%d", base, index)
 	end
-	claims[candidate] = { repo_root = repo_root }
 	ctx.dir = candidate
+	claims[candidate] = { ctx = ctx }
 	return ctx, nil
 end
 
@@ -358,19 +375,43 @@ end
 ---@param dir string
 ---@return { cancel: fun() }|nil
 function M.discard(repo_root, dir)
-	if not is_claimed(dir) then
+	local name = claim_name(dir)
+	if not name then
 		return remove(repo_root, dir)
 	end
-	return remove(repo_root, dir, function()
-		release(dir)
-	end)
+
+	local claim = claims[name]
+	if not claim.remove then
+		return remove(repo_root, dir, function()
+			release(name)
+		end)
+	end
+
+	local ok, err = pcall(
+		claim.remove,
+		vim.deepcopy(claim.ctx),
+		vim.schedule_wrap(function(result)
+			if type(result) == "table" and result.code ~= 0 then
+				notify.warn(command_error(result, "worktree.remove failed"))
+			end
+			release(name)
+		end)
+	)
+	if not ok then
+		notify.warn("worktree.remove raised an error: " .. tostring(err))
+		release(name)
+	end
 end
 
 -- Best-effort cleanup: detached Git processes can finish after Neovim exits.
 function M.shutdown()
-	for dir, info in pairs(claims) do
+	for _, claim in pairs(claims) do
 		pcall(function()
-			local args = vim.list_extend({ "git" }, remove_args(info.repo_root, dir))
+			if claim.remove then
+				claim.remove(vim.deepcopy(claim.ctx), function() end)
+				return
+			end
+			local args = vim.list_extend({ "git" }, remove_args(claim.ctx.repo_root, claim.ctx.dir))
 			vim.system(args, { text = true, detach = true })
 		end)
 	end
@@ -489,6 +530,46 @@ function M.ensure(ctx, cfg, on_done)
 		end, function()
 			on_done(dir, nil)
 		end)
+	end
+
+	if cfg.create then
+		local claim = claims[dir]
+		local discarded = false
+		-- `create` cannot be cancelled, so a diff closed meanwhile is cleaned up once it returns.
+		claim.remove = function()
+			discarded = true
+		end
+		scope.run(function(done)
+			local function finish(path, err)
+				local created = type(path) == "string" and directory_exists(path)
+				if created then
+					dir = canonical(path)
+					ctx.dir = dir
+					claim.remove = cfg.remove
+				else
+					-- Nothing was created, so there is nothing to remove.
+					claim.remove = function(_, removed)
+						removed()
+					end
+				end
+				if discarded then
+					M.discard(repo_root, dir)
+				end
+				done(created, trim(err) ~= "" and trim(err) or "worktree.create did not return a directory")
+			end
+
+			local ok, err = pcall(cfg.create, vim.deepcopy(ctx), vim.schedule_wrap(finish))
+			if not ok then
+				finish(nil, "worktree.create raised an error: " .. tostring(err))
+			end
+		end, function(created, err)
+			if not created then
+				on_done(nil, err)
+				return
+			end
+			succeed(true)
+		end)
+		return scope
 	end
 
 	local function create()

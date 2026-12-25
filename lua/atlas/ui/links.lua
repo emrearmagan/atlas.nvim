@@ -71,51 +71,25 @@ end
 ---@return { cancel: fun() }|nil
 local function preview(link, done, width)
 	local target = providers.resolve(link.url)
-	local provider = target
-		and config.provider_options(target.provider) ~= nil
-		and providers.load(target.provider, target.domain)
-	if not target or not provider then
+	local configured = target and config.provider_options(target.provider) ~= nil
+	local previewable = target and (target.entity == "pr" or target.entity == "issue")
+	if not configured or not previewable then
 		done(picker_format.markdown(link_preview(link), width))
 		return nil
 	end
 
 	local scope = request_scope.new()
-	local function show(item, err)
-		if not item then
+	scope.run(function(found)
+		return providers.find_item(link.url, nil, found)
+	end, function(found_target, item, err)
+		if not found_target or not item then
 			done(picker_format.markdown(link_preview(link, err), width))
 			return
 		end
+
 		scope.run(function(loaded)
-			return item_preview(target, item, width, loaded)
+			return item_preview(found_target, item, width, loaded)
 		end, done)
-	end
-
-	if target.entity == "pr" and target.id and target.repo_full_name then
-		---@cast provider PullsProvider
-		local core = provider.capabilities.core
-		---@type PullRequestRef
-		local ref = { id = target.id, repo_full_name = target.repo_full_name }
-
-		scope.run(function(fetched)
-			return core.fetch_by_refs({ ref }, { force_refresh = false }, fetched)
-		end, function(pulls, err)
-			show(pulls and pulls[1], err or "Pull request not found")
-		end)
-		return { cancel = scope.cancel }
-	end
-
-	---@cast provider IssuesProvider
-	local ref = target.entity == "issue" and provider.issue_ref(target) or nil
-	if not ref then
-		done(picker_format.markdown(link_preview(link), width))
-		return nil
-	end
-
-	local core = provider.capabilities.core
-	scope.run(function(fetched)
-		return core.fetch_by_refs({ ref }, { force_refresh = false }, fetched)
-	end, function(issues, err)
-		show(issues and issues[1], err or "Issue not found")
 	end)
 	return { cancel = scope.cancel }
 end
@@ -234,7 +208,7 @@ function M.browse_at_cursor(win, opts)
 	end
 
 	notify.loading("Loading " .. link.reference .. "...")
-	open.find_reference(link.reference, repository, function(target, item, err)
+	providers.find_item(link.reference, repository, function(target, item, err)
 		notify.clear()
 		local url = target and item and (target.entity == "pr" and item.link.html or item.url)
 		if url then
@@ -269,7 +243,7 @@ function M.preview_at_cursor(win, opts)
 			return true
 		end
 		show_preview(function(done)
-			return open.find_reference(link.reference, repository, function(target, item, err)
+			return providers.find_item(link.reference, repository, function(target, item, err)
 				if not target or not item then
 					done(nil, err)
 					return

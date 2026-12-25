@@ -1,6 +1,7 @@
 local config = require("atlas.config")
 local gitea = require("atlas.providers.forge.gitea")
 local forgejo = require("atlas.providers.forge.forgejo")
+local request_scope = require("atlas.core.requests")
 local url = require("atlas.providers.url")
 local azure = require("atlas.providers.azure")
 local jira = require("atlas.providers.jira")
@@ -163,6 +164,52 @@ function M.find(value, opts, on_done)
 		return nil
 	end
 	return require("atlas.core.git").local_repository(nil, resolve_reference)
+end
+
+-- A number can be a pull request or an issue, so a reference is tried as a pull request first.
+---@param value string A pull request or issue URL, a Jira key, or a reference like "#12" or "owner/repo#12".
+---@param repository AtlasTarget|nil References are resolved against this repository.
+---@param on_done fun(target: AtlasTarget|nil, item: PullRequest|Issue|nil, err: string|nil)
+---@return { cancel: fun() }
+function M.find_item(value, repository, on_done)
+	local scope = request_scope.new()
+	local resolved = M.resolve(value)
+	local domains = resolved and { resolved.domain } or { "pulls", "issues" }
+
+	local function try(err)
+		local domain = table.remove(domains, 1)
+		if not domain then
+			on_done(nil, nil, err or (value .. " not found"))
+			return
+		end
+
+		local target = resolved or repository and M.reference(value, repository, domain)
+		local provider = target and M.load(target.provider, domain)
+		if not target or not provider then
+			try(err)
+			return
+		end
+
+		local ref = domain == "pulls" and { id = target.id, repo_full_name = target.repo_full_name }
+			or provider.issue_ref(target)
+		if not ref then
+			try(err)
+			return
+		end
+
+		scope.run(function(done)
+			return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = false }, done)
+		end, function(items, fetch_err)
+			if items and items[1] then
+				on_done(target, items[1])
+			else
+				try(fetch_err)
+			end
+		end)
+	end
+
+	try()
+	return { cancel = scope.cancel }
 end
 
 ---@param domain "pulls"|"issues"

@@ -56,7 +56,6 @@ function M.run(args, opts, on_done, on_progress)
 	local system_opts = vim.tbl_extend("force", {}, opts or {})
 	local command = vim.list_extend({ "git" }, args)
 	local context = { command = vim.tbl_map(redact, command), cwd = system_opts.cwd }
-	logger.loginfo("git", context)
 	---@type AtlasConsoleOutput|nil
 	local output
 	if system_opts.console then

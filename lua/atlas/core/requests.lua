@@ -77,4 +77,37 @@ function M.new()
 	return scope
 end
 
+---@param ms integer
+---@param start fun(done: fun(...: any)): ({ cancel: fun() }|nil)
+---@param done fun(...: any)
+---@return { cancel: fun() }
+function M.delay(ms, start, done)
+	local timer = vim.uv.new_timer()
+	local handle
+	timer:start(
+		ms,
+		0,
+		vim.schedule_wrap(function()
+			if not timer then
+				return
+			end
+			timer:close()
+			timer = nil
+			handle = start(done)
+		end)
+	)
+	return {
+		cancel = function()
+			if timer then
+				timer:stop()
+				timer:close()
+				timer = nil
+			end
+			if handle then
+				pcall(handle.cancel)
+			end
+		end,
+	}
+end
+
 return M
