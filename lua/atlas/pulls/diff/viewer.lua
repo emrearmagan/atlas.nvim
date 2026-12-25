@@ -948,9 +948,6 @@ function Viewer:step_commit(direction)
 	end
 
 	local commit = session.commits[index]
-	if not commit and direction == -1 then
-		return
-	end
 	if not self.commits.win then
 		open_commits(self)
 	end
