@@ -365,54 +365,6 @@ local function current_file(viewer)
 	return viewer.renderer.current_file
 end
 
-function Viewer:toggle_file_reviewed()
-	local session = self.session
-	if not session.review_context then
-		return
-	end
-	local reviewed_files = session.review_context.reviewed_files
-	-- NOTE: Reviewed marks belong to the whole PR, so a single commit can't set them for now. We could allow it when no
-	-- later commit changes the file and every earlier commit that did was already seen, since then you've looked at
-	-- its whole PR diff. Also we would probably need a least to track all reviewed files for each individual commit ?
-	-- So coming back to a commit still shows them as reviewed ?
-	if session:shown_commits() then
-		notify.info("Can't mark files reviewed at the commit level")
-		return
-	end
-
-	if vim.api.nvim_get_current_buf() == self.explorer.buf then
-		local files = self.explorer:files_under_cursor()
-		if #files > 0 then
-			session:set_reviewed(files, not reviewed_files[files[1].path])
-			update_panels(self)
-			return
-		end
-	end
-
-	local file = current_file(self)
-	if not file then
-		return
-	end
-
-	local files = self.explorer.files
-	local next_file
-	for index, item in ipairs(files) do
-		if item == file then
-			next_file = files[index % #files + 1]
-			break
-		end
-	end
-
-	session:set_reviewed({ file }, not reviewed_files[file.path])
-	update_panels(self)
-
-	if next_file and next_file ~= file then
-		select_file(self, next_file)
-	else
-		self.explorer:reveal(file)
-	end
-end
-
 ---@param viewer AtlasDiffViewer
 ---@param file AtlasDiffFile|nil
 ---@return AtlasDiffFile|nil
@@ -461,10 +413,65 @@ function Viewer:reload_files()
 end
 
 ---@param viewer AtlasDiffViewer
----@param shown AtlasDiffFile|nil
-local function show_next_file(viewer, shown)
+---@param rows table[] The explorer rows from before the change.
+---@param files AtlasDiffFile[] The changed files.
+local function show_next_file(viewer, rows, files)
+	local section
+	for _, row in ipairs(rows) do
+		if row.file and vim.tbl_contains(files, row.file) then
+			section = row.section
+			break
+		end
+	end
+
+	local previous, next_file, passed
+	for _, row in ipairs(rows) do
+		if row.file and row.section == section then
+			if vim.tbl_contains(files, row.file) then
+				passed = true
+			elseif passed then
+				next_file = next_file or row.file
+			else
+				previous = row.file
+			end
+		end
+	end
+
 	viewer.explorer:set_files(viewer.session.files)
-	select_file(viewer, viewer.explorer:current_file() or reloaded_file(viewer, shown) or viewer.explorer.files[1])
+	select_file(viewer, reloaded_file(viewer, next_file or previous) or viewer.explorer.files[1])
+end
+
+function Viewer:toggle_file_reviewed()
+	local session = self.session
+	if not session.review_context then
+		return
+	end
+	local reviewed_files = session.review_context.reviewed_files
+	-- NOTE: Reviewed marks belong to the whole PR, so a single commit can't set them for now. We could allow it when no
+	-- later commit changes the file and every earlier commit that did was already seen, since then you've looked at
+	-- its whole PR diff. Also we would probably need a least to track all reviewed files for each individual commit ?
+	-- So coming back to a commit still shows them as reviewed ?
+	if session:shown_commits() then
+		notify.info("Can't mark files reviewed at the commit level")
+		return
+	end
+
+	local files = {}
+	if vim.api.nvim_get_current_buf() == self.explorer.buf then
+		files = self.explorer:files_under_cursor()
+	end
+	local file = current_file(self)
+	if #files == 0 and file then
+		files = { file }
+	end
+	if #files == 0 then
+		return
+	end
+
+	local rows = self.explorer.rows
+	session:set_reviewed(files, not reviewed_files[files[1].path])
+	update_panels(self)
+	show_next_file(self, rows, files)
 end
 
 function Viewer:toggle_file_staged()
@@ -480,9 +487,9 @@ function Viewer:toggle_file_staged()
 		return
 	end
 
-	local shown = self.renderer.current_file
+	local rows = self.explorer.rows
 	self.session:set_staged(files, not files[1].staged, function()
-		show_next_file(self, shown)
+		show_next_file(self, rows, files)
 	end)
 end
 
@@ -506,9 +513,9 @@ function Viewer:discard_changes()
 		return
 	end
 
-	local shown = self.renderer.current_file
+	local rows = self.explorer.rows
 	self.session:discard_changes(files, function()
-		show_next_file(self, shown)
+		show_next_file(self, rows, files)
 	end)
 end
 
