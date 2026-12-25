@@ -26,9 +26,13 @@ local function render(state)
 	local all_marker = state.active and " " or "▸"
 	local lines = { all_marker .. state.all_label }
 	local highlights = { { 0, 0, #all_marker, "AtlasLogInfo" } }
+	local selected = state.active and {} or { 0 }
 
 	for _, commit in ipairs(state.items) do
 		local active = state.active and state.active[commit.hash]
+		if active then
+			selected[#selected + 1] = #lines
+		end
 		local marker = active and "▸" or state.seen[commit.hash] and "✓" or " "
 		local age = utils.relative_time(commit.date)
 		local subject_width = math.max(1, width - vim.fn.strdisplaywidth(marker) - #age - 1)
@@ -50,6 +54,9 @@ local function render(state)
 			end_col = highlight[3],
 			hl_group = highlight[4],
 		})
+	end
+	for _, row in ipairs(selected) do
+		vim.api.nvim_buf_set_extmark(state.buf, namespace, row, 0, { line_hl_group = "Visual", priority = 90 })
 	end
 
 	view.lnum = state.cursor_row
