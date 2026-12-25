@@ -490,22 +490,24 @@ end
 ---@param on_done fun()
 function Session:show_commits(from, to, on_done)
 	local full_range = self.full_range
-	local base, head = full_range.base_revision, full_range.head_revision
-	local starts = {}
-	if from and to then
-		base, head = from.hash .. "^", to.hash
-		starts.base_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.base_revision, base, done)
-		end
-		starts.head_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.head_revision, head, done)
-		end
-	end
-	starts.diff = function(done)
-		return diff.load(full_range.root, base, head, done)
+	if not from or not to then
+		self.range = full_range
+		self:reload_files(on_done)
+		return
 	end
 
-	self.requests.all(starts, function(values, errors)
+	local base, head = from.hash .. "^", to.hash
+	self.requests.all({
+		base_hunks = function(done)
+			return diff.hunks(full_range.root, full_range.base_revision, base, done)
+		end,
+		head_hunks = function(done)
+			return diff.hunks(full_range.root, full_range.head_revision, head, done)
+		end,
+		diff = function(done)
+			return diff.load(full_range.root, base, head, done)
+		end,
+	}, function(values, errors)
 		local result = values.diff
 		local _, err = next(errors)
 		if not result or err then
@@ -517,9 +519,9 @@ function Session:show_commits(from, to, on_done)
 			return
 		end
 
-		self.range = from and to and result.range or full_range
+		self.range = result.range
 		self.files = result.files
-		self.hunks = from and to and { base = values.base_hunks, head = values.head_hunks } or nil
+		self.hunks = { base = values.base_hunks, head = values.head_hunks }
 		on_done()
 	end)
 end

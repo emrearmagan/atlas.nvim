@@ -387,6 +387,11 @@ local function reloaded_file(viewer, file)
 end
 
 function Viewer:reload_files()
+	-- A shown commit doesn't change.
+	if self.session:shown_commits() then
+		return
+	end
+
 	local shown = self.renderer.current_file
 	self.session:reload_files(function()
 		self.explorer:set_files(self.session.files)
@@ -478,6 +483,11 @@ function Viewer:toggle_file_reviewed()
 end
 
 function Viewer:toggle_file_staged()
+	if self.session:shown_commits() then
+		notify.info("Only uncommitted changes can be staged")
+		return
+	end
+
 	local files = {}
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
 		files = self.explorer:files_under_cursor()
@@ -505,7 +515,7 @@ function Viewer:discard_changes()
 	if #files == 0 then
 		return
 	end
-	if files[1].staged then
+	if files[1].staged or self.session:shown_commits() then
 		notify.info("Only unstaged changes can be discarded")
 		return
 	end
@@ -1025,7 +1035,13 @@ local function setup(viewer, initial)
 
 	local commits_options = explorer_options.commits
 	---@cast commits_options AtlasPullsDiffCommitsConfig
-	viewer.commits = commits.new(session.commits, not commits_options.hidden, commits_options.height)
+	viewer.commits = commits.new({
+		items = session.commits,
+		options = commits_options,
+		all_label = session.source.kind == "worktree" and not session.source.base and "Uncommitted changes"
+			or "All commits",
+		mark_seen = session.source.kind ~= "worktree",
+	})
 	viewer.review_panel = review_panel.new(session, options.review_panel, {
 		on_resize = function()
 			resize(viewer)
