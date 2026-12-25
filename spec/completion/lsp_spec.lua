@@ -9,7 +9,7 @@ local modules = {
 }
 
 describe("LSP completion", function()
-	local saved, completion, server, lines, state, warnings
+	local saved, completion, server, lines, state, warnings, tick
 
 	before_each(function()
 		saved = {}
@@ -46,12 +46,21 @@ describe("LSP completion", function()
 		vim.api.nvim_buf_get_lines = function(_, row)
 			return { lines[row + 1] }
 		end
+		tick = 1
+		vim.api.nvim_buf_get_changedtick = function()
+			return tick
+		end
+		vim.api.nvim_buf_is_valid = function()
+			return true
+		end
 		completion = require("atlas.completion")
 		server = require("atlas.lsp.server")
 	end)
 
 	after_each(function()
 		vim.api.nvim_buf_get_lines = nil
+		vim.api.nvim_buf_get_changedtick = nil
+		vim.api.nvim_buf_is_valid = nil
 		for _, name in ipairs(modules) do
 			package.loaded[name] = saved[name]
 		end
@@ -63,8 +72,9 @@ describe("LSP completion", function()
 		opts = opts or {}
 		return {
 			triggers = triggers,
-			complete = function(_, query, done)
+			complete = function(_, query, done, request)
 				opts.query = query
+				opts.request = request
 				done(items, err)
 			end,
 		}
@@ -144,7 +154,7 @@ describe("LSP completion", function()
 		}, result.items)
 	end)
 
-	it("passes the typed query to the source", function()
+	it("passes the typed query and a staleness check to the source", function()
 		local opts = {}
 		lines = { "cc @al" }
 		state = {
@@ -161,6 +171,9 @@ describe("LSP completion", function()
 
 		assert.is_true(result.isIncomplete)
 		assert.are.equal("al", opts.query)
+		assert.is_false(opts.request.stale())
+		tick = 2
+		assert.is_true(opts.request.stale())
 		assert.are.equal("@alice", result.items[1].filterText)
 		assert.are.equal(1, result.items[1].kind)
 	end)

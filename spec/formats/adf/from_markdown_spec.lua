@@ -40,6 +40,20 @@ describe("Jira Markdown to ADF", function()
 		end
 	end)
 
+	it("keeps bracketed text before a link out of its label", function()
+		local link = { { type = "link", attrs = { href = "https://example.com" } } }
+		converts("[WIP] see [docs](https://example.com)", {
+			paragraph({ text("[WIP] see "), text("docs", link) }),
+		})
+		converts("[[WIP] docs](https://example.com)", { paragraph({ text("[WIP] docs", link) }) })
+		converts("[WIP] ask [@user]{mention:abc}", {
+			paragraph({
+				text("[WIP] ask "),
+				{ type = "mention", attrs = { id = "abc", text = "@user", accessLevel = "" } },
+			}),
+		})
+	end)
+
 	it("keeps asterisks and tildes surrounded by spaces", function()
 		for _, source in ipairs({ "2 * 3 * 4", "run at 0 5 * * *", "a ** b ** c", "a ~~ b ~~ c" }) do
 			converts(source, { paragraph({ text(source) }) })

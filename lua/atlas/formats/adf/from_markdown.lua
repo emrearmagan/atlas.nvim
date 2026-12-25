@@ -110,8 +110,11 @@ local function parse_inline(text)
 		if icon == ":" then
 			emoji_start, emoji_end, emoji_code = text:find(":([%w_+-]+):", i)
 		elseif icon == "[" then
-			mention_start, mention_end, mention_label, mention_id = text:find("%[(.-)%]%{mention:([^}]+)%}", i)
-			link_start, link_end, label, url = text:find("%[(.-)%]%((.-)%)", i)
+			-- %b[] keeps an earlier bracket, as in "[WIP] [docs](url)", out of the label.
+			mention_start, mention_end, mention_label, mention_id = text:find("^(%b[])%{mention:([^}]+)%}", i)
+			link_start, link_end, label, url = text:find("^(%b[])%((.-)%)", i)
+			mention_label = mention_label and mention_label:sub(2, -2)
+			label = label and label:sub(2, -2)
 		end
 
 		local delimiter = text:sub(i, i + 1)
