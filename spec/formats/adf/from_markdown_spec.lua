@@ -54,6 +54,16 @@ describe("Jira Markdown to ADF", function()
 		})
 	end)
 
+	it("keeps asterisks and tildes surrounded by spaces", function()
+		for _, source in ipairs({ "2 * 3 * 4", "run at 0 5 * * *", "a ** b ** c", "a ~~ b ~~ c" }) do
+			converts(source, { paragraph({ text(source) }) })
+		end
+		converts("2 * 3 is *six*", {
+			paragraph({ text("2 * 3 is "), text("six", { { type = "em" } }) }),
+		})
+		converts("**Note: **", { paragraph({ text("Note: ", { { type = "strong" } }) }) })
+	end)
+
 	it("converts mention links", function()
 		local expected = {
 			paragraph({ { type = "mention", attrs = { id = "abc", text = "@user", accessLevel = "" } } }),
