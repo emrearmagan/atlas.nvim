@@ -4,6 +4,7 @@ local config = require("atlas.config")
 local keymaps = require("atlas.core.keymaps")
 local notify = require("atlas.core.notify")
 local providers = require("atlas.providers")
+local prompt = require("atlas.ui.prompt")
 
 local labels = { merge = "Merge", squash = "Squash" }
 local namespace = vim.api.nvim_create_namespace("atlas.pulls.merge")
@@ -159,32 +160,34 @@ local function submit(state)
 		body = table.concat(lines, "\n"),
 	}
 	local target = string.format("%s #%s", state.pr.repo_full_name, state.pr.id)
-	local prompt = ""
+	local question = ""
 	if state.submit_label then
-		prompt = string.format("%s (%s) for %s?", state.submit_label, labels[options.method], target)
+		question = string.format("%s (%s) for %s?", state.submit_label, labels[options.method], target)
 	else
-		prompt = string.format("%s %s?", labels[options.method], target)
+		question = string.format("%s %s?", labels[options.method], target)
 	end
-	if vim.fn.confirm(prompt, "&Yes\n&No", 2) ~= 1 then
-		return
-	end
-	state.status = "submitting"
-	render(state)
-	state.callbacks.on_submit(options, function(ok)
-		if not vim.api.nvim_buf_is_valid(state.buf) then
-			state.status = "finished"
-			if not ok then
-				state.callbacks.on_cancel()
-			end
+	prompt.confirm(question, function()
+		if state.status ~= "editing" or not vim.api.nvim_buf_is_valid(state.buf) then
 			return
 		end
-		if ok then
-			state.status = "finished"
-			close(state)
-		else
-			state.status = "editing"
-			render(state)
-		end
+		state.status = "submitting"
+		render(state)
+		state.callbacks.on_submit(options, function(ok)
+			if not vim.api.nvim_buf_is_valid(state.buf) then
+				state.status = "finished"
+				if not ok then
+					state.callbacks.on_cancel()
+				end
+				return
+			end
+			if ok then
+				state.status = "finished"
+				close(state)
+			else
+				state.status = "editing"
+				render(state)
+			end
+		end)
 	end)
 end
 

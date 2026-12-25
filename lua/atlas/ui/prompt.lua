@@ -85,4 +85,18 @@ function M.open(opts)
 	end)
 end
 
+---@param text string
+---@param on_confirm fun()
+---@param on_cancel fun()|nil
+function M.confirm(text, on_confirm, on_cancel)
+	vim.ui.input({ prompt = text .. " [y/N]: " }, function(input)
+		local answer = vim.trim(input or ""):lower()
+		if answer == "y" or answer == "yes" then
+			on_confirm()
+		elseif on_cancel then
+			on_cancel()
+		end
+	end)
+end
+
 return M

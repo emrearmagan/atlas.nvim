@@ -1,6 +1,7 @@
 local config = require("atlas.config")
 local context = require("atlas.buffer.context")
 local notify = require("atlas.core.notify")
+local prompt = require("atlas.ui.prompt")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
 
 local M = {}
@@ -154,11 +155,8 @@ function M.hover(buf)
 		elseif action == "toggle_resolved" then
 			finish("Note resolved", notes.update(shown.target, note.id, { resolved = true }))
 		elseif action == "delete_comment" then
-			vim.ui.input({ prompt = "Delete note? [y/N]: " }, function(input)
-				local answer = vim.trim(input or ""):lower()
-				if answer == "y" or answer == "yes" then
-					finish("Note deleted", notes.delete(shown.target, note.id))
-				end
+			prompt.confirm("Delete note?", function()
+				finish("Note deleted", notes.delete(shown.target, note.id))
 			end)
 		end
 	end)

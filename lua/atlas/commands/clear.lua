@@ -1,4 +1,5 @@
 local notify = require("atlas.core.notify")
+local prompt = require("atlas.ui.prompt")
 
 local M = {}
 
@@ -7,22 +8,11 @@ local function clear_caches()
 	require("atlas.core.memory_cache").clear_all()
 end
 
----@param prompt string
----@param on_confirm fun()
-local function confirm(prompt, on_confirm)
-	vim.ui.input({ prompt = prompt }, function(answer)
-		answer = vim.trim(tostring(answer or "")):lower()
-		if answer == "y" or answer == "yes" then
-			on_confirm()
-		end
-	end)
-end
-
 ---@param target string|nil
 ---@return boolean|nil
 function M.run(target)
 	if target == "cache" then
-		confirm("Delete Atlas caches and cloned repositories? [y/N]: ", function()
+		prompt.confirm("Delete Atlas caches and cloned repositories?", function()
 			clear_caches()
 			notify.info("Caches cleared", { vim_notify = true })
 		end)
@@ -33,7 +23,7 @@ function M.run(target)
 		return
 	end
 	if target == "reviewed" then
-		confirm("Delete reviewed file marks? [y/N]: ", function()
+		prompt.confirm("Delete reviewed file marks?", function()
 			local cleared, err = require("atlas.pulls.reviewed").clear_all()
 			if not cleared then
 				notify.error(err or "Unable to delete reviewed file marks", { vim_notify = true })
@@ -44,7 +34,7 @@ function M.run(target)
 		return
 	end
 	if target == "stars" then
-		confirm("Delete all starred items? [y/N]: ", function()
+		prompt.confirm("Delete all starred items?", function()
 			local cleared, err = require("atlas.core.starred").clear_all()
 			if not cleared then
 				notify.error(err or "Unable to delete starred items", { vim_notify = true })
@@ -58,7 +48,7 @@ function M.run(target)
 		return false
 	end
 
-	confirm("Delete Atlas caches, clones, notes, reviewed file marks, stars, and logs? [y/N]: ", function()
+	prompt.confirm("Delete Atlas caches, clones, notes, reviewed file marks, stars, and logs?", function()
 		local cleared, err = require("atlas.pulls.notes").clear_all()
 		if not cleared then
 			notify.error(err or "Unable to delete notes", { vim_notify = true })

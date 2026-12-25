@@ -15,6 +15,7 @@ local winbar = require("atlas.pulls.diff.ui.winbar")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
+local prompt = require("atlas.ui.prompt")
 local statusline = require("atlas.ui.statusline")
 
 -- Those are the only supported renderer for now. Other commands will simply just open the diff with no built-in stuff.
@@ -522,13 +523,11 @@ function Viewer:discard_changes()
 
 	local name = #files == 1 and files[1].path or #files .. " files"
 	local action = #files == 1 and files[1].status == "added" and "Delete " or "Discard changes to "
-	if vim.fn.confirm(action .. name .. "?", "&Discard\n&Cancel", 2, "Warning") ~= 1 then
-		return
-	end
-
-	local rows = self.explorer.rows
-	self.session:discard_changes(files, function()
-		show_next_file(self, rows, files)
+	prompt.confirm(action .. name .. "?", function()
+		local rows = self.explorer.rows
+		self.session:discard_changes(files, function()
+			show_next_file(self, rows, files)
+		end)
 	end)
 end
 

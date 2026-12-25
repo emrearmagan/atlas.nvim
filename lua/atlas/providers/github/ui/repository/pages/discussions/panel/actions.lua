@@ -1,6 +1,7 @@
 local notify = require("atlas.core.notify")
 local discussions = require("atlas.providers.github.discussions")
 local editor = require("atlas.ui.popups.editor")
+local prompt = require("atlas.ui.prompt")
 local reactions = require("atlas.ui.shared.reactions")
 
 local M = {}
@@ -132,12 +133,7 @@ function M.delete(panel, entry, render)
 		return
 	end
 
-	vim.ui.input({ prompt = "Delete comment? [y/N]: " }, function(input)
-		local confirmed = input and vim.trim(input):lower()
-		if confirmed ~= "y" and confirmed ~= "yes" then
-			return
-		end
-
+	prompt.confirm("Delete comment?", function()
 		notify.loading("Deleting comment...")
 		discussions.delete_comment(comment, function(_, err)
 			if panel.discussion ~= discussion then
