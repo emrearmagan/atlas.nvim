@@ -5,6 +5,7 @@ local issues = require("atlas.issues.providers.gitlab.api.issues")
 local metadata = require("atlas.issues.providers.gitlab.api.metadata")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local prompt = require("atlas.ui.prompt")
 local requests = require("atlas.core.requests")
 local users = require("atlas.providers.gitlab.users")
 local highlights = require("atlas.ui.highlights")
@@ -429,8 +430,8 @@ local function close(state, editor)
 	elseif not content_modified(state, editor) then
 		form.close(editor)
 	else
-		vim.ui.input({ prompt = "Discard issue changes? [y/N]: " }, function(answer)
-			if not state.submitting and (answer or ""):lower() == "y" then
+		prompt.confirm("Discard issue changes?", function()
+			if not state.submitting then
 				form.close(editor)
 			end
 		end)

@@ -39,18 +39,12 @@ M.groups = {
 	table_border = "AtlasMarkdownTableBorder",
 }
 
----@param name string
----@return table
-local function resolved(name)
-	return vim.api.nvim_get_hl(0, { name = name, link = false, create = false })
-end
-
 ---Use the foreground of a standard group, keeping the given attributes.
 ---@param name string
 ---@param opts table
 ---@return table
 local function styled(name, opts)
-	opts.fg = resolved(name).fg
+	opts.fg = vim.api.nvim_get_hl(0, { name = name, link = false, create = false }).fg
 	return opts
 end
 

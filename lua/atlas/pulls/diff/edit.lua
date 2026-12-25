@@ -6,6 +6,7 @@ local git = require("atlas.core.git")
 local git_diff = require("atlas.core.git.diff")
 local keymaps = require("atlas.core.keymaps")
 local notify = require("atlas.core.notify")
+local prompt = require("atlas.ui.prompt")
 local request_scope = require("atlas.core.requests")
 local utils = require("atlas.core.utils")
 
@@ -365,13 +366,13 @@ function M.close(viewer)
 	local root = viewer.session.range.root
 	local unsaved = #unsaved_buffers(root) > 0
 	load_changes(root, function(changes)
-		if
-			(unsaved or #changes > 0)
-			and vim.fn.confirm("Discard your edits?", "&Discard\n&Cancel", 2, "Warning") ~= 1
-		then
+		if not unsaved and #changes == 0 then
+			stop(viewer)
 			return
 		end
-		stop(viewer)
+		prompt.confirm("Discard your edits?", function()
+			stop(viewer)
+		end)
 	end)
 end
 

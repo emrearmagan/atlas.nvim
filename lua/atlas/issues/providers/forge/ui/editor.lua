@@ -3,6 +3,7 @@ local M = {}
 local form = require("atlas.ui.form")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local prompt = require("atlas.ui.prompt")
 local highlights = require("atlas.ui.highlights")
 local icons = require("atlas.ui.shared.icons")
 local request_scope = require("atlas.core.requests")
@@ -158,8 +159,8 @@ local function confirm_close(state)
 		close(state, true)
 		return
 	end
-	vim.ui.input({ prompt = "Discard issue changes? [y/N]: " }, function(input)
-		if not state.closed and not state.is_submitting and vim.trim(tostring(input or "")):lower() == "y" then
+	prompt.confirm("Discard issue changes?", function()
+		if not state.closed and not state.is_submitting then
 			close(state, true)
 		end
 	end)

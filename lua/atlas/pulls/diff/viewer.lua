@@ -15,6 +15,7 @@ local winbar = require("atlas.pulls.diff.ui.winbar")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
+local prompt = require("atlas.ui.prompt")
 local statusline = require("atlas.ui.statusline")
 
 -- Those are the only supported renderer for now. Other commands will simply just open the diff with no built-in stuff.
@@ -365,54 +366,6 @@ local function current_file(viewer)
 	return viewer.renderer.current_file
 end
 
-function Viewer:toggle_file_reviewed()
-	local session = self.session
-	if not session.review_context then
-		return
-	end
-	local reviewed_files = session.review_context.reviewed_files
-	-- NOTE: Reviewed marks belong to the whole PR, so a single commit can't set them for now. We could allow it when no
-	-- later commit changes the file and every earlier commit that did was already seen, since then you've looked at
-	-- its whole PR diff. Also we would probably need a least to track all reviewed files for each individual commit ?
-	-- So coming back to a commit still shows them as reviewed ?
-	if session:shown_commits() then
-		notify.info("Can't mark files reviewed at the commit level")
-		return
-	end
-
-	if vim.api.nvim_get_current_buf() == self.explorer.buf then
-		local files = self.explorer:files_under_cursor()
-		if #files > 0 then
-			session:set_reviewed(files, not reviewed_files[files[1].path])
-			update_panels(self)
-			return
-		end
-	end
-
-	local file = current_file(self)
-	if not file then
-		return
-	end
-
-	local files = self.explorer.files
-	local next_file
-	for index, item in ipairs(files) do
-		if item == file then
-			next_file = files[index % #files + 1]
-			break
-		end
-	end
-
-	session:set_reviewed({ file }, not reviewed_files[file.path])
-	update_panels(self)
-
-	if next_file and next_file ~= file then
-		select_file(self, next_file)
-	else
-		self.explorer:reveal(file)
-	end
-end
-
 ---@param viewer AtlasDiffViewer
 ---@param file AtlasDiffFile|nil
 ---@return AtlasDiffFile|nil
@@ -435,9 +388,17 @@ local function reloaded_file(viewer, file)
 end
 
 function Viewer:reload_files()
+	-- A shown commit doesn't change.
+	if self.session:shown_commits() then
+		return
+	end
+
 	local shown = self.renderer.current_file
 	self.session:reload_files(function()
 		self.explorer:set_files(self.session.files)
+		self.commits:set_items(self.session.commits)
+		self.commits:resize(self.explorer.win)
+
 		local file = reloaded_file(self, shown)
 		local views = {}
 		if file then
@@ -461,13 +422,49 @@ function Viewer:reload_files()
 end
 
 ---@param viewer AtlasDiffViewer
----@param shown AtlasDiffFile|nil
-local function show_next_file(viewer, shown)
+---@param rows table[] The explorer rows from before the change.
+---@param files AtlasDiffFile[] The changed files.
+local function show_next_file(viewer, rows, files)
+	local section
+	for _, row in ipairs(rows) do
+		if row.file and vim.tbl_contains(files, row.file) then
+			section = row.section
+			break
+		end
+	end
+
+	local previous, next_file, passed
+	for _, row in ipairs(rows) do
+		if row.file and row.section == section then
+			if vim.tbl_contains(files, row.file) then
+				passed = true
+			elseif passed then
+				next_file = next_file or row.file
+			else
+				previous = row.file
+			end
+		end
+	end
+
 	viewer.explorer:set_files(viewer.session.files)
-	select_file(viewer, viewer.explorer:current_file() or reloaded_file(viewer, shown) or viewer.explorer.files[1])
+	select_file(viewer, reloaded_file(viewer, next_file or previous) or viewer.explorer.files[1])
 end
 
-function Viewer:toggle_file_staged()
+function Viewer:toggle_file_reviewed()
+	local session = self.session
+	if not session.review_context then
+		return
+	end
+	local reviewed_files = session.review_context.reviewed_files
+	-- NOTE: Reviewed marks belong to the whole PR, so a single commit can't set them for now. We could allow it when no
+	-- later commit changes the file and every earlier commit that did was already seen, since then you've looked at
+	-- its whole PR diff. Also we would probably need a least to track all reviewed files for each individual commit ?
+	-- So coming back to a commit still shows them as reviewed ?
+	if session:shown_commits() then
+		notify.info("Can't mark files reviewed at the commit level")
+		return
+	end
+
 	local files = {}
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
 		files = self.explorer:files_under_cursor()
@@ -480,9 +477,33 @@ function Viewer:toggle_file_staged()
 		return
 	end
 
-	local shown = self.renderer.current_file
+	local rows = self.explorer.rows
+	session:set_reviewed(files, not reviewed_files[files[1].path])
+	update_panels(self)
+	show_next_file(self, rows, files)
+end
+
+function Viewer:toggle_file_staged()
+	if self.session:shown_commits() then
+		notify.info("Only uncommitted changes can be staged")
+		return
+	end
+
+	local files = {}
+	if vim.api.nvim_get_current_buf() == self.explorer.buf then
+		files = self.explorer:files_under_cursor()
+	end
+	local file = current_file(self)
+	if #files == 0 and file then
+		files = { file }
+	end
+	if #files == 0 then
+		return
+	end
+
+	local rows = self.explorer.rows
 	self.session:set_staged(files, not files[1].staged, function()
-		show_next_file(self, shown)
+		show_next_file(self, rows, files)
 	end)
 end
 
@@ -495,20 +516,18 @@ function Viewer:discard_changes()
 	if #files == 0 then
 		return
 	end
-	if files[1].staged then
+	if files[1].staged or self.session:shown_commits() then
 		notify.info("Only unstaged changes can be discarded")
 		return
 	end
 
 	local name = #files == 1 and files[1].path or #files .. " files"
 	local action = #files == 1 and files[1].status == "added" and "Delete " or "Discard changes to "
-	if vim.fn.confirm(action .. name .. "?", "&Discard\n&Cancel", 2, "Warning") ~= 1 then
-		return
-	end
-
-	local shown = self.renderer.current_file
-	self.session:discard_changes(files, function()
-		show_next_file(self, shown)
+	prompt.confirm(action .. name .. "?", function()
+		local rows = self.explorer.rows
+		self.session:discard_changes(files, function()
+			show_next_file(self, rows, files)
+		end)
 	end)
 end
 
@@ -928,9 +947,6 @@ function Viewer:step_commit(direction)
 	end
 
 	local commit = session.commits[index]
-	if not commit and direction == -1 then
-		return
-	end
 	if not self.commits.win then
 		open_commits(self)
 	end
@@ -1015,7 +1031,13 @@ local function setup(viewer, initial)
 
 	local commits_options = explorer_options.commits
 	---@cast commits_options AtlasPullsDiffCommitsConfig
-	viewer.commits = commits.new(session.commits, not commits_options.hidden, commits_options.height)
+	viewer.commits = commits.new({
+		items = session.commits,
+		options = commits_options,
+		all_label = session.source.kind == "worktree" and not session.source.base and "Uncommitted changes"
+			or "All commits",
+		mark_seen = session.source.kind ~= "worktree",
+	})
 	viewer.review_panel = review_panel.new(session, options.review_panel, {
 		on_resize = function()
 			resize(viewer)
