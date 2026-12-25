@@ -235,6 +235,9 @@ function Session.new(source, root, base, head, opts, on_done)
 		starts.current_user = function(done)
 			done(edited_review.current_user)
 		end
+	elseif source.kind == "refs" then
+		-- Marks only live while the diff is open.
+		session.review_context = { reviewed_files = {}, outdated_files = {} }
 	end
 	if not edited_review then
 		starts.notes = function(done)
@@ -331,7 +334,9 @@ function Session:set_reviewed(files, reviewed)
 	end
 
 	local pr = self.source.pr
-	---@cast pr PullRequest
+	if not pr then
+		return
+	end
 	local provider = self.provider
 	---@cast provider PullsProvider
 	local reviews = provider.capabilities.reviews
