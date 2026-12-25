@@ -8,8 +8,10 @@ local utils = require("atlas.ui.shared.utils")
 ---@field win integer|nil
 ---@field shown boolean
 ---@field items AtlasGitCommit[]
+---@field all_label string The first row, which shows the whole diff.
 ---@field active table<string, boolean>|nil Hashes of the shown commits, nil while all commits are shown.
 ---@field seen table<string, boolean> Hashes of commits shown before.
+---@field mark_seen boolean Marks commits shown before with a check.
 ---@field cursor_row integer
 ---@field height integer Percent of the explorer column.
 ---@field group integer
@@ -21,19 +23,27 @@ local namespace = vim.api.nvim_create_namespace("atlas.diff.commits")
 local function render(state)
 	local view = vim.api.nvim_win_call(state.win, vim.fn.winsaveview)
 	local width = vim.api.nvim_win_get_width(state.win)
-	local lines = { (state.active and " " or "▸") .. "All commits" }
-	local highlights = {}
+	local all_marker = state.active and " " or "▸"
+	local lines = { all_marker .. state.all_label }
+	local highlights = { { 0, 0, #all_marker, "AtlasLogInfo" } }
+	local selected = state.active and {} or { 0 }
 
 	for _, commit in ipairs(state.items) do
-		local marker = state.active and state.active[commit.hash] and "▸" or state.seen[commit.hash] and "✓" or " "
+		local active = state.active and state.active[commit.hash]
+		if active then
+			selected[#selected + 1] = #lines
+		end
+		local marker = active and "▸" or state.seen[commit.hash] and "✓" or " "
 		local age = utils.relative_time(commit.date)
 		local subject_width = math.max(1, width - vim.fn.strdisplaywidth(marker) - #age - 1)
 		local subject = utils.truncate(vim.fn.strtrans(commit.message:match("[^\r\n]*")), subject_width)
 		local line = marker .. subject .. string.rep(" ", subject_width - vim.fn.strdisplaywidth(subject) + 1)
+		highlights[#highlights + 1] = { #lines, 0, #marker, active and "AtlasLogInfo" or "AtlasTextMuted" }
 		highlights[#highlights + 1] = { #lines, #line, #line + #age, "AtlasTextMuted" }
 		lines[#lines + 1] = line .. age
 	end
 
+	vim.wo[state.win][0].winbar = string.format("%%#AtlasLogInfo# Commits (%d)", #state.items)
 	vim.bo[state.buf].modifiable = true
 	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 	vim.bo[state.buf].modifiable = false
@@ -44,6 +54,9 @@ local function render(state)
 			end_col = highlight[3],
 			hl_group = highlight[4],
 		})
+	end
+	for _, row in ipairs(selected) do
+		vim.api.nvim_buf_set_extmark(state.buf, namespace, row, 0, { line_hl_group = "Visual", priority = 90 })
 	end
 
 	view.lnum = state.cursor_row
@@ -59,20 +72,20 @@ local function current(state)
 	return state.items[row - 1]
 end
 
----@param items AtlasGitCommit[]
----@param shown boolean
----@param height integer Percent of the explorer column.
+---@param opts { items: AtlasGitCommit[], options: AtlasPullsDiffCommitsConfig, all_label: string, mark_seen: boolean }
 ---@return AtlasDiffCommits
-function Commits.new(items, shown, height)
+function Commits.new(opts)
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.api.nvim_buf_set_name(buf, string.format("Commits [%d]", vim.api.nvim_get_current_tabpage()))
 	local state = setmetatable({
 		buf = buf,
-		shown = shown,
-		items = items,
+		shown = not opts.options.hidden,
+		items = opts.items,
+		all_label = opts.all_label,
 		seen = {},
+		mark_seen = opts.mark_seen,
 		cursor_row = 2,
-		height = height,
+		height = opts.options.height,
 		group = vim.api.nvim_create_augroup("AtlasDiffCommits" .. buf, { clear = true }),
 	}, Commits)
 
@@ -146,7 +159,6 @@ function Commits:open(parent_win)
 	options.relativenumber = false
 	options.signcolumn = "no"
 	options.statuscolumn = ""
-	options.winbar = string.format("%%#AtlasLogInfo# Commits (%d)", #self.items)
 	options.winhighlight = ""
 	options.foldcolumn = "0"
 	options.fillchars = "eob: "
@@ -172,6 +184,14 @@ function Commits:close()
 	end
 end
 
+---@param items AtlasGitCommit[]
+function Commits:set_items(items)
+	self.items = items
+	if self.win then
+		render(self)
+	end
+end
+
 ---@param commits AtlasGitCommit[]|nil
 function Commits:set_active(commits)
 	self.active = nil
@@ -179,7 +199,9 @@ function Commits:set_active(commits)
 		self.active = {}
 		for _, commit in ipairs(commits) do
 			self.active[commit.hash] = true
-			self.seen[commit.hash] = true
+			if self.mark_seen then
+				self.seen[commit.hash] = true
+			end
 		end
 	end
 	if not self.win then

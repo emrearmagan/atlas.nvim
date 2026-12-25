@@ -138,9 +138,6 @@ function M.setup(viewer)
 		add(review_items, "ui.open_actions", 1, function()
 			viewer:run_action("open_actions")
 		end)
-		add(review_items, "pulls.review.toggle_file_reviewed", 2, function()
-			viewer:toggle_file_reviewed()
-		end)
 		add(review_items, "pulls.review.approve", 60, function()
 			viewer:run_action("approve")
 		end)
@@ -163,6 +160,11 @@ function M.setup(viewer)
 		end)
 		add(comment_items, "pulls.review.next_unresolved", 95, function()
 			viewer:navigate_annotation(1, "unresolved")
+		end)
+	end
+	if session.review_context then
+		add(review_items, "pulls.review.toggle_file_reviewed", 2, function()
+			viewer:toggle_file_reviewed()
 		end)
 	end
 	if staging then
