@@ -34,6 +34,7 @@ local function render(state)
 		lines[#lines + 1] = line .. age
 	end
 
+	vim.wo[state.win][0].winbar = string.format("%%#AtlasLogInfo# Commits (%d)", #state.items)
 	vim.bo[state.buf].modifiable = true
 	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 	vim.bo[state.buf].modifiable = false
@@ -146,7 +147,6 @@ function Commits:open(parent_win)
 	options.relativenumber = false
 	options.signcolumn = "no"
 	options.statuscolumn = ""
-	options.winbar = string.format("%%#AtlasLogInfo# Commits (%d)", #self.items)
 	options.winhighlight = ""
 	options.foldcolumn = "0"
 	options.fillchars = "eob: "
@@ -169,6 +169,14 @@ function Commits:close()
 	if self.win then
 		self.cursor_row = vim.api.nvim_win_get_cursor(self.win)[1]
 		vim.api.nvim_win_close(self.win, true)
+	end
+end
+
+---@param items AtlasGitCommit[]
+function Commits:set_items(items)
+	self.items = items
+	if self.win then
+		render(self)
 	end
 end
 

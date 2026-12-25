@@ -178,6 +178,22 @@ local function load_files(source, root, base, head, on_done)
 	return diff.load(root, base, head, on_done)
 end
 
+-- Without a head, your branch's commits are the ones not on the base or the default branch yet. No origin/HEAD means no commits.
+---@param source AtlasDiffSource
+---@param root string
+---@param base string
+---@param head string|nil Nil for the working tree.
+---@param done fun(commits: AtlasGitCommit[]|nil, err: string|nil)
+---@return { cancel: fun() }
+local function load_commits(source, root, base, head, done)
+	if head then
+		return git.branch_commits(root, base .. ".." .. head, done)
+	end
+	return git.branch_commits(root, (source.base or "origin/HEAD") .. "..HEAD", function(commits)
+		done(commits or {})
+	end)
+end
+
 ---@param source AtlasDiffSource
 ---@param root string
 ---@param base string
@@ -226,9 +242,9 @@ function Session.new(source, root, base, head, opts, on_done)
 		end
 	end
 
-	if head then
+	if head or not edited_review then
 		starts.commits = function(done)
-			return git.branch_commits(root, base .. ".." .. head, done)
+			return load_commits(source, root, base, head, done)
 		end
 	end
 	starts.diff = function(done)
@@ -425,15 +441,27 @@ function Session:reload_files(on_done)
 		load(range.base_revision)
 		return
 	end
-	-- The base can move while the diff is open, e.g. after a commit.
-	self.requests.run(function(done)
-		return git.resolve_commit(range.root, source.base or "HEAD", done)
-	end, function(base, err)
+
+	-- The base and your commits can change while the diff is open, e.g. after a commit.
+	local starts = {
+		base = function(done)
+			return git.resolve_commit(range.root, source.base or "HEAD", done)
+		end,
+	}
+	if not source.edit then
+		starts.commits = function(done)
+			return load_commits(source, range.root, range.base_revision, range.head_revision, done)
+		end
+	end
+
+	self.requests.all(starts, function(values, errors)
+		local base = values.base
 		if not base then
-			notify.error("Unable to load changed files\n\n" .. err, { vim_notify = true })
+			notify.error("Unable to load changed files\n\n" .. errors.base, { vim_notify = true })
 			return
 		end
 		range.base_revision = base
+		self.commits = values.commits or self.commits
 		load(base)
 	end)
 end

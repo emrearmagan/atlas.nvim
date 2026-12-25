@@ -390,6 +390,9 @@ function Viewer:reload_files()
 	local shown = self.renderer.current_file
 	self.session:reload_files(function()
 		self.explorer:set_files(self.session.files)
+		self.commits:set_items(self.session.commits)
+		self.commits:resize(self.explorer.win)
+
 		local file = reloaded_file(self, shown)
 		local views = {}
 		if file then
