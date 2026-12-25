@@ -106,7 +106,7 @@ return {
 						vim.list_extend(candidates, values.members)
 						fetched({
 							items = completion_items(candidates),
-							complete = #values.members < users_api.MEMBERS_LIMIT,
+							complete = #values.members < 100,
 						}, nil)
 					end)
 					return scope

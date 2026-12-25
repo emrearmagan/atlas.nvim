@@ -324,6 +324,14 @@ describe("GitHub completion", function()
 		assert.equal(3, #calls)
 	end)
 
+	it("waits for three characters before searching titles", function()
+		issue_source.complete({ provider = "github", repository = "acme/repo" }, "lo", function(items)
+			assert.same({ "#42" }, texts(items))
+		end)
+		assert.equal(0, #timers.pending())
+		assert.equal(1, #calls)
+	end)
+
 	it("searches titles after a delay and merges results before recent references", function()
 		local context = { provider = "github", repository = "acme/repo" }
 		local items

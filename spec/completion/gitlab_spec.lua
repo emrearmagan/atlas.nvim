@@ -59,7 +59,6 @@ describe("GitLab completion", function()
 			end,
 		}
 		package.loaded["atlas.providers.gitlab.users"] = {
-			MEMBERS_LIMIT = 100,
 			list_members = function(project, query, done)
 				calls.members = calls.members + 1
 				calls.member_args = { project, query }

@@ -11,7 +11,7 @@ M.DELAY_MS = 200
 ---@alias AtlasCompletionUserFetch fun(done: fun(list: AtlasCompletionUserList|nil, err: string|nil)): { cancel: fun() }|nil
 
 ---@class AtlasCompletionUserSearch
----@field cache { get_cache: fun(key: string): any, set_cache: fun(key: string, value: any) }
+---@field cache { get_cache: (fun(key: string): any), set_cache: fun(key: string, value: any) }
 ---@field key string
 ---@field fetch fun(query: string): AtlasCompletionUserFetch
 

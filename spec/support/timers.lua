@@ -4,7 +4,7 @@ local pending, saved = {}, nil
 
 function M.install()
 	pending, saved = {}, vim.uv
-	vim.uv = {
+	vim.uv = setmetatable({
 		new_timer = function()
 			local timer = {}
 			function timer:start(ms, _, fn)
@@ -16,7 +16,7 @@ function M.install()
 			end
 			return timer
 		end,
-	}
+	}, { __index = saved })
 end
 
 function M.restore()

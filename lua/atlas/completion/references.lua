@@ -1,17 +1,20 @@
+local logger = require("atlas.core.logger")
 local requests = require("atlas.core.requests")
 local search = require("atlas.completion.search")
 
 local M = {}
 
+local MIN_SEARCH_LENGTH = 3
+
 ---@alias AtlasCompletionFetch fun(done: fun(items: AtlasCompletionItem[]|nil, err: string|nil)): { cancel: fun() }|nil
 
 ---@class AtlasCompletionReferences
----@field cache { get_cache: fun(key: string): any, set_cache: fun(key: string, value: any) }
+---@field cache { get_cache: (fun(key: string): any), set_cache: fun(key: string, value: any) }
 ---@field key string
 ---@field recent AtlasCompletionFetch
 ---@field find (fun(query: string): AtlasCompletionFetch|nil)|nil
 
----@param cache { get_cache: fun(key: string): any, set_cache: fun(key: string, value: any) }
+---@param cache { get_cache: (fun(key: string): any), set_cache: fun(key: string, value: any) }
 ---@param key string
 ---@param fetch AtlasCompletionFetch
 ---@param done fun(items: AtlasCompletionItem[]|nil, err: string|nil)
@@ -54,7 +57,8 @@ function M.complete(opts, query, done, request)
 	local function recent(callback)
 		return cached(opts.cache, opts.key, opts.recent, callback)
 	end
-	local fetch = query ~= "" and opts.find and opts.find(query)
+	local searchable = query:match("^%d+$") or #query >= MIN_SEARCH_LENGTH
+	local fetch = searchable and opts.find and opts.find(query)
 	if not fetch then
 		return recent(done)
 	end
@@ -68,6 +72,9 @@ function M.complete(opts, query, done, request)
 		if errors.recent then
 			done(nil, errors.recent)
 			return
+		end
+		if errors.found then
+			logger.logwarn("Completion search failed", { key = opts.key, query = query, error = errors.found })
 		end
 		done(merge(results.found or {}, results.recent), nil)
 	end)
