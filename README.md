@@ -6,13 +6,15 @@
 
 # atlas.nvim
 
-Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure DevOps and Jira without leaving your editor.
+Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo and Jira without leaving your editor.
 
 <p>
   <img alt="GitHub" src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white">
   <img alt="Bitbucket" src="https://img.shields.io/badge/Bitbucket-0052CC?style=flat-square&logo=bitbucket&logoColor=white">
   <img alt="GitLab" src="https://img.shields.io/badge/GitLab-FC6D26?style=flat-square&logo=gitlab&logoColor=white">
   <img alt="Azure DevOps" src="https://img.shields.io/badge/Azure_DevOps-0078D7?style=flat-square">
+  <img alt="Gitea" src="https://img.shields.io/badge/Gitea-609926?style=flat-square&logo=gitea&logoColor=white">
+  <img alt="Forgejo" src="https://img.shields.io/badge/Forgejo-FB923C?style=flat-square&logo=forgejo&logoColor=white">
   <img alt="Jira" src="https://img.shields.io/badge/Jira-0052CC?style=flat-square&logo=jira&logoColor=white">
 </p>
 
@@ -30,11 +32,15 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
   - [GitLab](#gitlab)
   - [Bitbucket](#bitbucket)
   - [Azure DevOps](#azure)
+  - [Gitea](#gitea)
+  - [Forgejo](#forgejo)
 - [Issues](#issues)
   - [GitHub](#github-issues)
   - [GitLab](#gitlab-issues)
   - [Jira](#jira)
   - [Azure DevOps](#azure-issues)
+  - [Gitea](#gitea-issues)
+  - [Forgejo](#forgejo-issues)
 - [Customization](#customization)
 - [Commands](#commands)
 - [Keymaps](#keymaps)
@@ -86,6 +92,7 @@ require("atlas").setup({})
 - GitHub: GitHub CLI (`gh`)
 - GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted)
 - Azure DevOps: `dev.azure.com`
+- Gitea / Forgejo: REST API v1
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 </details>
@@ -379,6 +386,20 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
 
+    ---@type AtlasGiteaConfig
+    gitea = {
+      base_url = "https://gitea.example.com",
+      token = vim.env.GITEA_TOKEN,
+      cache_ttl = 300,
+    },
+
+    ---@type AtlasForgejoConfig
+    forgejo = {
+      base_url = "https://forgejo.example.com",
+      token = vim.env.FORGEJO_TOKEN,
+      cache_ttl = 300,
+    },
+
     ---@type AtlasBitbucketConfig
     bitbucket = {
       user = vim.env.BITBUCKET_USER,
@@ -419,6 +440,7 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
 - Bitbucket: your `user` and an API token.
 - Azure DevOps: a [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate), or the Azure CLI when `token` is unset.
 - Jira: an [API token](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/) with your `email`, or a bearer token with `auth_method = "bearer"`.
+- Gitea / Forgejo: an API token.
 
 GitHub and GitLab can also sign in through the browser with OAuth.
 
@@ -449,7 +471,7 @@ Then run `:Atlas auth <id>` and confirm the code in the browser. The token is st
 
 ## Pulls
 
-Use `:Atlas pulls [provider|.]` to browse and manage pull requests from GitHub, Bitbucket, GitLab, and Azure DevOps. Sign-in is set up under [Authentication](#authentication).
+Use `:Atlas pulls [provider|.]` to browse and manage pull requests from GitHub, Bitbucket, GitLab, Azure DevOps, Gitea, and Forgejo. Sign-in is set up under [Authentication](#authentication).
 
 ### Pulls Configuration
 
@@ -746,9 +768,75 @@ pulls = {
 
 </details>
 
+<a id="gitea"></a>
+
+<details>
+<summary><strong>Gitea</strong></summary>
+
+```lua
+pulls = {
+  ---@type AtlasGiteaPullsConfig
+  gitea = {
+    draft_prefix = "WIP:",
+    views = {
+      { name = "Review requested", key = "1", scope = "review_requested" },
+      {
+        name = "Repository",
+        key = "2",
+        repo = "owner/repository",
+        extra_params = { sort = "recentupdate" },
+      },
+      { name = "Current", key = "3", current_repo = true },
+    },
+    bookmarks = {
+      key = "S",
+      label = "Search",
+      items = {
+        ["Authentication"] = { search = "authentication" },
+      },
+    },
+  },
+},
+```
+
+</details>
+
+<a id="forgejo"></a>
+
+<details>
+<summary><strong>Forgejo</strong></summary>
+
+```lua
+pulls = {
+  ---@type AtlasForgejoPullsConfig
+  forgejo = {
+    draft_prefix = "WIP:",
+    views = {
+      { name = "Review requested", key = "1", scope = "review_requested" },
+      {
+        name = "Repository",
+        key = "2",
+        repo = "owner/repository",
+        extra_params = { sort = "recentupdate" },
+      },
+      { name = "Current", key = "3", current_repo = true },
+    },
+    bookmarks = {
+      key = "S",
+      label = "Search",
+      items = {
+        ["Authentication"] = { search = "authentication" },
+      },
+    },
+  },
+},
+```
+
+</details>
+
 ## Issues
 
-Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, and Azure DevOps issues. Sign-in is set up under [Authentication](#authentication).
+Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, Azure DevOps, Gitea, and Forgejo issues. Sign-in is set up under [Authentication](#authentication).
 
 ### Issue Configuration
 
@@ -1012,6 +1100,74 @@ issues = {
 
 </details>
 
+<a id="gitea-issues"></a>
+
+<details>
+<summary><strong>Gitea Issues</strong></summary>
+
+```lua
+issues = {
+  ---@type AtlasGiteaIssuesConfig
+  gitea = {
+    views = {
+      {
+        name = "Assigned",
+        key = "1",
+        scope = "assigned",
+        state = "open",
+        extra_params = { milestones = "v1" },
+      },
+      { name = "Current", key = "2", current_repo = true, state = "open" },
+    },
+    bookmarks = {
+      key = "S",
+      label = "Search",
+      items = {
+        ["Bugs"] = { repo = "owner/repository", state = "open", labels = "bug" },
+      },
+    },
+  },
+},
+```
+
+`extra_params` passes additional query parameters to Gitea's issue endpoint.
+
+</details>
+
+<a id="forgejo-issues"></a>
+
+<details>
+<summary><strong>Forgejo Issues</strong></summary>
+
+```lua
+issues = {
+  ---@type AtlasForgejoIssuesConfig
+  forgejo = {
+    views = {
+      {
+        name = "Assigned",
+        key = "1",
+        scope = "assigned",
+        state = "open",
+        extra_params = { milestones = "v1" },
+      },
+      { name = "Current", key = "2", current_repo = true, state = "open" },
+    },
+    bookmarks = {
+      key = "S",
+      label = "Search",
+      items = {
+        ["Bugs"] = { repo = "owner/repository", state = "open", labels = "bug" },
+      },
+    },
+  },
+},
+```
+
+`extra_params` passes additional query parameters to Forgejo's issue endpoint.
+
+</details>
+
 ## Customization
 
 <details>
@@ -1203,8 +1359,9 @@ keymaps = {
   },
   editor = {
     assignees = "ga",
-    labels = "gl", -- GitHub and GitLab only.
-    milestone = "gm", -- GitHub and GitLab only.
+    labels = "gl", -- GitHub, GitLab, Gitea and Forgejo only.
+    milestone = "gm", -- GitHub, GitLab, Gitea and Forgejo only.
+    due_date = "gd", -- Gitea and Forgejo only.
     reporter = "gR", -- Jira only.
     reviewers = "gr", -- Pull requests only.
     base = "gb", -- Pull requests only.

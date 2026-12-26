@@ -41,6 +41,8 @@ local meta_parts = {
 		}
 	end,
 }
+meta_parts.gitea = meta_parts.github
+meta_parts.forgejo = meta_parts.github
 
 ---@type table<"plain"|"compact", fun(issues: Issue[], columns: table[], opts: table): table[]>
 local layouts = {
