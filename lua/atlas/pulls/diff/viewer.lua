@@ -1,5 +1,4 @@
 local events = require("atlas.core.events")
-local git = require("atlas.core.git")
 local git_diff = require("atlas.core.git.diff")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
@@ -12,6 +11,7 @@ local diff_statusline = require("atlas.pulls.diff.ui.statusline")
 local explorer = require("atlas.pulls.diff.ui.explorer")
 local review_panel = require("atlas.pulls.diff.ui.review_panel")
 local winbar = require("atlas.pulls.diff.ui.winbar")
+local watcher = require("atlas.pulls.diff.watcher")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
@@ -62,7 +62,7 @@ local renderers = {
 ---@field review_panel AtlasDiffReviewPanel
 ---@field statusline AtlasStatusline
 ---@field group integer|nil
----@field index_watcher uv.uv_fs_event_t|nil
+---@field watcher AtlasDiffWatcher|nil
 local Viewer = {}
 Viewer.__index = Viewer
 
@@ -150,8 +150,8 @@ function Viewer:close(reason)
 	if self.group then
 		vim.api.nvim_del_augroup_by_id(self.group)
 	end
-	if self.index_watcher then
-		self.index_watcher:close()
+	if self.watcher then
+		self.watcher:dispose()
 	end
 
 	viewers[self.renderer.tabpage] = nil
@@ -740,45 +740,6 @@ local function setup_autocmds(viewer)
 	})
 end
 
----@param viewer AtlasDiffViewer
-local function setup_live_reload(viewer)
-	local tabpage = viewer.renderer.tabpage
-	local pending = false
-	local function reload()
-		if pending or vim.api.nvim_get_current_tabpage() ~= tabpage then
-			return
-		end
-		pending = true
-		vim.defer_fn(function()
-			pending = false
-			if not viewer.session.closed then
-				viewer:reload_files()
-			end
-		end, 100)
-	end
-
-	vim.api.nvim_create_autocmd({ "BufWritePost", "TabEnter", "FocusGained", "FileChangedShellPost" }, {
-		group = viewer.group,
-		callback = reload,
-	})
-
-	git.run({ "rev-parse", "--absolute-git-dir" }, { cwd = viewer.session.range.root }, function(result)
-		if result.code ~= 0 or viewer.session.closed then
-			return
-		end
-		local watcher = vim.uv.new_fs_event()
-		if not watcher then
-			return
-		end
-		watcher:start(vim.trim(result.stdout), {}, function(_, filename)
-			if filename == "index" then
-				vim.schedule(reload)
-			end
-		end)
-		viewer.index_watcher = watcher
-	end)
-end
-
 function Viewer:reload()
 	require("atlas.pulls.diff").reopen(self.session)
 	self:close("refresh")
@@ -1077,7 +1038,7 @@ local function setup(viewer, initial)
 
 	setup_autocmds(viewer)
 	if session.source.kind == "worktree" then
-		setup_live_reload(viewer)
+		viewer.watcher = watcher.new(viewer)
 	end
 	keymaps.setup(viewer)
 
