@@ -349,6 +349,18 @@ M.register({
 	run = function()
 		vim.cmd("botright split " .. vim.fn.fnameescape(require("atlas.core.logger").path))
 		vim.cmd.normal({ args = { "G" }, bang = true })
+
+		local close = require("atlas.core.keymaps").resolve("ui.close")
+		if close then
+			for _, key in ipairs(close.key) do
+				vim.keymap.set(
+					"n",
+					key,
+					"<cmd>close<CR>",
+					{ buffer = true, silent = true, nowait = true, desc = close.desc }
+				)
+			end
+		end
 	end,
 })
 
