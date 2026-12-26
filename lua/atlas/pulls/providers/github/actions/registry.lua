@@ -12,6 +12,7 @@ local actions = require("atlas.pulls.actions")
 local icons = require("atlas.ui.shared.icons")
 local notify = require("atlas.core.notify")
 local cli = require("atlas.providers.github.client")
+local config = require("atlas.config")
 local picker = require("atlas.ui.picker")
 local pullrequests = require("atlas.pulls.providers.github.api.pullrequests")
 local users_api = require("atlas.providers.github.users")
@@ -283,21 +284,23 @@ local function select_repository(opts)
 				return
 			end
 
-			return cli.gh({ "search", "repos", query, "--json", "fullName", "--limit", "20" }, function(result, err)
-				if err then
-					fetch_done(nil, tostring(err))
-					return
-				end
+			return cli.request_cached("repo-search:" .. query, config.cache_ttl("projects"), function(done)
+				return cli.gh({ "search", "repos", query, "--json", "fullName", "--limit", "20" }, function(result, err)
+					if err then
+						done(nil, tostring(err))
+						return
+					end
 
-				local items = {}
-				for _, repo in ipairs(result) do
-					table.insert(items, { id = repo.fullName, label = repo.fullName, repo = repo.fullName })
-				end
-				fetch_done(items, nil)
-			end, {
-				action = "Search repositories",
-				query = query,
-			})
+					local items = {}
+					for _, repo in ipairs(result) do
+						table.insert(items, { id = repo.fullName, label = repo.fullName, repo = repo.fullName })
+					end
+					done(items, nil)
+				end, {
+					action = "Search repositories",
+					query = query,
+				})
+			end, fetch_done, { silent_updates = true })
 		end,
 		on_select = function(item)
 			opts.on_select(item.repo)

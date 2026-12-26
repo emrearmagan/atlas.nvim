@@ -122,7 +122,7 @@ local function load(state, force_refresh)
 				end
 			end
 		end
-	end)
+	end, { multi = true })
 end
 
 ---@param state RepositoryIssues

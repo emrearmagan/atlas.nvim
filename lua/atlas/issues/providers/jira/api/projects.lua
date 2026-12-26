@@ -4,6 +4,7 @@ local service = require("atlas.providers.jira.client")
 local normalizer = require("atlas.issues.providers.jira.api.mapper")
 local url_encode = require("atlas.core.utils").url_encode
 local json = require("atlas.core.json")
+local config = require("atlas.config")
 
 ---@param project string Project ID or key.
 ---@param callback fun(statuses: JiraIssueStatus[]|nil, err: string|nil)
@@ -40,100 +41,115 @@ function M.get_statuses(project, callback)
 	end, { action = "Fetch project statuses", project = project })
 end
 
----@param opts { maxResults?: integer, total?: integer, status?: string, query?: string, action?: "view"|"browse"|"edit"|"create" }|nil
+---@param opts { maxResults?: integer, total?: integer, status?: string, query?: string, action?: "view"|"browse"|"edit"|"create", force_refresh?: boolean }|nil
 ---@param callback fun(projects: JiraIssueProject[]|nil, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
+---@return { cancel: fun() }|nil
 function M.get_projects(opts, callback)
 	opts = opts or {}
 	local max_results = math.max(1, tonumber(opts.maxResults) or 20)
-	local total_pages = math.max(1, tonumber(opts.total) or 1)
+	local total = tonumber(opts.total)
+	local total_pages = total and math.max(1, total) or 1
 	local status = tostring(opts.status or "live")
 	local query = opts.query or ""
+	local cache_key = string.format(
+		"projects:v1:%s:%s:%d:%s:%s",
+		status,
+		query,
+		max_results,
+		total == math.huge and "all" or tostring(total_pages),
+		tostring(opts.action or "")
+	)
 
-	local projects = {}
-	local pages_loaded = 0
-	local active_handle = nil
-	local cancelled = false
+	return service.request_cached(cache_key, config.cache_ttl("projects"), function(done)
+		local projects = {}
+		local pages_loaded = 0
+		local active_handle = nil
+		local cancelled = false
 
-	local function cancel_all()
-		cancelled = true
-		if active_handle and active_handle.cancel then
-			active_handle.cancel()
-		end
-	end
-
-	local function fetch_page(start_at)
-		if cancelled then
-			return
-		end
-		local is_server = service.is_server()
-		local path = is_server and "/project" or "/project/search"
-		local endpoint
-		if is_server then
-			endpoint = path
-		else
-			endpoint =
-				string.format("%s?maxResults=%d&startAt=%d&status=%s", path, max_results, start_at, url_encode(status))
-			if query ~= "" then
-				endpoint = endpoint .. "&query=" .. url_encode(query)
-			end
-			if opts.action then
-				endpoint = endpoint .. "&action=" .. opts.action
+		local function cancel_all()
+			cancelled = true
+			if active_handle and active_handle.cancel then
+				active_handle.cancel()
 			end
 		end
 
-		active_handle = service.request("GET", endpoint, nil, function(result, err)
+		local function fetch_page(start_at)
 			if cancelled then
 				return
 			end
-
-			if err or not result then
-				callback(nil, err or "Empty response")
-				return
-			end
-
-			-- Handle differences in response structure between API versions
-			local normalized = result
-			if path == "/project" then
-				local items = result
-				normalized = {
-					values = items,
-					isLast = true,
-					startAt = 0,
-					maxResults = #items,
-				}
-			end
-
-			for _, raw in ipairs(normalized.values or {}) do
-				local project = normalizer.to_project(raw)
-				if project then
-					table.insert(projects, project)
+			local is_server = service.is_server()
+			local path = is_server and "/project" or "/project/search"
+			local endpoint
+			if is_server then
+				endpoint = path
+			else
+				endpoint = string.format(
+					"%s?maxResults=%d&startAt=%d&status=%s",
+					path,
+					max_results,
+					start_at,
+					url_encode(status)
+				)
+				if query ~= "" then
+					endpoint = endpoint .. "&query=" .. url_encode(query)
+				end
+				if opts.action then
+					endpoint = endpoint .. "&action=" .. opts.action
 				end
 			end
 
-			pages_loaded = pages_loaded + 1
-			if normalized.isLast == true or pages_loaded >= total_pages then
-				callback(projects, nil)
-				return
-			end
+			active_handle = service.request("GET", endpoint, nil, function(result, err)
+				if cancelled then
+					return
+				end
 
-			local next_start = tonumber(normalized.startAt) or start_at
-			fetch_page(next_start + max_results)
-		end, {
-			action = "Fetch projects",
-			status = status,
-			query = query,
-			max_results = max_results,
-			start_at = start_at,
-		})
-	end
+				if err or not result then
+					done(nil, err or "Empty response")
+					return
+				end
 
-	fetch_page(0)
+				-- Handle differences in response structure between API versions
+				local normalized = result
+				if path == "/project" then
+					local items = result
+					normalized = {
+						values = items,
+						isLast = true,
+						startAt = 0,
+						maxResults = #items,
+					}
+				end
 
-	return {
-		job_id = active_handle and active_handle.job_id or -1,
-		cancel = cancel_all,
-	}
+				for _, raw in ipairs(normalized.values or {}) do
+					local project = normalizer.to_project(raw)
+					if project then
+						table.insert(projects, project)
+					end
+				end
+
+				pages_loaded = pages_loaded + 1
+				if normalized.isLast == true or pages_loaded >= total_pages then
+					done(projects, nil)
+					return
+				end
+
+				local next_start = tonumber(normalized.startAt) or start_at
+				fetch_page(next_start + max_results)
+			end, {
+				action = "Fetch projects",
+				status = status,
+				query = query,
+				max_results = max_results,
+				start_at = start_at,
+			})
+		end
+
+		fetch_page(0)
+
+		return {
+			cancel = cancel_all,
+		}
+	end, callback, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 return M

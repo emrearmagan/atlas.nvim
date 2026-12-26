@@ -186,12 +186,17 @@
 ---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
 ---@field completion string[]|nil Filetypes that get reference and mention completions, e.g. { "gitcommit", "markdown" } (default: {})
 
+---@class AtlasCacheTtlsConfig
+---@field projects number|nil Seconds selection lists stay fresh (default: 86400)
+---@field details number|nil Seconds item details stay fresh (default: 60)
+
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
 ---@field buffer AtlasBufferConfig|nil
 ---@field providers AtlasProvidersConfig|nil
 ---@field pulls AtlasPullsConfig|nil
 ---@field issues AtlasIssuesConfig|nil
+---@field cache_ttls AtlasCacheTtlsConfig|nil
 ---@field keymaps AtlasKeymapsConfig|nil  -- see core/keymaps.lua for type
 
 local M = {}
@@ -210,6 +215,10 @@ local defaults = {
 		listed = false,
 		notes = false,
 		completion = {},
+	},
+	cache_ttls = {
+		projects = 86400,
+		details = 60,
 	},
 	pulls = {
 		git_transport = "https",
@@ -498,6 +507,21 @@ function M.provider_options(id)
 	local providers = type(M.options.providers) == "table" and M.options.providers or nil
 	local options = providers and providers[id] or nil
 	return type(options) == "table" and options or nil
+end
+
+---Returns the freshness window for a cache class.
+---@param class "projects"|"details"
+---@return number
+function M.cache_ttl(class)
+	local ttls = type(M.options.cache_ttls) == "table" and M.options.cache_ttls or {}
+	local value = tonumber(ttls[class])
+	if value ~= nil then
+		return value
+	end
+	if class == "details" then
+		return 60
+	end
+	return 86400
 end
 
 ---@param id AtlasProviderId

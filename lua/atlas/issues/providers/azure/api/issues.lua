@@ -27,21 +27,15 @@ local LIST_FIELDS = {
 ---@return { cancel: fun() }|nil
 local function get(endpoint, opts, on_done)
 	local cache_key = "issues:" .. endpoint
-	if not opts.force_refresh then
-		local cached, found = service.get_cache(cache_key)
-		if found then
-			on_done(cached, nil)
-			return nil
-		end
-	end
-	return service.request("GET", endpoint, nil, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
-		service.set_cache(cache_key, result)
-		on_done(result, nil)
-	end, { action = "Fetch work items" })
+	return service.request_cached(cache_key, nil, function(done)
+		return service.request("GET", endpoint, nil, function(result, err)
+			if err then
+				done(nil, err)
+				return
+			end
+			done(result, nil)
+		end, { action = "Fetch work items" })
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param ids integer[]
@@ -88,25 +82,19 @@ end
 local function query(view, opts, on_done)
 	local endpoint = (view.project and "/" .. service.url_encode(view.project) or "") .. "/_apis/wit/wiql"
 	local cache_key = "issues:query:" .. endpoint .. ":" .. view.search
-	if not opts.force_refresh then
-		local cached, found = service.get_cache(cache_key)
-		if found then
-			on_done(cached, nil)
-			return nil
-		end
-	end
-	return service.request("POST", endpoint, { query = view.search }, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
-		if result.queryType ~= "flat" then
-			on_done(nil, "Azure issue views require a flat WIQL query")
-			return
-		end
-		service.set_cache(cache_key, result)
-		on_done(result, nil)
-	end, { action = "Query work items" })
+	return service.request_cached(cache_key, nil, function(done)
+		return service.request("POST", endpoint, { query = view.search }, function(result, err)
+			if err then
+				done(nil, err)
+				return
+			end
+			if result.queryType ~= "flat" then
+				done(nil, "Azure issue views require a flat WIQL query")
+				return
+			end
+			done(result, nil)
+		end, { action = "Query work items" })
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param view AtlasAzureIssuesViewConfig

@@ -5,6 +5,7 @@ local config = require("atlas.config")
 local logger = require("atlas.core.logger")
 local http = require("atlas.core.http")
 local memory_cache = require("atlas.core.memory_cache")
+local swr = require("atlas.core.swr")
 
 local API_BASE = "https://api.bitbucket.org/2.0"
 
@@ -135,6 +136,29 @@ function M.clear_cache()
 	cache.clear_prefix(cache_key(""))
 end
 
+---Fetches through the stale-while-revalidate helper.
+---`on_done` may fire twice: once with a cached copy, then again with fresh data.
+---With `silent_updates` it fires at most once and the refresh only updates the store.
+---@param key string Cache key without the provider prefix.
+---@param ttl number|nil Seconds the copy stays fresh. Zero or less disables caching. Defaults to the provider cache_ttl.
+---@param run_request fun(done: fun(value: any|nil, err: string|nil)): { cancel: fun() }|nil Starts one request.
+---@param on_done fun(value: any|nil, err: string|nil)
+---@param opts { force_refresh?: boolean, silent_updates?: boolean }|nil
+---@return { cancel: fun() }
+function M.request_cached(key, ttl, run_request, on_done, opts)
+	opts = opts or {}
+	ttl = ttl or cache_ttl()
+	local callbacks = swr.callbacks(on_done)
+	return swr.fetch(cache_key(key), {
+		ttl = ttl,
+		fetch = run_request,
+		on_data = callbacks.on_data,
+		on_error = callbacks.on_error,
+		force_refresh = opts.force_refresh,
+		silent_updates = opts.silent_updates,
+	})
+end
+
 ---@param result table
 ---@return string|nil
 local function api_error_message(result)
@@ -208,7 +232,8 @@ function M.request(method, url, data, callback, ctx)
 			return
 		end
 
-		if method ~= "GET" then
+		if method ~= "GET" and not url:find("/pullrequests/", 1, true) then
+			-- Pull request writes affect no cached reads. Everything else clears.
 			M.clear_cache()
 		end
 		callback(result, nil)
@@ -282,7 +307,8 @@ function M.request_text(method, url, headers, callback, ctx)
 			return
 		end
 
-		if method ~= "GET" then
+		if method ~= "GET" and not url:find("/pullrequests/", 1, true) then
+			-- Pull request writes affect no cached reads. Everything else clears.
 			M.clear_cache()
 		end
 		callback(text, nil, status)

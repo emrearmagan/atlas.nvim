@@ -1,0 +1,26 @@
+describe("core.cache_keys", function()
+	local keys = require("atlas.core.cache_keys")
+
+	it("builds a class prefix with and without a host", function()
+		assert.are.equal("jira:projects:", keys.class_prefix("jira", nil, "projects"))
+		assert.are.equal("github:github.com:pr:", keys.class_prefix("github", "github.com", "pr"))
+	end)
+
+	it("builds a resource prefix", function()
+		assert.are.equal("github:github.com:pr:42:", keys.resource_prefix("github", "github.com", "pr", "42"))
+		assert.are.equal("jira:issue:PROJ-1:", keys.resource_prefix("jira", nil, "issue", "PROJ-1"))
+	end)
+
+	it("keeps empty resource ids out of the prefix", function()
+		assert.are.equal("azure:projects:", keys.resource_prefix("azure", nil, "projects", ""))
+		assert.are.equal("azure:projects:", keys.resource_prefix("azure", nil, "projects", nil))
+	end)
+
+	it("matches keys by prefix", function()
+		local prefix = keys.resource_prefix("github", "github.com", "pr", "42")
+		assert.is_true(keys.matches("github:github.com:pr:42:details", prefix))
+		assert.is_true(keys.matches("github:github.com:pr:42:comments", prefix))
+		assert.is_false(keys.matches("github:github.com:pr:421:details", prefix))
+		assert.is_false(keys.matches("github:github.com:pr:4:details", prefix))
+	end)
+end)
