@@ -1073,7 +1073,7 @@ These `User` events fire after setup or cleanup completes:
         first_item              = "gg",
         last_item               = "G",
         select                  = { "<CR>", "o" },
-        submit                  = "<C-s>",
+        submit                  = "<C-s>", -- :wq and ZZ also submit
         delete                  = "dd",
         comments = {
           add              = { "a", "i" },

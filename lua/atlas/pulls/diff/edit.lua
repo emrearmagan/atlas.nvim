@@ -336,6 +336,7 @@ local function open_commit(viewer, changes)
 			vim.keymap.set(mapping.modes, lhs, mapping.callback, { buffer = buf, nowait = true, silent = true })
 		end
 	end
+	keymaps.submit_commands(buf, submit)
 end
 
 ---@param viewer AtlasDiffViewer

@@ -322,6 +322,7 @@ function M.open(opts)
 			save_and_close()
 		end, { buffer = buf, silent = true, nowait = true })
 	end
+	keymaps.submit_commands(buf, save_and_close)
 
 	for _, action in ipairs(opts.actions or {}) do
 		vim.keymap.set(action.mode or "n", action.key, function()
