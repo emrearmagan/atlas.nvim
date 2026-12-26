@@ -1116,6 +1116,7 @@ pulls = {
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.|add]` - Inspect notes; `.` shows the current repository's notes; `add` adds a note of your branch to the current line, or to the selected lines with `:'<,'>Atlas notes add`
 - `:Atlas export notes|comments` - Copy the open notes or review comments of the open review as a Markdown list; without a review, `notes` uses the current branch
+- `:Atlas quickfix` - Fill the quickfix list with the open review comments of the current branch's pull request and your open notes on the branch
 - `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
 - `:Atlas logs` - Open the Atlas log file (on Neovim 0.13+ also `:log atlas`)

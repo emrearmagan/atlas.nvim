@@ -1005,6 +1005,10 @@ the current layout and return the ones to show. >lua
         Copy the open notes or review comments of the open review as a
         Markdown list. Without a review, `notes` uses the current branch.
 
+:Atlas quickfix
+        Fill the quickfix list with the open review comments of the current
+        branch's pull request and your open notes on the branch.
+
 :Atlas auth [provider|logout provider]
         Sign in to a provider with OAuth, show the current status, or delete
         the stored token.
