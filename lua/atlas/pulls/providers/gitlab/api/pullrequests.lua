@@ -45,6 +45,11 @@ fragment MergeRequestFields on MergeRequest {
 }
 ]]
 
+-- GitLab scores a connection with `first: N` as its base cost times
+-- `1 + N * 0.05` when the `iids` argument holds up to 100 entries. The `iids`
+-- argument already bounds the result set, so `first` must match the number of
+-- requested merge requests. A fixed `first: 100` scores 253, which is above
+-- the limit of 250, and the server then rejects the query.
 local MR_SUMMARIES_QUERY = [[
 query($path:ID!,$iids:[String!]!,$first:Int!){
   project(fullPath:$path){
@@ -54,6 +59,11 @@ query($path:ID!,$iids:[String!]!,$first:Int!){
   }
 }
 ]] .. MR_FIELDS
+
+-- The largest number of merge requests to send in one query. A group of 50
+-- scores 150, which stays under the limit of 250 for an authenticated request
+-- and under the limit of 200 for an anonymous request.
+local MR_SUMMARIES_BATCH_SIZE = 50
 
 local SCOPES = {
 	assigned_to_me = { connection = "assignedMergeRequests", filter = "assigneeUsername" },
@@ -282,6 +292,62 @@ function M.fetch_states(view, api_states, opts, on_done)
 	return scope
 end
 
+---@param path string Project path.
+---@param iids integer[] Merge request ids, sorted.
+---@param on_done fun(pulls: PullRequest[], err: string|nil)
+local function fetch_summaries(path, iids, on_done)
+	local batches = {}
+	for start = 1, #iids, MR_SUMMARIES_BATCH_SIZE do
+		local last = math.min(start + MR_SUMMARIES_BATCH_SIZE - 1, #iids)
+		table.insert(batches, { start = start, stop = last })
+	end
+
+	local pulls = {}
+	local requests = request_scope.new()
+	local pending = #batches
+	local err
+
+	for _, batch in ipairs(batches) do
+		local batch_iids = {}
+		for index = batch.start, batch.stop do
+			table.insert(batch_iids, tostring(iids[index]))
+		end
+		requests.run(function(done)
+			return service.graphql(
+				MR_SUMMARIES_QUERY,
+				{ path = path, iids = batch_iids, first = #batch_iids },
+				function(result, request_err)
+					if request_err then
+						done(nil, request_err)
+						return
+					end
+					local project = json.nilify(json.safe_table(result).project)
+					local nodes = project and json.nilify(json.safe_table(json.safe_table(project).mergeRequests).nodes)
+					if nodes == nil then
+						done(nil, "Project or merge requests not found")
+						return
+					end
+					done(mapper.to_pull_requests(nodes), nil)
+				end,
+				{
+					action = "Fetch MR summaries",
+					project_path = path,
+					count = #batch_iids,
+				}
+			)
+		end, function(result, request_err)
+			err = err or request_err
+			vim.list_extend(pulls, result or {})
+			pending = pending - 1
+			if pending == 0 then
+				on_done(pulls, err)
+			end
+		end)
+	end
+
+	return requests
+end
+
 ---@param refs PullRequestRef[]
 ---@param opts PullsFetchOpts|nil
 ---@param on_done fun(pulls: PullRequest[], err: string|nil)
@@ -308,7 +374,6 @@ function M.fetch_by_refs(refs, opts, on_done)
 	local starts = {}
 	for path, iids in pairs(iids_by_project) do
 		starts[path] = function(done)
-			local string_iids = vim.tbl_map(tostring, iids)
 			table.sort(iids)
 			local cache_key = string.format("gitlab_pulls:refs:%s!%s", path, table.concat(iids, ","))
 			if not opts.force_refresh then
@@ -318,26 +383,14 @@ function M.fetch_by_refs(refs, opts, on_done)
 					return nil
 				end
 			end
-			local variables = { path = path, iids = string_iids, first = #iids }
-			return service.graphql(MR_SUMMARIES_QUERY, variables, function(result, err)
+			return fetch_summaries(path, iids, function(pulls, err)
 				if err then
 					done(nil, err)
 					return
 				end
-				local project = json.nilify(json.safe_table(result).project)
-				local nodes = project and json.nilify(json.safe_table(json.safe_table(project).mergeRequests).nodes)
-				if nodes == nil then
-					done(nil, "Project or merge requests not found")
-					return
-				end
-				local pulls = mapper.to_pull_requests(nodes)
 				service.set_cache(cache_key, pulls)
 				done(pulls, nil)
-			end, {
-				action = "Fetch MR summaries",
-				project_path = path,
-				count = #iids,
-			})
+			end)
 		end
 	end
 
