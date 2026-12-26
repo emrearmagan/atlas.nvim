@@ -437,13 +437,9 @@ local function toggle_subscription(ctx, done)
 			return
 		end
 
-		local function unsubscribe(account_id)
-			issues_api.set_subscription(issue_key, false, account_id, finish)
-		end
-
 		local current = ctx.current_user
 		if current and (current.id or "") ~= "" then
-			unsubscribe(current.id)
+			issues_api.set_subscription(issue_key, false, current.id, finish)
 			return
 		end
 
@@ -452,7 +448,7 @@ local function toggle_subscription(ctx, done)
 				finish(nil, err or "Failed to fetch Jira user")
 				return
 			end
-			unsubscribe(user.id)
+			issues_api.set_subscription(issue_key, false, user.id, finish)
 		end)
 	end
 

@@ -23,10 +23,13 @@ local kinds = { issues = CompletionItemKind.Reference, pulls = CompletionItemKin
 ---@field filter_text string|nil
 ---@field detail string|nil
 
+---@class AtlasCompletionRequest
+---@field stale fun(): boolean
+
 ---@class AtlasCompletionSource
 ---@field triggers string[]
 ---@field format_mention? fun(user: AtlasUser): string|nil
----@field complete fun(context: AtlasCompletionContext, query: string, done: fun(items: AtlasCompletionItem[]|nil, err: string|nil)): { cancel: fun() }|nil
+---@field complete fun(context: AtlasCompletionContext, query: string, done: fun(items: AtlasCompletionItem[]|nil, err: string|nil), request?: AtlasCompletionRequest): { cancel: fun() }|nil
 
 ---@class AtlasNamedCompletionSource
 ---@field name string
@@ -182,10 +185,17 @@ function M.handle(params, done)
 		return nil
 	end
 
+	local tick = vim.api.nvim_buf_get_changedtick(buf)
+	---@type AtlasCompletionRequest
+	local request = {
+		stale = function()
+			return not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_changedtick(buf) ~= tick
+		end,
+	}
 	local starts = {}
 	for index, match in ipairs(matches) do
 		starts[tostring(index)] = function(callback)
-			return match.source.complete(state.context, match.query, callback)
+			return match.source.complete(state.context, match.query, callback, request)
 		end
 	end
 	local scope = requests.new()

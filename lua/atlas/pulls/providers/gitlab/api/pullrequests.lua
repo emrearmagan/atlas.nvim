@@ -46,9 +46,9 @@ fragment MergeRequestFields on MergeRequest {
 ]]
 
 local MR_SUMMARIES_QUERY = [[
-query($path:ID!,$iids:[String!]!){
+query($path:ID!,$iids:[String!]!,$first:Int!){
   project(fullPath:$path){
-    mergeRequests(iids:$iids,first:100){
+    mergeRequests(iids:$iids,first:$first){
       nodes{...MergeRequestFields}
     }
   }
@@ -318,7 +318,8 @@ function M.fetch_by_refs(refs, opts, on_done)
 					return nil
 				end
 			end
-			return service.graphql(MR_SUMMARIES_QUERY, { path = path, iids = string_iids }, function(result, err)
+			local variables = { path = path, iids = string_iids, first = #iids }
+			return service.graphql(MR_SUMMARIES_QUERY, variables, function(result, err)
 				if err then
 					done(nil, err)
 					return

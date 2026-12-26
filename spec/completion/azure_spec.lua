@@ -1,3 +1,5 @@
+local timers = require("spec.support.timers")
+
 local modules = {
 	"atlas.providers.azure.client",
 	"atlas.providers.azure.users",
@@ -38,6 +40,8 @@ describe("Azure mention completion", function()
 				requests[#requests + 1] = { method = method, endpoint = endpoint, payload = payload }
 				if endpoint:find("/_apis/wit/wiql", 1, true) then
 					done({ workItems = { { id = 42 } } })
+				elseif endpoint:match("/_apis/git/pullrequests/%d+$") then
+					done({ pullRequestId = 1234, title = "Old change", status = "abandoned", isDraft = false })
 				elseif endpoint:find("pullrequests?", 1, true) then
 					done({
 						value = {
@@ -75,9 +79,11 @@ describe("Azure mention completion", function()
 			end,
 		}
 		source = require("atlas.providers.azure.completion").users
+		timers.install()
 	end)
 
 	after_each(function()
+		timers.restore()
 		for _, name in ipairs(modules) do
 			package.loaded[name] = saved[name]
 		end
@@ -167,5 +173,52 @@ describe("Azure mention completion", function()
 			assert.equal("Azure pull request completion requires a project", err)
 		end)
 		assert.equal(2, #requests)
+	end)
+
+	local function texts(items)
+		return vim.tbl_map(function(item)
+			return item.insert_text
+		end, items)
+	end
+
+	it("searches work item titles and IDs after a delay", function()
+		local issues = require("atlas.providers.azure.completion").issues
+		local items
+		issues.complete(pr, "", function() end)
+		for index, case in ipairs({
+			{ "Login", "[System.Title] CONTAINS 'Login'" },
+			{ "42", "[System.Id] = 42" },
+		}) do
+			issues.complete(pr, case[1], function(result, err)
+				assert.is_nil(err)
+				items = result
+			end)
+			assert.equal(index, #requests)
+			timers.fire()
+			assert.same({ "#42" }, texts(items))
+			local request = requests[index + 1]
+			assert.equal("/Team%20Project/_apis/wit/wiql?$top=20", request.endpoint)
+			assert.truthy(request.payload.query:find("[System.TeamProject] = @project AND " .. case[2], 1, true))
+		end
+	end)
+
+	it("looks up pull request IDs and skips searching text", function()
+		local pulls = require("atlas.providers.azure.completion").pulls
+		local items
+		pulls.complete(pr, "", function() end)
+		pulls.complete(pr, "login", function(result)
+			items = result
+		end)
+		assert.same({ "!7", "!8" }, texts(items))
+		assert.equal(0, #timers.pending())
+
+		pulls.complete(pr, "1234", function(result)
+			items = result
+		end)
+		timers.fire()
+		assert.same({ "!1234", "!7", "!8" }, texts(items))
+		assert.equal("!1234 Old change", items[1].label)
+		assert.equal("declined_pr", items[1].icon)
+		assert.equal("/Team%20Project/_apis/git/pullrequests/1234", requests[2].endpoint)
 	end)
 end)

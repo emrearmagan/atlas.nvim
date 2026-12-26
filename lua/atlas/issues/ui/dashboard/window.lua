@@ -77,13 +77,6 @@ local function window()
 	return utils.window.valid(state.win) and state.win or nil
 end
 
----@param win integer
----@param name string
----@param value boolean|string
-local function set_option(win, name, value)
-	vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
-end
-
 ---@return integer|nil
 function M.win()
 	local win = window()
@@ -136,7 +129,7 @@ local function restore_options()
 	statusline.detach(win)
 	for name, value in pairs(state.options) do
 		if name ~= "statusline" or statusline.enabled(win) then
-			set_option(win, name, value)
+			vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
 		end
 	end
 	state.options = nil
@@ -164,7 +157,7 @@ local function configure_window()
 		winbar = "",
 		winhighlight = "Normal:Normal,NormalFloat:Normal,FloatBorder:FloatBorder,CursorLine:CursorLine",
 	}) do
-		set_option(win, name, value)
+		vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
 	end
 	M.statusline:attach(win)
 end

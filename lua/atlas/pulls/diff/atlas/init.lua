@@ -293,7 +293,7 @@ local function right_buffer(session, file)
 	if file.binary or file.status == "deleted" then
 		return nil
 	end
-	if session.source.kind == "worktree" then
+	if not session.range.head_revision then
 		return not file.staged and worktree.file_buffer(session.range.root, file.path) or nil
 	end
 	local root = session:head_worktree()
@@ -320,7 +320,7 @@ function Renderer:show_file(file, on_done)
 
 	local buf = right_buffer(session, file)
 	local new = read(file.new_blob, file.path, file.status == "deleted")
-	if buf and session.source.kind == "worktree" then
+	if buf and not session.range.head_revision then
 		-- Read your buffer instead of the disk, so unsaved edits show up too.
 		new = function(done)
 			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")

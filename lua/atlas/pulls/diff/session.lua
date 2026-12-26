@@ -178,6 +178,22 @@ local function load_files(source, root, base, head, on_done)
 	return diff.load(root, base, head, on_done)
 end
 
+-- Without a head, your branch's commits are the ones not on the base or the default branch yet. No origin/HEAD means no commits.
+---@param source AtlasDiffSource
+---@param root string
+---@param base string
+---@param head string|nil Nil for the working tree.
+---@param done fun(commits: AtlasGitCommit[]|nil, err: string|nil)
+---@return { cancel: fun() }
+local function load_commits(source, root, base, head, done)
+	if head then
+		return git.branch_commits(root, base .. ".." .. head, done)
+	end
+	return git.branch_commits(root, (source.base or "origin/HEAD") .. "..HEAD", function(commits)
+		done(commits or {})
+	end)
+end
+
 ---@param source AtlasDiffSource
 ---@param root string
 ---@param base string
@@ -219,6 +235,9 @@ function Session.new(source, root, base, head, opts, on_done)
 		starts.current_user = function(done)
 			done(edited_review.current_user)
 		end
+	elseif source.kind == "refs" then
+		-- Marks only live while the diff is open.
+		session.review_context = { reviewed_files = {}, outdated_files = {} }
 	end
 	if not edited_review then
 		starts.notes = function(done)
@@ -226,9 +245,9 @@ function Session.new(source, root, base, head, opts, on_done)
 		end
 	end
 
-	if head then
+	if head or not edited_review then
 		starts.commits = function(done)
-			return git.branch_commits(root, base .. ".." .. head, done)
+			return load_commits(source, root, base, head, done)
 		end
 	end
 	starts.diff = function(done)
@@ -315,7 +334,9 @@ function Session:set_reviewed(files, reviewed)
 	end
 
 	local pr = self.source.pr
-	---@cast pr PullRequest
+	if not pr then
+		return
+	end
 	local provider = self.provider
 	---@cast provider PullsProvider
 	local reviews = provider.capabilities.reviews
@@ -425,15 +446,27 @@ function Session:reload_files(on_done)
 		load(range.base_revision)
 		return
 	end
-	-- The base can move while the diff is open, e.g. after a commit.
-	self.requests.run(function(done)
-		return git.resolve_commit(range.root, source.base or "HEAD", done)
-	end, function(base, err)
+
+	-- The base and your commits can change while the diff is open, e.g. after a commit.
+	local starts = {
+		base = function(done)
+			return git.resolve_commit(range.root, source.base or "HEAD", done)
+		end,
+	}
+	if not source.edit then
+		starts.commits = function(done)
+			return load_commits(source, range.root, range.base_revision, range.head_revision, done)
+		end
+	end
+
+	self.requests.all(starts, function(values, errors)
+		local base = values.base
 		if not base then
-			notify.error("Unable to load changed files\n\n" .. err, { vim_notify = true })
+			notify.error("Unable to load changed files\n\n" .. errors.base, { vim_notify = true })
 			return
 		end
 		range.base_revision = base
+		self.commits = values.commits or self.commits
 		load(base)
 	end)
 end
@@ -462,22 +495,24 @@ end
 ---@param on_done fun()
 function Session:show_commits(from, to, on_done)
 	local full_range = self.full_range
-	local base, head = full_range.base_revision, full_range.head_revision
-	local starts = {}
-	if from and to then
-		base, head = from.hash .. "^", to.hash
-		starts.base_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.base_revision, base, done)
-		end
-		starts.head_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.head_revision, head, done)
-		end
-	end
-	starts.diff = function(done)
-		return diff.load(full_range.root, base, head, done)
+	if not from or not to then
+		self.range = full_range
+		self:reload_files(on_done)
+		return
 	end
 
-	self.requests.all(starts, function(values, errors)
+	local base, head = from.hash .. "^", to.hash
+	self.requests.all({
+		base_hunks = function(done)
+			return diff.hunks(full_range.root, full_range.base_revision, base, done)
+		end,
+		head_hunks = function(done)
+			return diff.hunks(full_range.root, full_range.head_revision, head, done)
+		end,
+		diff = function(done)
+			return diff.load(full_range.root, base, head, done)
+		end,
+	}, function(values, errors)
 		local result = values.diff
 		local _, err = next(errors)
 		if not result or err then
@@ -489,9 +524,9 @@ function Session:show_commits(from, to, on_done)
 			return
 		end
 
-		self.range = from and to and result.range or full_range
+		self.range = result.range
 		self.files = result.files
-		self.hunks = from and to and { base = values.base_hunks, head = values.head_hunks } or nil
+		self.hunks = { base = values.base_hunks, head = values.head_hunks }
 		on_done()
 	end)
 end

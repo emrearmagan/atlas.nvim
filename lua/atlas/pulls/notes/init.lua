@@ -197,11 +197,6 @@ local function normalize_note(value)
 		nil
 end
 
----@return string
-local function now()
-	return os.date("!%Y-%m-%dT%H:%M:%SZ")
-end
-
 ---@param value any
 ---@param expected AtlasStorageTarget|nil
 ---@return AtlasNotesDocument|nil, string|nil
@@ -404,7 +399,7 @@ end
 ---@return AtlasNote|nil, string|nil
 function M.add(target, input)
 	return change(target, function(document)
-		local timestamp = now()
+		local timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
 		local note, note_error = normalize_note(vim.tbl_extend("force", input, {
 			id = "note_" .. vim.fn.sha256(timestamp .. tostring(vim.uv.hrtime())):sub(1, 16),
 			created_at = timestamp,
@@ -435,7 +430,7 @@ function M.update(target, id, patch)
 					type = patch.type or note.type,
 					resolved = note.resolved,
 					created_at = note.created_at,
-					updated_at = now(),
+					updated_at = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 					context = note.context,
 				}
 				if patch.resolved ~= nil then

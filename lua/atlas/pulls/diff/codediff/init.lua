@@ -163,7 +163,7 @@ end
 ---@param on_done fun(err?: string)
 function Renderer:show_file(file, on_done)
 	-- CodeDiff keeps the working tree side up to date itself, so a reload only needs a new diff for new blobs.
-	local working_tree = self.session.source.kind == "worktree"
+	local working_tree = not self.session.range.head_revision
 	if working_tree and self.current_file and same_file(self.current_file, file) then
 		self.on_file(file)
 		self.on_done = on_done

@@ -3,6 +3,7 @@ local help = require("atlas.ui.popups.help")
 local icons = require("atlas.ui.shared.icons")
 local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
+local prompt = require("atlas.ui.prompt")
 local renderer = require("atlas.pulls.notes.ui.renderer")
 local resolver = require("atlas.core.keymaps")
 local utils = require("atlas.ui.shared.utils")
@@ -212,12 +213,7 @@ local function delete_notes()
 		return
 	end
 
-	local prompt = #selected == 1 and "Delete note? [y/N]: " or string.format("Delete %d notes? [y/N]: ", #selected)
-	vim.ui.input({ prompt = prompt }, function(answer)
-		answer = vim.trim(tostring(answer or "")):lower()
-		if answer ~= "y" and answer ~= "yes" then
-			return
-		end
+	prompt.confirm(#selected == 1 and "Delete note?" or string.format("Delete %d notes?", #selected), function()
 		for _, item in ipairs(selected) do
 			local deleted, err = notes.delete(item.target, item.note.id)
 			if not deleted then
@@ -335,11 +331,7 @@ function M.open(filter)
 end
 
 function M.clear_all()
-	vim.ui.input({ prompt = "Delete all review notes? [y/N]: " }, function(answer)
-		answer = vim.trim(tostring(answer or "")):lower()
-		if answer ~= "y" and answer ~= "yes" then
-			return
-		end
+	prompt.confirm("Delete all review notes?", function()
 		local cleared, err = notes.clear_all()
 		if not cleared then
 			notify.error(err or "Unable to delete notes", { vim_notify = true })
