@@ -706,7 +706,9 @@ function Explorer.new(opts)
 
 			state.cursor_row = row
 			local file = state:current_file()
-			if state.options.preview and file and file ~= state.selected then
+			local mode = vim.fn.mode()
+			local visual = mode == "v" or mode == "V" or mode == vim.keycode("<C-v>")
+			if state.options.preview and not visual and file and file ~= state.selected then
 				state.on_select(file)
 			end
 		end,
