@@ -309,6 +309,32 @@ done(true, "Checks passed")
 
 </details>
 
+### Kimchi integration
+
+[Kimchi.nvim](https://github.com/castai/kimchi-nvim) users can ask the Kimchi harness about a pull
+request from inside Atlas. Enable it in the atlas config:
+
+```lua
+integrations = {
+  kimchi = {
+    enabled = true,
+    file_key = "<leader>okA", -- ask about the file shown in the diff view
+    mr_key = "<leader>okM", -- ask about the whole pull request
+  },
+},
+```
+
+This adds two entries to the action picker ("Ask Kimchi about this MR" and "Ask Kimchi about
+current file") and, when keys are set, two custom keymaps that work in the dashboard, the pull
+request detail view and the diff view. In the diff view, pressing the file key in visual mode asks
+about the selected lines instead: the payload carries the marked code, its old/new line range and
+the diff hunks containing the selection.
+
+The action sends the pull request header, the changed file
+list and a unified diff to the Kimchi terminal as a bracketed paste. It never submits, so you can
+type your question and press Enter. Large diffs are capped at 1500 lines with a truncation notice.
+kimchi.nvim is only required at send time; without it Atlas shows an error.
+
 ### Create PRs and Issues
 
 <p align="center">

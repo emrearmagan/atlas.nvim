@@ -745,6 +745,8 @@ function M.run_custom(callback, context, on_done)
 	end
 
 	shared.buf = vim.api.nvim_get_current_buf()
+	shared.session = context.session
+	shared.viewer = context.viewer
 	return callback(shared, function(result, err)
 		finish(context.session, on_done, result, err)
 	end)

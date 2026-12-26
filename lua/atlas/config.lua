@@ -186,6 +186,14 @@
 ---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
 ---@field completion string[]|nil Filetypes that get reference and mention completions, e.g. { "gitcommit", "markdown" } (default: {})
 
+---@class AtlasKimchiIntegrationConfig
+---@field enabled? boolean Register the "Ask Kimchi" actions and keymaps (default: false)
+---@field file_key? string|false Keymap to ask Kimchi about the file shown in the diff view
+---@field mr_key? string|false Keymap to ask Kimchi about the whole pull request
+
+---@class AtlasIntegrationsConfig
+---@field kimchi AtlasKimchiIntegrationConfig|nil
+
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
 ---@field buffer AtlasBufferConfig|nil
@@ -193,6 +201,7 @@
 ---@field pulls AtlasPullsConfig|nil
 ---@field issues AtlasIssuesConfig|nil
 ---@field keymaps AtlasKeymapsConfig|nil  -- see core/keymaps.lua for type
+---@field integrations AtlasIntegrationsConfig|nil
 
 local M = {}
 
@@ -459,6 +468,13 @@ local defaults = {
 			templates = "gT",
 			delete_template = "<C-d>",
 			paste_image = "gp",
+		},
+	},
+	integrations = {
+		kimchi = {
+			enabled = false,
+			file_key = nil,
+			mr_key = nil,
 		},
 	},
 }
