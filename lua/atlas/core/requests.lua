@@ -1,7 +1,7 @@
 local M = {}
 
 ---@class AtlasRequestScope
----@field run fun(start: fun(done: fun(...: any)): ({ cancel: fun() }|nil), on_done: fun(...: any)): ({ cancel: fun() }|nil)
+---@field run fun(start: fun(done: fun(...: any)): ({ cancel: fun() }|nil), on_done: fun(...: any), opts?: { multi?: boolean }): ({ cancel: fun() }|nil)
 ---@field all fun(starts: table<string, fun(done: fun(value: any, err: string|nil)): { cancel: fun() }|nil>, on_done: fun(values: table<string, any>, errors: table<string, string>))
 ---@field cancel fun()
 
@@ -11,19 +11,22 @@ function M.new()
 	local cancelled = false
 	local scope = {}
 
-	function scope.run(start, on_done)
+	function scope.run(start, on_done, opts)
 		if cancelled then
 			return nil
 		end
+		local multi = opts ~= nil and opts.multi == true
 		local finished = false
 		local handle
 		handle = start(function(...)
-			if cancelled or finished then
+			if cancelled or (finished and not multi) then
 				return
 			end
-			finished = true
-			if handle then
-				handles[handle] = nil
+			if not multi then
+				finished = true
+				if handle then
+					handles[handle] = nil
+				end
 			end
 			on_done(...)
 		end)

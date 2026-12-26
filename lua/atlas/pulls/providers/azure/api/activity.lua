@@ -1,5 +1,6 @@
 local M = {}
 
+local config = require("atlas.config")
 local request_scope = require("atlas.core.requests")
 local service = require("atlas.providers.azure.client")
 local mapper = require("atlas.pulls.providers.azure.api.mapper")
@@ -18,35 +19,29 @@ function M.fetch_conversation(pr, opts, on_done)
 		tostring(pr.id)
 	)
 	local cache_key = "conversation:" .. endpoint
-	if not opts.force_refresh then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
-	local scope = request_scope.new()
-	scope.all({
-		threads = function(done)
-			return service.request("GET", endpoint, nil, done, {
-				action = "Fetch pull request conversation",
-				repo = pr.repo_full_name,
-				id = pr.id,
-			})
-		end,
-		viewer = users.fetch_user,
-	}, function(values, errors)
-		if errors.threads then
-			on_done(nil, errors.threads)
-			return
-		end
-		local viewer = values.viewer and values.viewer.id
-		local conversation = mapper.to_conversation(values.threads.value, pr, viewer)
-		service.set_cache(cache_key, conversation)
-		on_done(conversation, nil)
-	end)
-	return scope
+	return service.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		local scope = request_scope.new()
+		scope.all({
+			threads = function(page_done)
+				return service.request("GET", endpoint, nil, page_done, {
+					action = "Fetch pull request conversation",
+					repo = pr.repo_full_name,
+					id = pr.id,
+				})
+			end,
+			viewer = users.fetch_user,
+		}, function(values, errors)
+			if errors.threads then
+				done(nil, errors.threads)
+				return
+			end
+			local viewer = values.viewer and values.viewer.id
+			local conversation = mapper.to_conversation(values.threads.value, pr, viewer)
+			done(conversation, nil)
+		end)
+		return scope
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 return M

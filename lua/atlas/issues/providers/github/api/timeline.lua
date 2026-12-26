@@ -1,6 +1,7 @@
 local M = {}
 
 local cli = require("atlas.providers.github.client")
+local config = require("atlas.config")
 local normalizer = require("atlas.issues.providers.github.api.mapper")
 local json = require("atlas.core.json")
 
@@ -69,65 +70,59 @@ function M.fetch_conversation(issue, opts, on_done)
 	end
 
 	local cache_key = string.format("github_issues:conversation:%s#%d", slug, number)
-	if not opts.force_refresh then
-		local cached, ok = cli.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
 	local owner, name = slug:match("^([^/]+)/(.+)$")
-	return cli.gh({
-		"api",
-		"graphql",
-		"--paginate",
-		"--slurp",
-		"-f",
-		"owner=" .. owner,
-		"-f",
-		"name=" .. name,
-		"-F",
-		"number=" .. number,
-		"-f",
-		"query=" .. TIMELINE_QUERY,
-	}, function(result, err)
-		if err or type(result) ~= "table" then
-			on_done(nil, err or "Failed to fetch issue conversation")
-			return
-		end
-
-		local author_login = issue.reporter and issue.reporter.username
-		---@type IssueConversation
-		local conversation = { comments = {}, activities = {} }
-		for index, page in ipairs(result) do
-			local raw_issue = json.safe_table(json.safe_table(json.safe_table(page.data).repository).issue)
-			-- Every page repeats the issue itself, so its description is taken from the first one.
-			if index == 1 then
-				conversation.description = normalizer.to_comment(raw_issue, author_login)
+	return cli.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		return cli.gh({
+			"api",
+			"graphql",
+			"--paginate",
+			"--slurp",
+			"-f",
+			"owner=" .. owner,
+			"-f",
+			"name=" .. name,
+			"-F",
+			"number=" .. number,
+			"-f",
+			"query=" .. TIMELINE_QUERY,
+		}, function(result, err)
+			if err or type(result) ~= "table" then
+				done(nil, err or "Failed to fetch issue conversation")
+				return
 			end
-			for _, node in ipairs(json.safe_table(json.safe_table(raw_issue.timelineItems).nodes)) do
-				if node.__typename == "IssueComment" then
-					local comment = normalizer.to_comment(node, author_login)
-					if comment then
-						table.insert(conversation.comments, comment)
-					end
-				else
-					local entry = normalizer.to_timeline_entry(node)
-					if entry then
-						table.insert(conversation.activities, entry)
+
+			local author_login = issue.reporter and issue.reporter.username
+			---@type IssueConversation
+			local conversation = { comments = {}, activities = {} }
+			for index, page in ipairs(result) do
+				local raw_issue = json.safe_table(json.safe_table(json.safe_table(page.data).repository).issue)
+				-- Every page repeats the issue itself, so its description is taken from the first one.
+				if index == 1 then
+					conversation.description = normalizer.to_comment(raw_issue, author_login)
+				end
+				for _, node in ipairs(json.safe_table(json.safe_table(raw_issue.timelineItems).nodes)) do
+					if node.__typename == "IssueComment" then
+						local comment = normalizer.to_comment(node, author_login)
+						if comment then
+							table.insert(conversation.comments, comment)
+						end
+					else
+						local entry = normalizer.to_timeline_entry(node)
+						if entry then
+							table.insert(conversation.activities, entry)
+						end
 					end
 				end
 			end
-		end
 
-		cli.set_cache(cache_key, conversation)
-		on_done(conversation, nil)
-	end, {
-		action = "Fetch issue conversation timeline",
-		slug = slug,
-		number = number,
-	})
+			done(conversation, nil)
+		end, {
+			action = "Fetch issue conversation timeline",
+			slug = slug,
+			number = number,
+		})
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 return M

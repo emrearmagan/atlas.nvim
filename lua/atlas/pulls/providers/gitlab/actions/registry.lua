@@ -12,6 +12,7 @@ local notify = require("atlas.core.notify")
 local pullrequests_api = require("atlas.pulls.providers.gitlab.api.pullrequests")
 local users_api = require("atlas.providers.gitlab.users")
 local service = require("atlas.providers.gitlab.client")
+local config = require("atlas.config")
 local gitlab_query = require("atlas.providers.gitlab.query")
 local gitlab_search = require("atlas.providers.gitlab.completion.search")
 
@@ -194,22 +195,24 @@ local function select_project(opts)
 
 			local endpoint =
 				string.format("/projects?search=%s&per_page=20&order_by=last_activity_at", service.url_encode(query))
-			return service.request("GET", endpoint, nil, function(result, err)
-				if err then
-					fetch_done(nil, tostring(err))
-					return
-				end
+			return service.request_cached("project-search:" .. query, config.cache_ttl("projects"), function(done)
+				return service.request("GET", endpoint, nil, function(result, err)
+					if err then
+						done(nil, tostring(err))
+						return
+					end
 
-				local items = {}
-				for _, project in ipairs(result) do
-					local path = project.path_with_namespace
-					table.insert(items, { id = path, label = path, project = path })
-				end
-				fetch_done(items, nil)
-			end, {
-				action = "Search projects",
-				query = query,
-			})
+					local items = {}
+					for _, project in ipairs(result) do
+						local path = project.path_with_namespace
+						table.insert(items, { id = path, label = path, project = path })
+					end
+					done(items, nil)
+				end, {
+					action = "Search projects",
+					query = query,
+				})
+			end, fetch_done, { silent_updates = true })
 		end,
 		on_select = function(item)
 			opts.on_select(item.project)

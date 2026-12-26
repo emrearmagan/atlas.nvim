@@ -7,6 +7,7 @@ local requests = require("atlas.core.requests")
 local users = require("atlas.providers.azure.users")
 local markdown = require("atlas.issues.providers.azure.markdown")
 local service = require("atlas.providers.azure.client")
+local config = require("atlas.config")
 
 local CONVERT_BATCH_SIZE = 10
 
@@ -69,82 +70,75 @@ function M.fetch_conversation(issue, opts, on_done)
 	---@cast issue AzureIssue
 	opts = opts or {}
 	local cache_key = "workitem:" .. issue.key .. ":comments"
-	if not opts.force_refresh then
-		local cached, found = service.get_cache(cache_key)
-		if found then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
-	local scope = requests.new()
-	local comments = {}
-	local function fetch_page(token)
-		local query = service.build_query({
-			["$top"] = 100,
-			["$expand"] = "reactions",
-			order = "asc",
-			continuationToken = token,
-		})
-		scope.run(function(done)
-			return service.request("GET", comments_endpoint(issue) .. query, nil, done, {
-				action = "Fetch work item comments",
-				issue_key = issue.key,
-			}, { api_version = "7.1-preview.4" })
-		end, function(result, err)
-			if err then
-				on_done(nil, err)
-				return
-			end
-			local function convert_batch(first)
-				local last = math.min(first + CONVERT_BATCH_SIZE - 1, #result.comments)
-				if first > last then
-					local next_token = json.safe_str(result.continuationToken)
-					if next_token and next_token ~= "" then
-						fetch_page(next_token)
-						return
-					end
-					local authors = {}
-					users.add_mention_name(authors, issue.reporter)
-					users.add_mention_name(authors, issue.assignee)
-					for _, comment in ipairs(comments) do
-						users.add_mention_name(authors, comment.author)
-					end
-					for _, comment in ipairs(comments) do
-						comment.body_display = users.resolve_mentions(comment.body, authors)
-					end
-					local conversation = { comments = comments, activities = {} }
-					service.set_cache(cache_key, conversation)
-					on_done(conversation, nil)
+	return service.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		local scope = requests.new()
+		local comments = {}
+		local function fetch_page(token)
+			local query = service.build_query({
+				["$top"] = 100,
+				["$expand"] = "reactions",
+				order = "asc",
+				continuationToken = token,
+			})
+			scope.run(function(page_done)
+				return service.request("GET", comments_endpoint(issue) .. query, nil, page_done, {
+					action = "Fetch work item comments",
+					issue_key = issue.key,
+				}, { api_version = "7.1-preview.4" })
+			end, function(result, err)
+				if err then
+					done(nil, err)
 					return
 				end
+				local function convert_batch(first)
+					local last = math.min(first + CONVERT_BATCH_SIZE - 1, #result.comments)
+					if first > last then
+						local next_token = json.safe_str(result.continuationToken)
+						if next_token and next_token ~= "" then
+							fetch_page(next_token)
+							return
+						end
+						local authors = {}
+						users.add_mention_name(authors, issue.reporter)
+						users.add_mention_name(authors, issue.assignee)
+						for _, comment in ipairs(comments) do
+							users.add_mention_name(authors, comment.author)
+						end
+						for _, comment in ipairs(comments) do
+							comment.body_display = users.resolve_mentions(comment.body, authors)
+						end
+						done({ comments = comments, activities = {} }, nil)
+						return
+					end
 
-				-- NOTE: This starts a Pandoc process for every HTML comment (10 at a time), which might not be the best.
-				-- Might wanna join them with a marker into one Pandoc call later.
-				local starts = {}
-				for index = first, last do
-					local raw = result.comments[index]
-					starts[index] = function(done)
-						return markdown.to_markdown(raw.text or "", raw.format, function(body, format)
-							done({ body = body, format = format })
-						end)
-					end
-				end
-				scope.all(starts, function(converted)
+					-- NOTE: This starts a Pandoc process for every HTML comment (10 at a time), which might not be the best.
+					-- Might wanna join them with a marker into one Pandoc call later.
+					local starts = {}
 					for index = first, last do
-						local comment = to_comment(result.comments[index], issue)
-						comment.body = converted[index].body
-						comment.body_format = converted[index].format
-						table.insert(comments, comment)
+						local raw = result.comments[index]
+						starts[index] = function(batch_done)
+							return markdown.to_markdown(raw.text or "", raw.format, function(body, format)
+								batch_done({ body = body, format = format })
+							end)
+						end
 					end
-					convert_batch(last + 1)
-				end)
-			end
-			convert_batch(1)
-		end)
-	end
-	fetch_page(nil)
-	return scope
+					scope.all(starts, function(converted)
+						for index = first, last do
+							local comment = to_comment(result.comments[index], issue)
+							comment.body = converted[index].body
+							comment.body_format = converted[index].format
+							table.insert(comments, comment)
+						end
+						convert_batch(last + 1)
+					end)
+				end
+				convert_batch(1)
+			end)
+		end
+		fetch_page(nil)
+		return scope
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param issue Issue

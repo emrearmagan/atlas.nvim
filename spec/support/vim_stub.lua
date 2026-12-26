@@ -11,6 +11,20 @@ local function json_encode(value)
 	elseif value_type == "number" or value_type == "boolean" then
 		return tostring(value)
 	elseif value_type == "table" then
+		local is_array = #value > 0
+		for index = 1, #value do
+			if value[index] == nil then
+				is_array = false
+				break
+			end
+		end
+		if is_array then
+			local items = {}
+			for index = 1, #value do
+				table.insert(items, json_encode(value[index]))
+			end
+			return "[" .. table.concat(items, ",") .. "]"
+		end
 		local keys = {}
 		for key in pairs(value) do
 			table.insert(keys, key)
@@ -30,6 +44,122 @@ end
 local function strchars(text)
 	local _, count = text:gsub("[^\128-\191]", "")
 	return count
+end
+
+local ESCAPES = { n = "\n", t = "\t", r = "\r", b = "\b", f = "\f" }
+
+-- Minimal JSON decoder for specs. Handles the shapes the specs encode:
+-- objects, arrays, strings, numbers, true, false, null.
+local function json_decode(raw)
+	local pos = 1
+
+	local function skip()
+		pos = raw:find("[^ \t\r\n]", pos) or #raw + 1
+	end
+
+	local function decode_string()
+		pos = pos + 1
+		local out = {}
+		while true do
+			local char = raw:sub(pos, pos)
+			if char == "" then
+				error("unterminated string")
+			end
+			if char == '"' then
+				pos = pos + 1
+				return table.concat(out)
+			end
+			if char == "\\" then
+				local next_char = raw:sub(pos + 1, pos + 1)
+				table.insert(out, ESCAPES[next_char] or next_char)
+				pos = pos + 2
+			else
+				table.insert(out, char)
+				pos = pos + 1
+			end
+		end
+	end
+
+	local function decode_number()
+		local value = raw:match("^-?%d+%.?%d*[eE]?[-+]?%d*", pos)
+		if not value then
+			error("invalid number at " .. pos)
+		end
+		pos = pos + #value
+		return tonumber(value)
+	end
+
+	local decode
+	function decode()
+		skip()
+		local char = raw:sub(pos, pos)
+		if char == "{" then
+			pos = pos + 1
+			local object = {}
+			skip()
+			if raw:sub(pos, pos) == "}" then
+				pos = pos + 1
+				return object
+			end
+			while true do
+				skip()
+				local key = decode_string()
+				skip()
+				pos = pos + 1 -- colon
+				object[key] = decode()
+				skip()
+				local separator = raw:sub(pos, pos)
+				pos = pos + 1
+				if separator == "}" then
+					return object
+				end
+			end
+		elseif char == "[" then
+			pos = pos + 1
+			local array = {}
+			skip()
+			if raw:sub(pos, pos) == "]" then
+				pos = pos + 1
+				return array
+			end
+			while true do
+				array[#array + 1] = decode()
+				skip()
+				local separator = raw:sub(pos, pos)
+				pos = pos + 1
+				if separator == "]" then
+					return array
+				end
+			end
+		elseif char == '"' then
+			return decode_string()
+		elseif raw:sub(pos, pos + 3) == "true" then
+			pos = pos + 4
+			return true
+		elseif raw:sub(pos, pos + 4) == "false" then
+			pos = pos + 5
+			return false
+		elseif raw:sub(pos, pos + 3) == "null" then
+			pos = pos + 4
+			return nil
+		else
+			return decode_number()
+		end
+	end
+
+	return decode()
+end
+
+-- Deterministic 64-hex digest stand-in for specs. Two arithmetic lanes avoid
+-- bit operator dependencies across Lua versions.
+local function sha256(value)
+	local lane_a, lane_b = 5381, 52711
+	for index = 1, #value do
+		local byte = value:byte(index)
+		lane_a = (lane_a * 33 + byte) % 4294967296
+		lane_b = (lane_b * 31 + byte + index) % 4294967296
+	end
+	return string.format("%032x%032x", lane_a, lane_b)
 end
 
 local function deepcopy(value, seen)
@@ -130,6 +260,11 @@ _G.vim = {
 		end,
 	},
 
+	keymap = {
+		set = function() end,
+		del = function() end,
+	},
+
 	api = {
 		nvim_create_namespace = function()
 			return 1
@@ -197,9 +332,28 @@ _G.vim = {
 
 	env = { HOME = os.getenv("HOME") or "" },
 
-	json = { encode = json_encode },
+	json = { encode = json_encode, decode = json_decode },
 
-	log = { levels = { TRACE = 0, DEBUG = 1, INFO = 2, WARN = 3, ERROR = 4, OFF = 5 } },
+	base64 = {
+		encode = function(value)
+			return "base64-stub:" .. tostring(value)
+		end,
+		decode = function(value)
+			return tostring(value):gsub("^base64%-stub:", "")
+		end,
+	},
+
+	log = {
+		levels = { TRACE = 0, DEBUG = 1, INFO = 2, WARN = 3, ERROR = 4, OFF = 5 },
+		new = function()
+			return {
+				debug = function() end,
+				info = function() end,
+				warn = function() end,
+				error = function() end,
+			}
+		end,
+	},
 
 	uv = {
 		fs_stat = function()
@@ -221,6 +375,9 @@ _G.vim = {
 		fnamemodify = function(path, _)
 			return path
 		end,
+		json_decode = json_decode,
+		json_encode = json_encode,
+		sha256 = sha256,
 		stdpath = function(_)
 			return "/tmp"
 		end,

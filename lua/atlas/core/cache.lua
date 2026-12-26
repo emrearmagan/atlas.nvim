@@ -4,6 +4,7 @@ local M = {}
 ---@field key string|nil
 ---@field value any
 ---@field expires_at number | nil
+---@field stored_at number|nil
 
 local atlas_cache_root = vim.fn.stdpath("cache") .. "/atlas"
 local cache_root = atlas_cache_root .. "/cache"
@@ -117,6 +118,7 @@ function M.set(key, value, ttl)
 		key = key,
 		value = value,
 		expires_at = expires_at,
+		stored_at = os.time(),
 	}
 
 	local encoded = vim.json.encode(entry)
@@ -146,6 +148,21 @@ function M.get(key)
 	end
 
 	return entry
+end
+
+---Reads the newest entry for the key, even when it has expired.
+---Serve-stale-on-error uses this path. It never deletes files.
+---@param key string
+---@return CacheEntry|nil
+function M.get_stale(key)
+	ensure_cache_dir()
+
+	local path = key_to_path(key)
+	if path == nil then
+		return nil
+	end
+
+	return read_entry(path)
 end
 
 ---@param prefix string

@@ -2,6 +2,7 @@ local M = {}
 
 local gitlab_reactions = require("atlas.providers.gitlab.reactions")
 local service = require("atlas.providers.gitlab.client")
+local config = require("atlas.config")
 local normalizer = require("atlas.issues.providers.gitlab.api.mapper")
 local json = require("atlas.core.json")
 
@@ -67,7 +68,7 @@ mutation($id:NoteID!){
 ---@param issue Issue
 ---@return string
 local function discussions_cache_key(issue)
-	return "gitlab:discussions:" .. tostring(issue.key)
+	return "discussions:" .. tostring(issue.key)
 end
 
 ---@param issue Issue
@@ -81,43 +82,36 @@ local function fetch_discussions(issue, opts, on_done)
 		on_done(nil, "Invalid issue key")
 		return nil
 	end
-
 	local cache_key = discussions_cache_key(issue)
-	if opts.force_refresh ~= true then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
-	return service.graphql(GQL_DISCUSSIONS, { fullPath = path, iid = tostring(iid) }, function(data, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
-		local project = json.safe_table(data).project
-		local raw_issue = json.safe_table(project).issue
-		local discussions = json.safe_table(raw_issue).discussions
-		local work_items = json.safe_table(json.safe_table(project).workItems).nodes
-		local viewer = json.safe_str(json.safe_table(json.safe_table(data).currentUser).username)
-		local result = {
-			description = normalizer.to_description(
-				raw_issue,
-				json.safe_table(work_items)[1],
-				viewer,
-				issue.reporter and issue.reporter.username
-			),
-			discussions = json.safe_table(json.safe_table(discussions).nodes),
-			viewer = viewer,
-		}
-		service.set_cache(cache_key, result)
-		on_done(result, nil)
-	end, {
-		action = "Fetch discussions (GQL)",
-		path = path,
-		iid = iid,
-	})
+	return service.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		return service.graphql(GQL_DISCUSSIONS, { fullPath = path, iid = tostring(iid) }, function(data, err)
+			if err then
+				done(nil, err)
+				return
+			end
+			local project = json.safe_table(data).project
+			local raw_issue = json.safe_table(project).issue
+			local discussions = json.safe_table(raw_issue).discussions
+			local work_items = json.safe_table(json.safe_table(project).workItems).nodes
+			local viewer = json.safe_str(json.safe_table(json.safe_table(data).currentUser).username)
+			local result = {
+				description = normalizer.to_description(
+					raw_issue,
+					json.safe_table(work_items)[1],
+					viewer,
+					issue.reporter and issue.reporter.username
+				),
+				discussions = json.safe_table(json.safe_table(discussions).nodes),
+				viewer = viewer,
+			}
+			done(result, nil)
+		end, {
+			action = "Fetch discussions (GQL)",
+			path = path,
+			iid = iid,
+		})
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param discussions table[]

@@ -30,6 +30,11 @@ describe("Azure pull request API logic", function()
 			build_query = require(modules[1]).build_query,
 			get_cache = function() end,
 			set_cache = function() end,
+			request_cached = function(_, _, run_request, on_done, _opts)
+				return run_request(function(value, err)
+					on_done(value, err)
+				end)
+			end,
 		}
 		package.loaded[modules[1]] = client
 	end)

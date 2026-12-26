@@ -24,22 +24,19 @@ local function configured_readme_path(repo)
 end
 
 ---@param on_done fun(repositories: table[]|nil, err: string|nil)
+---@param opts { force_refresh?: boolean }|nil
 ---@return { cancel: fun() }|nil
-function M.fetch_repositories(on_done)
-	local cached, ok = service.get_cache("repositories")
-	if ok then
-		on_done(cached, nil)
-		return nil
-	end
-
-	return service.request("GET", "/_apis/git/repositories", nil, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
-		service.set_cache("repositories", result.value)
-		on_done(result.value, nil)
-	end, { action = "Fetch repositories" })
+function M.fetch_repositories(on_done, opts)
+	opts = opts or {}
+	return service.request_cached("repositories", config.cache_ttl("projects"), function(done)
+		return service.request("GET", "/_apis/git/repositories", nil, function(result, err)
+			if err then
+				done(nil, err)
+				return
+			end
+			done(result.value, nil)
+		end, { action = "Fetch repositories" })
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param raw table
