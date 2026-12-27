@@ -1,8 +1,8 @@
-local factory = {}
-
 ---@param service ForgeService
-function factory.new(service)
+---@return ForgeFilesApi
+local function new(service)
 	local provider_id = service.id
+	---@class ForgeFilesApi
 	local M = {}
 
 	---@param pr PullRequest
@@ -25,6 +25,10 @@ function factory.new(service)
 		}, ":")
 	end
 
+	---@param pr PullRequest
+	---@param opts { force_refresh: boolean|nil }|nil
+	---@param on_done fun(entries: PullsDiffstatEntry[]|nil, err: string|nil)
+	---@return { cancel: fun() }|nil
 	function M.diffstat(pr, opts, on_done)
 		opts = opts or {}
 		local key = diffstat_cache_key(pr)
@@ -61,10 +65,10 @@ function factory.new(service)
 				service.set_cache(key, entries)
 			end
 			on_done(entries, nil)
-		end)
+		end, { action = "Fetch pull request files", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	return M
 end
 
-return factory
+return { new = new }

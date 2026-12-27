@@ -25,6 +25,7 @@ local pagination_factory = require("atlas.providers.forge.api.pagination")
 ---@class ForgePaginationOpts
 ---@field page_size integer|nil
 ---@field max_items integer|nil
+---@field field string|nil Read the list from this key, for endpoints like { jobs = [...] }
 
 ---@class ForgeClient
 ---@field config fun(): AtlasGiteaConfig|AtlasForgejoConfig

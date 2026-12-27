@@ -206,7 +206,8 @@ function M.new(service)
 					end
 				end
 				on_done(result, nil)
-			end
+			end,
+			{ action = "Search repositories" }
 		)
 	end
 
@@ -232,15 +233,21 @@ function M.new(service)
 		local requests = request_scope.new()
 		requests.all({
 			details = function(done)
-				return service.request("GET", endpoint, nil, done)
+				return service.request("GET", endpoint, nil, done, { action = "Fetch issue", issue_key = key })
 			end,
 			subscription = function(done)
 				return service.request("GET", endpoint .. "/subscriptions/check", nil, function(raw, err)
 					done(raw and raw.subscribed, err)
-				end)
+				end, { action = "Fetch issue subscription", issue_key = key })
 			end,
 			reactions = function(done)
-				return service.fetch_all(endpoint .. "/reactions", nil, nil, done)
+				return service.fetch_all(
+					endpoint .. "/reactions",
+					nil,
+					nil,
+					done,
+					{ action = "Fetch issue reactions", issue_key = key }
+				)
 			end,
 			user = service.users.fetch_user,
 		}, function(values, errors)
@@ -285,7 +292,7 @@ function M.new(service)
 			starts[index] = function(done)
 				return service.request("GET", endpoint, nil, function(raw, err)
 					done(raw and mapper.to_issue(raw, repo_full_name) or nil, err)
-				end)
+				end, { action = "Fetch issue", issue_key = ref.key })
 			end
 		end
 
@@ -293,15 +300,12 @@ function M.new(service)
 		requests.all(starts, function(values, errors)
 			local issues = {}
 			for index = 1, #refs do
-				if errors[index] then
-					on_done({}, errors[index])
-					return
-				end
 				if values[index] then
 					table.insert(issues, values[index])
 				end
 			end
-			on_done(issues, nil)
+			local _, err = next(errors)
+			on_done(issues, err)
 		end)
 		return requests
 	end
@@ -328,7 +332,7 @@ function M.new(service)
 				return
 			end
 			on_done({ key = mapper.to_issue(raw, opts.repo_slug).key }, nil)
-		end)
+		end, { action = "Create issue", repo = opts.repo_slug })
 	end
 
 	---@param issue GiteaIssue|ForgejoIssue
@@ -351,7 +355,7 @@ function M.new(service)
 				return
 			end
 			on_done(updated, nil)
-		end)
+		end, { action = "Update issue", issue_key = issue.key })
 	end
 
 	---@param issue GiteaIssue|ForgejoIssue
@@ -383,7 +387,7 @@ function M.new(service)
 		end
 		return service.request("DELETE", endpoint, nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Delete issue", issue_key = issue.key })
 	end
 
 	---@param issue GiteaIssue|ForgejoIssue
@@ -397,7 +401,7 @@ function M.new(service)
 		end
 		return service.request(pinned and "POST" or "DELETE", endpoint .. "/pin", nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = pinned and "Pin issue" or "Unpin issue", issue_key = issue.key })
 	end
 
 	---@param issue GiteaIssue
@@ -417,7 +421,7 @@ function M.new(service)
 		end
 		return service.request(locked and "PUT" or "DELETE", endpoint .. "/lock", body, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = locked and "Lock issue" or "Unlock issue", issue_key = issue.key })
 	end
 
 	---@param issue GiteaIssue|ForgejoIssue
@@ -456,7 +460,7 @@ function M.new(service)
 				})
 			end
 			on_done(labels, nil)
-		end)
+		end, { action = "Fetch labels", repo = slug })
 	end
 
 	---@param slug string
@@ -473,7 +477,7 @@ function M.new(service)
 				table.insert(milestones, { id = value.id, title = value.title })
 			end
 			on_done(milestones, nil)
-		end)
+		end, { action = "Fetch milestones", repo = slug })
 	end
 
 	---@param issue GiteaIssue|ForgejoIssue
@@ -487,7 +491,7 @@ function M.new(service)
 		end
 		return service.request("PUT", endpoint .. "/labels", { labels = labels }, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Update issue labels", issue_key = issue.key })
 	end
 
 	---@param issue GiteaIssue|ForgejoIssue
@@ -503,7 +507,7 @@ function M.new(service)
 		local path = endpoint .. "/subscriptions/" .. service.url_encode(login)
 		return service.request(subscribe and "PUT" or "DELETE", path, nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = subscribe and "Subscribe to issue" or "Unsubscribe from issue", issue_key = issue.key })
 	end
 
 	return api

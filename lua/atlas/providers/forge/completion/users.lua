@@ -67,15 +67,33 @@ function M.new(service)
 			local starts = {
 				item = function(callback)
 					local endpoint = context.pr and base .. "/pulls/" .. number or issue
-					return service.request("GET", endpoint, nil, callback)
+					return service.request(
+						"GET",
+						endpoint,
+						nil,
+						callback,
+						{ action = "Complete users", repo = repository }
+					)
 				end,
 				comments = function(callback)
-					return service.fetch_all(issue .. "/comments", nil, nil, callback)
+					return service.fetch_all(
+						issue .. "/comments",
+						nil,
+						nil,
+						callback,
+						{ action = "Complete users", repo = repository }
+					)
 				end,
 			}
 			if context.pr then
 				starts.reviews = function(callback)
-					return service.fetch_all(base .. "/pulls/" .. number .. "/reviews", nil, nil, callback)
+					return service.fetch_all(
+						base .. "/pulls/" .. number .. "/reviews",
+						nil,
+						nil,
+						callback,
+						{ action = "Complete users", repo = repository }
+					)
 				end
 			end
 			local scope = requests.new()

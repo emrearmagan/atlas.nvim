@@ -1,9 +1,10 @@
-local factory = {}
+local request_scope = require("atlas.core.requests")
 
 ---@param service ForgeService
-function factory.new(service)
-	local request_scope = require("atlas.core.requests")
+---@return ForgeChecksApi
+local function new(service)
 	local provider_name = service.name
+	---@class ForgeChecksApi
 	local M = {}
 
 	---@param reviews table[]
@@ -20,7 +21,7 @@ function factory.new(service)
 				local id = tonumber(review.id) or index
 				if key ~= "" and (state == "APPROVED" or state == "REQUEST_CHANGES") then
 					if opinions[key] == nil or id > opinions[key].id then
-						opinions[key] = { id = id, state = state, stale = review.stale == true }
+						opinions[key] = { id = id, state = state }
 					end
 				elseif key ~= "" and state == "REQUEST_REVIEW" then
 					if requests[key] == nil or id > requests[key].id then
@@ -32,9 +33,9 @@ function factory.new(service)
 
 		local approved, changes, pending = 0, 0, 0
 		for _, opinion in pairs(opinions) do
-			if opinion.state == "APPROVED" and not opinion.stale then
+			if opinion.state == "APPROVED" then
 				approved = approved + 1
-			elseif opinion.state == "REQUEST_CHANGES" and not opinion.stale then
+			elseif opinion.state == "REQUEST_CHANGES" then
 				changes = changes + 1
 			end
 		end
@@ -160,36 +161,6 @@ function factory.new(service)
 		return { key = "pipelines", state = state, label = "Required status checks", details = details }
 	end
 
-	---@param endpoint string
-	---@param ctx ForgeRequestContext
-	---@param on_done fun(statuses: table[]|nil, err: string|nil)
-	---@return AtlasRequestScope
-	local function fetch_statuses(endpoint, ctx, on_done)
-		local requests = request_scope.new()
-		local statuses = {}
-		local page = 1
-		local function fetch_page()
-			requests.run(function(done)
-				return service.request("GET", endpoint .. service.query({ limit = 50, page = page }), nil, done, ctx)
-			end, function(raw, err)
-				if err then
-					on_done(nil, err)
-					return
-				end
-				local values = type(raw.statuses) == "table" and raw.statuses or {}
-				vim.list_extend(statuses, values)
-				if #values < 50 then
-					on_done(statuses, nil)
-					return
-				end
-				page = page + 1
-				fetch_page()
-			end)
-		end
-		fetch_page()
-		return requests
-	end
-
 	---@param pr PullRequest
 	---@param _opts { force_refresh: boolean|nil }|nil
 	---@param on_done fun(checks: PullsMergeCheck[]|nil, err: string|nil)
@@ -235,11 +206,12 @@ function factory.new(service)
 					})
 				end,
 				statuses = function(done)
-					return fetch_statuses(base .. "/commits/" .. service.url_encode(head_sha) .. "/status", {
+					local endpoint = base .. "/commits/" .. service.url_encode(head_sha) .. "/status"
+					return service.fetch_all(endpoint, nil, { field = "statuses" }, done, {
 						action = string.format("Fetch %s#%d required statuses", repo_slug, id),
 						repo = repo_slug,
 						pr_id = id,
-					}, done)
+					})
 				end,
 			}, function(values, errors)
 				local request_err = errors.branch or errors.reviews or errors.statuses
@@ -285,4 +257,4 @@ function factory.new(service)
 	return M
 end
 
-return factory
+return { new = new }

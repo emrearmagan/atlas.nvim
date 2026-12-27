@@ -61,18 +61,28 @@ function M.fetch_pullrequests(provider_id, pullrequests, view, opts, on_done)
 	end, function(resolved)
 		local api_view, statuses = query.for_api(resolved)
 		local fetch = vim.trim(api_view.repo or "") == "" and pullrequests.search_global or pullrequests.list
-		requests.run(function(done)
-			return fetch(api_view, statuses, opts, done)
-		end, function(page, err)
-			page = page or { items = {} }
-			if resolved.head then
-				page.items = vim.tbl_filter(function(pr)
-					return pr.source.branch == resolved.head
-				end, page.items)
-			end
-			page.query = query.resolve(resolved)
-			on_done(page, err and { err } or nil)
-		end)
+
+		---@param page_opts PullsFetchOpts
+		local function fetch_page(page_opts)
+			requests.run(function(done)
+				return fetch(api_view, statuses, page_opts, done)
+			end, function(page, err)
+				page = page or { items = {} }
+				if resolved.head then
+					page.items = vim.tbl_filter(function(pr)
+						return pr.source.branch == resolved.head
+					end, page.items)
+					-- Gitea and Forgejo < 16 ignore head, so keep paging until the branch shows up
+					if #page.items == 0 and page.next_cursor then
+						fetch_page(vim.tbl_extend("force", page_opts, { cursor = page.next_cursor }))
+						return
+					end
+				end
+				page.query = query.resolve(resolved)
+				on_done(page, err and { err } or nil)
+			end)
+		end
+		fetch_page(opts)
 	end)
 	return requests
 end

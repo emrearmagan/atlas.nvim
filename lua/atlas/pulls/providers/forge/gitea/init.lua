@@ -36,7 +36,6 @@ return {
 			fetch_pullrequest = pullrequests_api.get,
 			fetch_commit_pull = pullrequests_api.fetch_commit_pull,
 			merge = pullrequests_api.merge,
-			fetch_merge_message = api.commits.fetch_merge_message,
 			decline = pullrequests_api.decline,
 			fetch_reviewers = pullrequests_api.reviewers,
 			fetch_diffstat = api.files.diffstat,

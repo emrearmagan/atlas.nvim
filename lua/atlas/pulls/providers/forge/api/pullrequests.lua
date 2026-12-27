@@ -93,7 +93,7 @@ local function new(service, mapper)
 				return
 			end
 			scope.run(function(done)
-				return service.request(request.method, request.endpoint, request.data, done)
+				return service.request(request.method, request.endpoint, request.data, done, request.ctx)
 			end, function(_, err)
 				if err then
 					on_done(false, err)
@@ -145,7 +145,7 @@ local function new(service, mapper)
 				message = message .. "; draft state could not be applied (check draft_prefix)"
 			end
 			on_done({ id = raw.number, url = raw.html_url, message = message }, nil)
-		end)
+		end, { action = "Create pull request", repo = opts.repo_slug })
 	end
 
 	---@param pr PullRequest
@@ -167,6 +167,7 @@ local function new(service, mapper)
 				version = 3,
 				global = global,
 				repo = view.repo,
+				head = view.head,
 				search = view.search,
 				scope = view.scope,
 				extra_params = view.extra_params,
@@ -208,6 +209,7 @@ local function new(service, mapper)
 
 		local params = vim.tbl_extend("force", {}, view.extra_params or {})
 		params.state = api_state
+		params.head = view.head
 		params.page = page_number
 		params.limit = limit
 		return service.request("GET", endpoint .. "/pulls" .. service.query(params), nil, function(raw, err)
@@ -257,7 +259,13 @@ local function new(service, mapper)
 		local requests = request_scope.new()
 		requests.all({
 			details = function(done)
-				return service.request("GET", endpoint, nil, done)
+				return service.request(
+					"GET",
+					endpoint,
+					nil,
+					done,
+					{ action = "Fetch pull request", repo = ref.repo_full_name, pr_id = ref.id }
+				)
 			end,
 			subscription = function(done)
 				return service.request(
@@ -266,7 +274,8 @@ local function new(service, mapper)
 					nil,
 					function(raw, err)
 						done(raw and raw.subscribed, err)
-					end
+					end,
+					{ action = "Fetch pull request subscription", repo = ref.repo_full_name, pr_id = ref.id }
 				)
 			end,
 			reactions = function(done)
@@ -274,7 +283,8 @@ local function new(service, mapper)
 					string.format("%s/issues/%s/reactions", repo, tostring(ref.id)),
 					nil,
 					nil,
-					done
+					done,
+					{ action = "Fetch pull request reactions", repo = ref.repo_full_name, pr_id = ref.id }
 				)
 			end,
 			user = service.users.fetch_user,
@@ -316,7 +326,7 @@ local function new(service, mapper)
 			starts[index] = function(done)
 				return service.request("GET", endpoint, nil, function(raw, err)
 					done(raw and mapper.to_pull_request(raw) or nil, err)
-				end)
+				end, { action = "Fetch pull request", repo = ref.repo_full_name, pr_id = ref.id })
 			end
 		end
 
@@ -324,15 +334,12 @@ local function new(service, mapper)
 		requests.all(starts, function(values, errors)
 			local pulls = {}
 			for index = 1, #refs do
-				if errors[index] then
-					on_done({}, errors[index])
-					return
-				end
 				if values[index] then
 					table.insert(pulls, values[index])
 				end
 			end
-			on_done(pulls, nil)
+			local _, err = next(errors)
+			on_done(pulls, err)
 		end)
 		return requests
 	end
@@ -353,7 +360,7 @@ local function new(service, mapper)
 				return
 			end
 			on_done(raw and raw.number, nil)
-		end)
+		end, { action = "Fetch commit pull request", repo = repo_full_name })
 	end
 
 	local function review_data(pr, on_done)
@@ -364,7 +371,7 @@ local function new(service, mapper)
 				return
 			end
 			on_done(mapper.to_review_data(pr, raw), nil)
-		end)
+		end, { action = "Fetch pull request reviews", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	function M.reviewers(pr, _, on_done)
@@ -386,7 +393,7 @@ local function new(service, mapper)
 						return
 					end
 					done(raw, nil)
-				end)
+				end, { action = "Fetch reviewer candidates", repo = opts.repo_slug })
 			end,
 			current_user = function(done)
 				return service.users.fetch_user(done)
@@ -468,7 +475,7 @@ local function new(service, mapper)
 			pr.state = updated.state
 			copy_provider_metadata(pr, updated)
 			on_done(true, nil)
-		end)
+		end, { action = "Update pull request title", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param pr PullRequest
@@ -530,6 +537,7 @@ local function new(service, mapper)
 				method = "POST",
 				endpoint = endpoint .. "/requested_reviewers",
 				data = { reviewers = added, team_reviewers = {} },
+				ctx = { action = "Request reviewers", repo = pr.repo_full_name, pr_id = pr.id },
 			})
 		end
 		if #removed > 0 then
@@ -537,6 +545,7 @@ local function new(service, mapper)
 				method = "DELETE",
 				endpoint = endpoint .. "/requested_reviewers",
 				data = { reviewers = removed, team_reviewers = {} },
+				ctx = { action = "Remove reviewers", repo = pr.repo_full_name, pr_id = pr.id },
 			})
 		end
 		return run_requests(requests, on_done)
@@ -546,7 +555,7 @@ local function new(service, mapper)
 	---@param on_done fun(labels: table[]|nil, err: string|nil)
 	function M.list_labels(slug, on_done)
 		local endpoint = repo_endpoint(slug) --[[@as string]]
-		return service.fetch_all(endpoint .. "/labels", nil, nil, on_done)
+		return service.fetch_all(endpoint .. "/labels", nil, nil, on_done, { action = "Fetch labels", repo = slug })
 	end
 
 	---@param pr PullRequest
@@ -625,7 +634,13 @@ local function new(service, mapper)
 					return
 				end
 				requests.run(function(done)
-					return service.request("PATCH", endpoint, payload, done)
+					return service.request(
+						"PATCH",
+						endpoint,
+						payload,
+						done,
+						{ action = "Update pull request", repo = pr.repo_full_name, pr_id = pr.id }
+					)
 				end, function(raw, patch_err)
 					if patch_err then
 						on_done(false, patch_err)
@@ -669,7 +684,11 @@ local function new(service, mapper)
 		local target = string.format("%s/issues/%s/subscriptions/%s", endpoint, pr.id, service.url_encode(username))
 		return service.request(subscribed and "PUT" or "DELETE", target, nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, {
+			action = subscribed and "Subscribe to pull request" or "Unsubscribe from pull request",
+			repo = pr.repo_full_name,
+			pr_id = pr.id,
+		})
 	end
 
 	---@param pr PullRequest
@@ -686,7 +705,8 @@ local function new(service, mapper)
 					return
 				end
 				on_done(raw.subscribed, nil)
-			end
+			end,
+			{ action = "Fetch pull request subscription", repo = pr.repo_full_name, pr_id = pr.id }
 		)
 	end
 
@@ -702,7 +722,11 @@ local function new(service, mapper)
 			end
 			local updated = mapper.to_pull_request(raw)
 			on_done(updated, nil)
-		end)
+		end, {
+			action = state == "closed" and "Close pull request" or "Reopen pull request",
+			repo = pr.repo_full_name,
+			pr_id = pr.id,
+		})
 	end
 
 	---@param pr PullRequest
@@ -722,7 +746,7 @@ local function new(service, mapper)
 		local query = service.query({ style = style or "merge" })
 		return service.request("POST", endpoint .. "/update" .. query, nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Update pull request branch", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param pr PullRequest
@@ -743,7 +767,7 @@ local function new(service, mapper)
 		}
 		return service.request("POST", endpoint .. "/merge", payload, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Merge pull request", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param view AtlasGiteaPullsSearchConfig|AtlasForgejoPullsSearchConfig

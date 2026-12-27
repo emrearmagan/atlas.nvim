@@ -92,7 +92,8 @@ require("atlas").setup({})
 - GitHub: GitHub CLI (`gh`)
 - GitLab: GitLab 17.7+ (`gitlab.com` or self-hosted)
 - Azure DevOps: `dev.azure.com`
-- Gitea / Forgejo: REST API v1
+- Gitea: Gitea 1.27+ (`gitea.com` or self-hosted)
+- Forgejo: Forgejo 15+ (`codeberg.org` or self-hosted)
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 </details>

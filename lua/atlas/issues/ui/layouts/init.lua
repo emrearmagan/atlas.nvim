@@ -13,6 +13,9 @@ local meta_parts = {
 		---@cast issue GitHubIssue
 		return { issue.repo_full_name, issue.type and issue.type.name or "" }
 	end,
+	gitea = function(issue)
+		return { issue.repo_full_name, utils.due_text(issue) }
+	end,
 	gitlab = function(issue)
 		---@cast issue GitLabIssue
 		return { issue.project_path or "", issue.type and issue.type.name or "", utils.due_text(issue) }
@@ -41,8 +44,7 @@ local meta_parts = {
 		}
 	end,
 }
-meta_parts.gitea = meta_parts.github
-meta_parts.forgejo = meta_parts.github
+meta_parts.forgejo = meta_parts.gitea
 
 ---@type table<"plain"|"compact", fun(issues: Issue[], columns: table[], opts: table): table[]>
 local layouts = {

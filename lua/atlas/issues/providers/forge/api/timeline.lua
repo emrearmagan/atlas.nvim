@@ -25,7 +25,13 @@ function M.new(service, issues)
 		local requests = request_scope.new()
 		requests.all({
 			timeline = function(done)
-				return service.fetch_all(path, nil, nil, done)
+				return service.fetch_all(
+					path,
+					nil,
+					nil,
+					done,
+					{ action = "Fetch issue timeline", issue_key = issue.key }
+				)
 			end,
 			details = function(done)
 				return issues.get(issue, opts, done)

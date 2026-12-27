@@ -73,7 +73,7 @@ local function new(service, mapper)
 				event = pending and "PENDING" or "COMMENT",
 				commit_id = commit_id,
 				comments = { raw_comment },
-			}, done)
+			}, done, { action = "Create review comment", repo = pr.repo_full_name, pr_id = pr.id })
 		end, function(raw_review, err)
 			if err then
 				on_done(nil, err)
@@ -86,7 +86,13 @@ local function new(service, mapper)
 				target_review.pending = true
 			end
 			requests.run(function(done)
-				return service.request("GET", string.format("%s/reviews/%s/comments", base, review_id), nil, done)
+				return service.request(
+					"GET",
+					string.format("%s/reviews/%s/comments", base, review_id),
+					nil,
+					done,
+					{ action = "Fetch review comments", repo = pr.repo_full_name, pr_id = pr.id, review_id = review_id }
+				)
 			end, function(raw, fetch_err)
 				if fetch_err then
 					on_done(nil, fetch_err)
@@ -133,7 +139,7 @@ local function new(service, mapper)
 		end
 		return service.request("POST", target, payload, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Submit review", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param pr PullRequest
@@ -312,7 +318,7 @@ local function new(service, mapper)
 			review.commit_hash = tostring(raw.commit_id)
 			review.pending = true
 			on_done(true, nil)
-		end)
+		end, { action = "Start review", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param pr PullRequest
@@ -325,7 +331,7 @@ local function new(service, mapper)
 		end
 		return service.request("DELETE", string.format("%s/reviews/%s", endpoint(pr), review.id), nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Discard review", repo = pr.repo_full_name, pr_id = pr.id, review_id = review.id })
 	end
 
 	---@param pr PullRequest
@@ -370,7 +376,8 @@ local function new(service, mapper)
 					return
 				end
 				on_done(mapper.to_comment(raw, pr, { id = review_id, state = "PENDING" }), nil)
-			end
+			end,
+			{ action = "Add review comment", repo = pr.repo_full_name, pr_id = pr.id, review_id = review_id }
 		)
 	end
 

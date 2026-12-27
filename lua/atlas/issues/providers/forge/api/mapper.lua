@@ -213,8 +213,8 @@ function M.to_timeline_entry(raw)
 		entry.kind = "renamed"
 		entry.label = "renamed"
 		entry.body = change(nonempty(raw.old_title), nonempty(raw.new_title))
-	elseif raw_type == "change_issue_ref" or raw_type == "change_target_branch" then
-		entry.label = raw_type == "change_issue_ref" and "changed issue reference" or "changed target branch"
+	elseif raw_type == "change_issue_ref" then
+		entry.label = "changed issue reference"
 		entry.body = change(nonempty(raw.old_ref), nonempty(raw.new_ref))
 	elseif entry.kind == "referenced" then
 		entry.body = object_name(raw.ref_issue, "title") or nonempty(raw.ref_commit_sha)

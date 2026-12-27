@@ -114,7 +114,7 @@ local function new(service, mapper, pullrequests, reviews)
 				end
 			end
 			on_done({ timeline = result, reviews = by_id }, nil)
-		end)
+		end, { action = "Fetch pull request reviews", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param pr PullRequest
@@ -126,7 +126,13 @@ local function new(service, mapper, pullrequests, reviews)
 		local requests = request_scope.new()
 		requests.all({
 			timeline = function(done)
-				return service.fetch_all(string.format("%s/issues/%s/timeline", base, pr.id), nil, nil, done)
+				return service.fetch_all(
+					string.format("%s/issues/%s/timeline", base, pr.id),
+					nil,
+					nil,
+					done,
+					{ action = "Fetch pull request timeline", repo = pr.repo_full_name, pr_id = pr.id }
+				)
 			end,
 			details = function(done)
 				return pullrequests.get(pr, opts or {}, done)
@@ -211,7 +217,8 @@ local function new(service, mapper, pullrequests, reviews)
 					created.hunk = created.hunk or parent.hunk
 					created.outdated = parent.outdated
 					on_done(created, nil)
-				end
+				end,
+				{ action = "Reply to review comment", repo = pr.repo_full_name, pr_id = pr.id }
 			)
 		end
 		if opts and opts.file then
@@ -231,7 +238,8 @@ local function new(service, mapper, pullrequests, reviews)
 					return
 				end
 				on_done(mapper.to_comment(raw, pr), nil)
-			end
+			end,
+			{ action = "Add pull request comment", repo = pr.repo_full_name, pr_id = pr.id }
 		)
 	end
 
@@ -252,7 +260,12 @@ local function new(service, mapper, pullrequests, reviews)
 			nil,
 			function(_, err)
 				on_done(err == nil, err)
-			end
+			end,
+			{
+				action = resolved and "Resolve review thread" or "Unresolve review thread",
+				repo = pr.repo_full_name,
+				pr_id = pr.id,
+			}
 		)
 	end
 
@@ -265,7 +278,7 @@ local function new(service, mapper, pullrequests, reviews)
 				return
 			end
 			on_done(vim.tbl_extend("force", comment, { body = content }), nil)
-		end)
+		end, { action = "Edit pull request comment", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	function M.delete(pr, comment, on_done)
@@ -280,7 +293,7 @@ local function new(service, mapper, pullrequests, reviews)
 		end
 		return service.request("DELETE", target, nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Delete pull request comment", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param pr PullRequest
@@ -300,7 +313,7 @@ local function new(service, mapper, pullrequests, reviews)
 	function M.add_reaction(pr, comment, key, on_done)
 		return service.request("POST", reactions_endpoint(pr, comment), { content = key }, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Add comment reaction", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	---@param pr PullRequest
@@ -310,7 +323,7 @@ local function new(service, mapper, pullrequests, reviews)
 	function M.remove_reaction(pr, comment, key, on_done)
 		return service.request("DELETE", reactions_endpoint(pr, comment), { content = key }, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Remove comment reaction", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	return M

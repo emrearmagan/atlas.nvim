@@ -1,9 +1,10 @@
-local factory = {}
+local json = require("atlas.core.json")
 
 ---@param service ForgeService
-function factory.new(service)
-	local json = require("atlas.core.json")
+---@return ForgeCommitsApi
+local function new(service)
 	local provider_id = service.id
+	---@class ForgeCommitsApi
 	local M = {}
 
 	---@param pr PullRequest
@@ -23,6 +24,10 @@ function factory.new(service)
 		}, ":")
 	end
 
+	---@param pr PullRequest
+	---@param opts { force_refresh: boolean|nil }|nil
+	---@param on_done fun(commits: PullsCommit[]|nil, err: string|nil)
+	---@return { cancel: fun() }|nil
 	function M.fetch(pr, opts, on_done)
 		opts = opts or {}
 		local key = cache_key(pr)
@@ -68,41 +73,10 @@ function factory.new(service)
 				service.set_cache(key, commits)
 			end
 			on_done(commits, nil)
-		end)
-	end
-
-	---@param pr PullRequest
-	---@param method AtlasMergeMethod
-	---@param on_done fun(message: { title: string, body: string }|nil, err: string|nil)
-	---@return { cancel: fun() }|nil
-	function M.fetch_merge_message(pr, method, on_done)
-		if method == "merge" then
-			on_done({ title = pr.title, body = "" }, nil)
-			return nil
-		end
-
-		return M.fetch(pr, { force_refresh = true }, function(commits, err)
-			if not commits then
-				on_done(nil, err)
-				return
-			end
-			if #commits == 1 then
-				local message = vim.trim(commits[1].message):gsub("\r\n", "\n")
-				local title, body = message:match("^([^\n]*)\n*(.*)$")
-				on_done({ title = title, body = body }, nil)
-				return
-			end
-
-			local messages = {}
-			for i = #commits, 1, -1 do
-				local text = vim.trim(commits[i].message):gsub("\r\n", "\n")
-				messages[#messages + 1] = "* " .. text:gsub("\n([^\n])", "\n  %1")
-			end
-			on_done({ title = pr.title, body = table.concat(messages, "\n") }, nil)
-		end)
+		end, { action = "Fetch pull request commits", repo = pr.repo_full_name, pr_id = pr.id })
 	end
 
 	return M
 end
 
-return factory
+return { new = new }

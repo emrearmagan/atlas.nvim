@@ -45,7 +45,7 @@ local function resolve_run(context, pipeline, on_done)
 			return
 		end
 		on_done(run, nil)
-	end)
+	end, { action = "Find pipeline run", repo = context.repo_full_name })
 end
 
 ---@param run table Actions run from the API.
@@ -90,7 +90,13 @@ function M.fetch_pipeline(context, pipeline, on_done)
 		end
 		local run_id = tostring(run.id)
 		requests.run(function(done)
-			return service.request("GET", string.format("%s/actions/runs/%s/jobs", base, run_id), nil, done)
+			return service.request(
+				"GET",
+				string.format("%s/actions/runs/%s/jobs", base, run_id),
+				nil,
+				done,
+				{ action = "Fetch pipeline jobs", repo = context.repo_full_name, pipeline_id = run_id }
+			)
 		end, function(raw, jobs_err)
 			if jobs_err then
 				on_done(nil, jobs_err)
@@ -163,7 +169,7 @@ function M.fetch_job_log(context, pipeline, job, on_done)
 	local endpoint = string.format("%s/actions/jobs/%d/logs", M.repo_endpoint(context), job_id)
 	return service.request_text("GET", endpoint, function(raw, err)
 		on_done(raw and { raw = raw } or nil, err)
-	end)
+	end, { action = "Fetch job log", repo = context.repo_full_name, job_id = job_id })
 end
 
 ---@param context PullsPipelineContext
@@ -185,7 +191,13 @@ function M.cancel(context, pipeline, on_done)
 			return
 		end
 		requests.run(function(done)
-			return service.request("POST", string.format("%s/actions/runs/%s/cancel", base, run.id), nil, done)
+			return service.request(
+				"POST",
+				string.format("%s/actions/runs/%s/cancel", base, run.id),
+				nil,
+				done,
+				{ action = "Cancel pipeline", repo = context.repo_full_name, pipeline_id = run.id }
+			)
 		end, function(_, cancel_err)
 			on_done(cancel_err == nil, cancel_err)
 		end)

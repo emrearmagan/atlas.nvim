@@ -41,7 +41,7 @@ local function new(service, pullrequests)
 		end
 		if result == "success" then
 			return "SUCCESSFUL"
-		elseif result == "failure" or result == "error" then
+		elseif result == "failure" or result == "error" or result == "warning" then
 			return "FAILED"
 		elseif
 			result == "pending"
@@ -57,8 +57,6 @@ local function new(service, pullrequests)
 			return "CANCELED"
 		elseif result == "skipped" then
 			return "SKIPPED"
-		elseif result == "warning" then
-			return "STOPPED"
 		end
 		return "UNKNOWN"
 	end
@@ -176,7 +174,13 @@ local function new(service, pullrequests)
 		local function fetch_statuses(sha)
 			local endpoint = string.format("%s/commits/%s/status", M.repo_endpoint(context), service.url_encode(sha))
 			requests.run(function(done)
-				return service.request("GET", endpoint, nil, done)
+				return service.request(
+					"GET",
+					endpoint,
+					nil,
+					done,
+					{ action = "Fetch commit statuses", repo = context.repo_full_name }
+				)
 			end, function(raw, err)
 				if err then
 					on_done(nil, err)
@@ -225,14 +229,22 @@ local function new(service, pullrequests)
 	end
 
 	---@param commit PullsCommit
-	---@param _opts { force_refresh: boolean|nil }|nil
+	---@param opts { force_refresh: boolean|nil }|nil
 	---@param on_done fun(status: string|nil, url: string|nil, err: string|nil)
 	---@return { cancel: fun() }|nil
-	function M.fetch_commit_status(commit, _opts, on_done)
+	function M.fetch_commit_status(commit, opts, on_done)
 		local endpoint = tostring(commit.statuses_url or "")
 		if endpoint == "" then
 			on_done("unknown", nil, nil)
 			return nil
+		end
+		local cache_key = service.id .. ":commit:status:" .. endpoint
+		if not (opts or {}).force_refresh then
+			local cached, ok = service.get_cache(cache_key)
+			if ok then
+				on_done(cached.status, cached.url, nil)
+				return nil
+			end
 		end
 
 		return service.request("GET", endpoint, nil, function(raw, err)
@@ -246,8 +258,10 @@ local function new(service, pullrequests)
 			for _, pipeline in ipairs(pipelines) do
 				url = url or pipeline.url
 			end
-			on_done(pipeline_utils.aggregate_state(pipelines):lower(), url, nil)
-		end)
+			local status = pipeline_utils.aggregate_state(pipelines):lower()
+			service.set_cache(cache_key, { status = status, url = url })
+			on_done(status, url, nil)
+		end, { action = "Fetch commit status" })
 	end
 
 	return M

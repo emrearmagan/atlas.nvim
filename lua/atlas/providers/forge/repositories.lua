@@ -44,7 +44,7 @@ function factory.new(service)
 		local base = endpoint(repo)
 		local requests = request_scope.new()
 		requests.run(function(done)
-			return service.request("GET", base, nil, done)
+			return service.request("GET", base, nil, done, { action = "Fetch repository", repo = repo.full_name })
 		end, function(raw, err)
 			if err then
 				on_done(nil, err)
@@ -78,7 +78,12 @@ function factory.new(service)
 			local readme = configured_readme_path(repo)
 			local target = string.format("%s/raw/%s%s", base, service.url_encode(readme), service.query({ ref = ref }))
 			requests.run(function(done)
-				return service.request_text("GET", target, done)
+				return service.request_text(
+					"GET",
+					target,
+					done,
+					{ action = "Fetch repository readme", repo = repo.full_name }
+				)
 			end, function(body, readme_err, status)
 				if readme_err and status ~= 404 then
 					on_done(nil, readme_err)
@@ -139,13 +144,20 @@ function factory.new(service)
 		end
 		-- Branch/tag endpoints lack a common server-side search parameter.
 		if search ~= "" then
-			return service.fetch_all(base .. "/" .. kind, nil, nil, complete)
+			return service.fetch_all(
+				base .. "/" .. kind,
+				nil,
+				nil,
+				complete,
+				{ action = "Fetch repository " .. kind, repo = repo.full_name }
+			)
 		end
 		return service.request(
 			"GET",
 			base .. "/" .. kind .. service.query({ page = page, limit = limit }),
 			nil,
-			complete
+			complete,
+			{ action = "Fetch repository " .. kind, repo = repo.full_name }
 		)
 	end
 
@@ -242,7 +254,7 @@ function factory.new(service)
 		local target = endpoint(repo) .. "/branches/" .. service.url_encode(branch.name)
 		return service.request("DELETE", target, nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Delete branch", repo = repo.full_name, branch = branch.name })
 	end
 
 	---@param term string
@@ -269,7 +281,8 @@ function factory.new(service)
 					table.insert(result, repo.full_name)
 				end
 				on_done(result, nil)
-			end
+			end,
+			{ action = "Search repositories" }
 		)
 	end
 

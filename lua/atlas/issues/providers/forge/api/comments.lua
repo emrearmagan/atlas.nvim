@@ -32,7 +32,8 @@ function M.new(service)
 					return
 				end
 				on_done(mapper.to_comment(raw, issue), nil)
-			end
+			end,
+			{ action = "Add issue comment", issue_key = issue.key }
 		)
 	end
 
@@ -55,7 +56,8 @@ function M.new(service)
 					return
 				end
 				on_done(mapper.to_comment(raw, issue), nil)
-			end
+			end,
+			{ action = "Edit issue comment", issue_key = issue.key }
 		)
 	end
 
@@ -69,7 +71,8 @@ function M.new(service)
 			nil,
 			function(_, err)
 				on_done(err == nil, err)
-			end
+			end,
+			{ action = "Delete issue comment", issue_key = issue.key }
 		)
 	end
 
@@ -82,9 +85,15 @@ function M.new(service)
 		local target = comment_id == "description"
 				and string.format("%s/issues/%d/reactions", endpoint(issue), issue.number)
 			or string.format("%s/issues/comments/%s/reactions", endpoint(issue), comment_id)
-		return service.request(method, target, { content = content }, function(_, err)
-			on_done(err == nil, err)
-		end)
+		return service.request(
+			method,
+			target,
+			{ content = content },
+			function(_, err)
+				on_done(err == nil, err)
+			end,
+			{ action = method == "POST" and "Add comment reaction" or "Remove comment reaction", issue_key = issue.key }
+		)
 	end
 
 	---@param issue GiteaIssue|ForgejoIssue

@@ -18,11 +18,11 @@ function M.parse_run_id(context, pipeline)
 	return tonumber(run_id)
 end
 
----@param raw { jobs: table[] }
+---@param values table[]
 ---@return PullsPipelineJob[]
-local function map_jobs(raw)
+local function map_jobs(values)
 	local jobs = {}
-	for _, value in ipairs(raw.jobs or {}) do
+	for _, value in ipairs(values) do
 		local started_at = M.timestamp(value.started_at)
 		local completed_at = M.timestamp(value.completed_at)
 		table.insert(jobs, {
@@ -35,40 +35,6 @@ local function map_jobs(raw)
 		})
 	end
 	return jobs
-end
-
----@param base string
----@param run_id integer
----@param on_done fun(raw: table|nil, err: string|nil)
----@return { cancel: fun() }
-local function fetch_jobs(base, run_id, on_done)
-	local page, jobs = 1, {}
-	local requests = request_scope.new()
-
-	local function fetch_page()
-		local endpoint = string.format("%s/actions/runs/%d/jobs", base, run_id)
-			.. service.query({ limit = 50, page = page })
-		requests.run(function(done)
-			return service.request("GET", endpoint, nil, done)
-		end, function(raw, err)
-			if err then
-				on_done(nil, err)
-				return
-			end
-			local values = type(raw.jobs) == "table" and raw.jobs or {}
-			local total = tonumber(raw.total_count)
-			vim.list_extend(jobs, values)
-			if (total ~= nil and #jobs >= total) or #values == 0 then
-				on_done({ total_count = total, jobs = jobs }, nil)
-				return
-			end
-			page = page + 1
-			fetch_page()
-		end)
-	end
-
-	fetch_page()
-	return requests
 end
 
 ---@param run table Actions run from the API.
@@ -106,10 +72,21 @@ function M.fetch_pipeline(context, pipeline, on_done)
 	local requests = request_scope.new()
 	requests.all({
 		run = function(done)
-			return service.request("GET", string.format("%s/actions/runs/%d", base, run_id), nil, done)
+			return service.request(
+				"GET",
+				string.format("%s/actions/runs/%d", base, run_id),
+				nil,
+				done,
+				{ action = "Fetch pipeline", repo = context.repo_full_name, pipeline_id = run_id }
+			)
 		end,
 		jobs = function(done)
-			return fetch_jobs(base, run_id, done)
+			local endpoint = string.format("%s/actions/runs/%d/jobs", base, run_id)
+			return service.fetch_all(endpoint, nil, { field = "jobs" }, done, {
+				action = "Fetch pipeline jobs",
+				repo = context.repo_full_name,
+				pipeline_id = run_id,
+			})
 		end,
 	}, function(values, errors)
 		local err = errors.run or errors.jobs
@@ -174,7 +151,7 @@ function M.fetch_job_log(context, pipeline, job, on_done)
 	local endpoint = string.format("%s/actions/jobs/%d/logs", M.repo_endpoint(context), job_id)
 	return service.request_text("GET", endpoint, function(raw, err)
 		on_done(raw and { raw = raw } or nil, err)
-	end)
+	end, { action = "Fetch job log", repo = context.repo_full_name, job_id = job_id })
 end
 
 ---@param context PullsPipelineContext
@@ -184,7 +161,7 @@ end
 local function post_action(context, endpoint, on_done)
 	return service.request("POST", M.repo_endpoint(context) .. endpoint, nil, function(_, err)
 		on_done(err == nil, err)
-	end)
+	end, { action = "Rerun pipeline", repo = context.repo_full_name })
 end
 
 ---@param context PullsPipelineContext

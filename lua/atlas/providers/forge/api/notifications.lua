@@ -48,7 +48,7 @@ function M.new(service)
 					limit = page_size,
 				})
 			requests.run(function(done)
-				return service.request("GET", endpoint, nil, done)
+				return service.request("GET", endpoint, nil, done, { action = "Fetch notifications" })
 			end, function(result, err)
 				if err then
 					on_done(nil, err)
@@ -77,7 +77,7 @@ function M.new(service)
 			.. service.query({ ["to-status"] = "read" })
 		return service.request("PATCH", endpoint, nil, function(_, err)
 			on_done(err == nil, err)
-		end)
+		end, { action = "Mark notification read" })
 	end
 
 	notifications.mark_read = mark_read

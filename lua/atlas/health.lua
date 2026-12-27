@@ -203,6 +203,7 @@ local function check_gitea()
 		return
 	end
 
+	check_https_url(provider.base_url, "providers.gitea.base_url")
 	check_credentials(provider, { "base_url", "token" }, "Gitea")
 	check_provider_views("gitea")
 end
@@ -214,6 +215,7 @@ local function check_forgejo()
 		return
 	end
 
+	check_https_url(provider.base_url, "providers.forgejo.base_url")
 	check_credentials(provider, { "base_url", "token" }, "Forgejo")
 	check_provider_views("forgejo")
 end

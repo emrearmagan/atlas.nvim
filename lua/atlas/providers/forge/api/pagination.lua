@@ -51,6 +51,9 @@ function M.new(service)
 					return
 				end
 				local items = result == vim.NIL and {} or result
+				if opts.field then
+					items = type(items[opts.field]) == "table" and items[opts.field] or {}
+				end
 				for _, value in ipairs(items) do
 					table.insert(values, value)
 					if max_items and #values >= max_items then
