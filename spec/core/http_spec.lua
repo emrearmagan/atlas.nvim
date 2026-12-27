@@ -96,4 +96,28 @@ describe("core.http", function()
 		assert.equal(200, status)
 		assert.is_nil(response_headers)
 	end)
+
+	it("only sends headers to the original host when following redirects", function()
+		local http = require("atlas.core.http")
+		local result, err
+		http.curl_text_request("GET", "https://git.test/a", { ["PRIVATE-TOKEN"] = "secret" }, nil, function(...)
+			result, err = ...
+		end)
+
+		for id, url in ipairs({ "https://git.test/b", "https://storage.test/c", "http://git.test/d" }) do
+			jobs[id].on_stdout(id, { "__ATLAS_HTTP_CODE:302 " .. url })
+			jobs[id].on_exit(id, 0)
+		end
+		jobs[4].on_stdout(4, { "done__ATLAS_HTTP_CODE:200 " })
+		jobs[4].on_exit(4, 0)
+
+		assert.falsy(configs[1]:find("location", 1, true))
+		assert.truthy(configs[1]:find("PRIVATE-TOKEN: secret", 1, true))
+		assert.truthy(configs[2]:find("PRIVATE-TOKEN: secret", 1, true))
+		assert.falsy(configs[3]:find("PRIVATE-TOKEN", 1, true))
+		assert.truthy(configs[4]:find('url = "http://git.test/d"', 1, true))
+		assert.falsy(configs[4]:find("PRIVATE-TOKEN", 1, true))
+		assert.equal("done", result)
+		assert.is_nil(err)
+	end)
 end)

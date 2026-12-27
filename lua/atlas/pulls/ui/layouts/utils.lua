@@ -113,6 +113,21 @@ function M.status_icon(status)
 end
 
 ---@param pr PullRequest
+---@return string, string
+function M.review(pr)
+	local status
+	for _, reviewer in ipairs(pr.reviewers or {}) do
+		if reviewer.decision == "changes_requested" then
+			return M.status_icon("failed")
+		elseif reviewer.decision == "approved" then
+			-- The list response does not include the required approval count.
+			status = "successful"
+		end
+	end
+	return M.status_icon(status)
+end
+
+---@param pr PullRequest
 ---@param columns table[]
 ---@param opts table
 ---@return table

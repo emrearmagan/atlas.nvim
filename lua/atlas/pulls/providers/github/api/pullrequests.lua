@@ -46,7 +46,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
 
 local PULL_REQUEST_FIELDS_GQL = [[
 fragment PullRequestFields on PullRequest {
-  id number title state isDraft reviewDecision
+  id number title state isDraft reviewDecision mergeStateStatus
   createdAt updatedAt url
   additions deletions
   author { login ... on User { name } }
@@ -160,7 +160,7 @@ end
 function M.fetch_search(queries, opts, on_done)
 	local cursor_key = opts.cursor == nil and "first" or vim.json.encode(opts.cursor)
 	local cache_key = string.format(
-		"github:pulls:search:v3:%s:limit:%d:cursor:%s",
+		"github:pulls:search:v4:%s:limit:%d:cursor:%s",
 		vim.json.encode(queries),
 		opts.pagelen,
 		cursor_key

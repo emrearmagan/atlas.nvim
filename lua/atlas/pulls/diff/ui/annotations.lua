@@ -437,6 +437,10 @@ function M.navigate(renderer, direction, kind, from_edge, display_line)
 		local distance = location.row == cursor and location.pane - pane or location.row - cursor
 		if from_edge or distance * direction > 0 then
 			vim.api.nvim_set_current_win(location.win)
+			-- Jumps into another file were recorded before the switch.
+			if not from_edge then
+				vim.cmd("normal! m'")
+			end
 			vim.api.nvim_win_set_cursor(location.win, { location.line, 0 })
 			vim.cmd("normal! zv")
 			return true
@@ -461,6 +465,10 @@ function M.jump(renderer, target, focus)
 
 				if found then
 					vim.api.nvim_win_call(pane.win, function()
+						-- Previewing from the review panel should not fill the jumplist.
+						if focus then
+							vim.cmd("normal! m'")
+						end
 						vim.api.nvim_win_set_cursor(pane.win, { line, 0 })
 						vim.cmd("normal! zv")
 					end)

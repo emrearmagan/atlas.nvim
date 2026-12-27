@@ -189,6 +189,7 @@ function M.to_pull_request(raw)
 		reviewers = M.to_reviewers(raw),
 		merge_status = json.safe_str(raw.merge_status),
 		detailed_merge_status = json.safe_str(raw.detailed_merge_status),
+		pipeline_status = json.safe_str(json.safe_table(raw.head_pipeline).status),
 		diff_refs = diff_refs,
 	}
 end

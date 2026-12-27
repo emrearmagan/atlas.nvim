@@ -6,6 +6,7 @@ local M = {}
 
 local config = require("atlas.config")
 local git = require("atlas.core.git")
+local notify = require("atlas.core.notify")
 local requests = require("atlas.core.requests")
 
 local DEFAULT_PR_TEMPLATE = ".github/pull_request_template.md"
@@ -60,6 +61,10 @@ local SECTIONS = {
 ---@field body string
 ---@field commits { hash: string, subject: string }[]
 ---@field diffstat string[]
+---@field root string
+---@field repository AtlasTarget
+---@field base string
+---@field head string
 
 ---@class PullsCreateDescriptionLinks
 ---@field provider AtlasPullsProviderId|"unknown"|nil
@@ -244,7 +249,7 @@ end
 ---@param commits { hash: string, subject: string }[]
 ---@param diffstat string[]
 ---@return string
-local function generate(context, head, commits, diffstat)
+local function build_body(context, head, commits, diffstat)
 	local options = config.options.pulls.description
 	---@cast options AtlasPullsDescriptionConfig
 	local categories = {}
@@ -299,13 +304,12 @@ local function generate(context, head, commits, diffstat)
 end
 
 ---@param root string
----@param repo_slug string
+---@param repository AtlasTarget
 ---@param base string
 ---@param head string
----@param repository AtlasTarget
----@param on_done fun(description: PullsCreateDescription|nil, err: string|nil)
+---@param on_done fun(pr: PullsCreateDescription|nil, err: string|nil)
 ---@return AtlasRequestScope
-function M.build(root, repo_slug, base, head, repository, on_done)
+function M.build(root, repository, base, head, on_done)
 	local scope = requests.new()
 	scope.run(function(done)
 		return git.diff_revisions(root, base, head, done)
@@ -314,29 +318,45 @@ function M.build(root, repo_slug, base, head, repository, on_done)
 			on_done(nil, err)
 			return
 		end
-		local template = read_template(root, repo_slug)
-		local loaders = {
+		scope.all({
 			commits = function(done)
 				return git.commits_for_range(root, base_revision .. ".." .. head_revision, done)
 			end,
 			diffstat = function(done)
 				return git.diff_stat(root, base_revision, head_revision, done)
 			end,
-		}
-		scope.all(loaders, function(values)
+		}, function(values)
 			local commits, diffstat = values.commits or {}, values.diffstat or {}
 			local latest_commit = commits[#commits]
-			local body = template
-			if body == nil then
-				local context = links(repository)
-				body = generate(context, head, commits, diffstat)
-			end
-			on_done({
+			---@type PullsCreateDescription
+			local pr = {
 				title = latest_commit and latest_commit.subject or "",
-				body = body,
+				body = read_template(root, repository.repo_full_name)
+					or build_body(links(repository), head, commits, diffstat),
 				commits = commits,
 				diffstat = diffstat,
-			}, nil)
+				root = root,
+				repository = repository,
+				base = base,
+				head = head,
+			}
+
+			local generate = config.options.pulls.description.generate
+			if not generate then
+				on_done(pr)
+				return
+			end
+			local ok, generate_err = pcall(
+				generate,
+				pr,
+				vim.schedule_wrap(function()
+					on_done(pr)
+				end)
+			)
+			if not ok then
+				notify.error("PR description generator failed: " .. tostring(generate_err))
+				on_done(pr)
+			end
 		end)
 	end)
 	return scope

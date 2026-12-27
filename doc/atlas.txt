@@ -312,6 +312,9 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         include_commit_hashes = true,
         include_related = true,
         include_diffstat = false,
+        -- fun(pr, done) for your own title and body: change pr.title and
+        -- pr.body, then call done().
+        generate = nil,
       },
       -- Replaces the built-in Conventional Comments templates.
       comment_templates = {
@@ -363,7 +366,7 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           grouped = true, -- group changed files by directory
           hidden = false,
           commits = {
-            hidden = true, -- set false to show commits below changed files initially
+            hidden = true, -- false shows commits below changed files. "pr", "refs", "worktree" or a list of them hides them only there
             height = 35, -- height in percent of the explorer column
           },
           width = 40,
@@ -1134,6 +1137,10 @@ the current layout and return the ones to show. >lua
         Copy the open notes or review comments of the open review as a
         Markdown list. Without a review, `notes` uses the current branch.
 
+:Atlas quickfix
+        Fill the quickfix list with the open review comments of the current
+        branch's pull request and your open notes on the branch.
+
 :Atlas auth [provider|logout provider]
         Sign in to a provider with OAuth, show the current status, or delete
         the stored token.
@@ -1202,7 +1209,7 @@ These `User` events fire after setup or cleanup completes:
         first_item              = "gg",
         last_item               = "G",
         select                  = { "<CR>", "o" },
-        submit                  = "<C-s>",
+        submit                  = "<C-s>", -- :wq and ZZ also submit
         delete                  = "dd",
         comments = {
           add              = { "a", "i" },

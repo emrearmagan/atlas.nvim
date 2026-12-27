@@ -91,7 +91,6 @@ local function setup_buffer(buf)
 end
 
 local function setup_window(win)
-	vim.w[win].atlas_diff = true
 	local options = vim.wo[win][0]
 	options.statuscolumn = vim.go.statuscolumn
 	options.signcolumn = vim.go.signcolumn
@@ -410,6 +409,7 @@ function Renderer:navigate_hunk(direction)
 	end
 
 	if target then
+		vim.cmd("normal! m'")
 		vim.api.nvim_win_set_cursor(0, { target, 0 })
 		vim.cmd("normal! zv")
 	end

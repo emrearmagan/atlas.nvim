@@ -7,10 +7,10 @@ local M = {}
 
 local CHECK_STATES = {
 	muted = { priority = 0, label = "", icon = "unknown" },
-	successful = { priority = 1, label = "Checks passed", icon = "successful", hl = "AtlasTextPositive" },
-	inprogress = { priority = 2, label = "Checks pending", icon = "inprogress", hl = "AtlasTextMuted" },
-	warning = { priority = 3, label = "Checks blocked", icon = "inprogress", hl = "AtlasTextWarning" },
-	failed = { priority = 4, label = "Checks failed", icon = "failed", hl = "AtlasLogError" },
+	successful = { priority = 1, label = "Merge checks passed", icon = "successful", hl = "AtlasTextPositive" },
+	inprogress = { priority = 2, label = "Merge checks pending", icon = "inprogress", hl = "AtlasTextMuted" },
+	warning = { priority = 3, label = "Merge checks blocked", icon = "inprogress", hl = "AtlasTextWarning" },
+	failed = { priority = 4, label = "Merge checks failed", icon = "failed", hl = "AtlasLogError" },
 }
 
 ---@param checks PullsMergeCheck[]
@@ -51,7 +51,7 @@ function M.render(pr, opts)
 	elseif type(checks) == "string" then
 		table.insert(
 			chips,
-			{ label = icons.get("inprogress", "status") .. " Checks unavailable", hl = "AtlasTextWarning" }
+			{ label = icons.get("inprogress", "status") .. " Merge checks unavailable", hl = "AtlasTextWarning" }
 		)
 	end
 

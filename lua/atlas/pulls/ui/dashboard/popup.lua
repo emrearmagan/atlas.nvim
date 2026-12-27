@@ -59,6 +59,11 @@ local function github_rows(pr)
 		add(rows, "Build", value, hl_group)
 	end
 
+	local merge_status, merge_label = presentation.github_merge_status(pr)
+	if merge_status then
+		add(rows, "Merge", status_value(merge_status, merge_label))
+	end
+
 	if pr.auto_merge_method then
 		local icon, hl_group = icons.get("auto_merge", "actions")
 		add(rows, "Auto-merge", icon .. " " .. pr.auto_merge_method:lower(), hl_group)
@@ -73,6 +78,12 @@ end
 local function gitlab_rows(pr)
 	---@cast pr GitLabPullRequest
 	local rows = {}
+	local build_status = presentation.gitlab_pipeline_status(pr)
+	if build_status then
+		local value, hl_group = icons.get(build_status, "status")
+		add(rows, "Build", value, hl_group)
+	end
+
 	local merge_status = presentation.gitlab_merge_status(pr)
 	if merge_status then
 		local value, hl_group = icons.get(merge_status, "status")

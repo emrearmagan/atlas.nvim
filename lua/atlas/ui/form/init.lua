@@ -254,7 +254,8 @@ function M.set_content(form, content)
 	local modifiable = vim.bo[form.editor_buf].modifiable
 	vim.bo[form.editor_buf].modifiable = true
 	if content.title ~= nil then
-		vim.api.nvim_buf_set_lines(form.editor_buf, 0, 1, false, { content.title })
+		local title = vim.split(vim.trim(content.title), "\n", { plain = true })[1]
+		vim.api.nvim_buf_set_lines(form.editor_buf, 0, 1, false, { title })
 	end
 	if content.body ~= nil then
 		vim.api.nvim_buf_set_lines(form.editor_buf, 1, -1, false, vim.split(content.body, "\n", { plain = true }))

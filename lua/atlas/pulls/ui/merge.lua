@@ -317,6 +317,9 @@ local function setup_keymaps(state)
 		end
 	end
 	vim.list_extend(state.footer, { "#", "# Lines starting with '#' will be ignored." })
+	keymaps.submit_commands(state.buf, function()
+		submit(state)
+	end)
 end
 
 ---@class PullsMergeBufferOpts
