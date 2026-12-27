@@ -316,7 +316,7 @@ done(true, "Checks passed")
   <img width="49%" alt="Create issue" src="https://github.com/user-attachments/assets/8fdc418c-2a29-4a8a-a748-a7daec021984">
 </p>
 
-Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
+Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template, your commits, or your own generator.
 
 ### Bookmarks
 
@@ -465,6 +465,8 @@ pulls = {
     include_commit_hashes = true,
     include_related = true,
     include_diffstat = false,
+    -- fun(pr, done) for your own title and body: change pr.title and pr.body, then call done().
+    generate = nil,
   },
 
   -- Replaces the built-in Conventional Comments templates.
@@ -520,7 +522,7 @@ pulls = {
       grouped = true, -- Group changed files by directory.
       hidden = false,
       commits = {
-        hidden = true, -- Set false to show commits below changed files initially.
+        hidden = true, -- false shows commits below changed files. "pr", "refs", "worktree" or a list of them hides them only there.
         height = 35, -- Height in percent of the explorer column.
       },
       width = 40,
@@ -1116,6 +1118,7 @@ pulls = {
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.|add]` - Inspect notes; `.` shows the current repository's notes; `add` adds a note of your branch to the current line, or to the selected lines with `:'<,'>Atlas notes add`
 - `:Atlas export notes|comments` - Copy the open notes or review comments of the open review as a Markdown list; without a review, `notes` uses the current branch
+- `:Atlas quickfix` - Fill the quickfix list with the open review comments of the current branch's pull request and your open notes on the branch
 - `:Atlas auth [provider|logout provider]` - Sign in to a provider with OAuth, show the current status, or delete the stored token
 - `:Atlas clear [cache|notes|reviewed|stars]` - Clear all Atlas data or only cached data and cloned repositories, notes, reviewed file marks, or starred items
 - `:Atlas logs` - Open the Atlas log file (on Neovim 0.13+ also `:log atlas`)
@@ -1148,7 +1151,7 @@ keymaps = {
     first_item = "gg",
     last_item = "G",
     select = { "<CR>", "o" },
-    submit = "<C-s>",
+    submit = "<C-s>", -- :wq and ZZ also submit
     delete = "dd",
     comments = {
       add = { "a", "i" },

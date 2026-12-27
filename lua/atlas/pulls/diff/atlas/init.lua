@@ -410,6 +410,7 @@ function Renderer:navigate_hunk(direction)
 	end
 
 	if target then
+		vim.cmd("normal! m'")
 		vim.api.nvim_win_set_cursor(0, { target, 0 })
 		vim.cmd("normal! zv")
 	end

@@ -31,8 +31,9 @@ describe("pulls.create.description", function()
 			done(diffstat)
 		end
 
+		repository.repo_full_name = "owner/repo"
 		local result
-		description.build("/repo", "owner/repo", "main", "feature/KAN-3-search", repository, function(value)
+		description.build("/repo", repository, "main", "feature/KAN-3-search", function(value)
 			result = value
 		end)
 		return result
@@ -105,5 +106,23 @@ describe("pulls.create.description", function()
 				.. "- [`c3d4`](https://gitlab.com/group/repo/-/commit/c3d4) Bump deps",
 			result.body
 		)
+	end)
+
+	it("lets a generator change the title and body", function()
+		local atlas_body
+		local result = build({
+			generate = function(pr, done)
+				atlas_body = pr.body
+				pr.title = "Search"
+				pr.body = "Generated from " .. #pr.commits .. " commit"
+				done()
+			end,
+		}, { provider = "github", url = "https://github.com/owner/repo" }, {
+			{ hash = "a1", subject = "feat: add search" },
+		}, {})
+
+		assert.equal("## Changes\n\n- add search", atlas_body)
+		assert.equal("Search", result.title)
+		assert.equal("Generated from 1 commit", result.body)
 	end)
 end)

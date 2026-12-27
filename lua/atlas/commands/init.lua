@@ -292,6 +292,14 @@ M.register({
 })
 
 M.register({
+	name = "quickfix",
+	description = "List the open review comments and notes of the current branch in quickfix",
+	run = function()
+		require("atlas.commands.quickfix").run()
+	end,
+})
+
+M.register({
 	name = "clear",
 	usage = "clear [cache|notes|reviewed|stars]",
 	description = "Clear Atlas data, caches, notes, reviewed file marks, or starred items",
@@ -349,6 +357,18 @@ M.register({
 	run = function()
 		vim.cmd("botright split " .. vim.fn.fnameescape(require("atlas.core.logger").path))
 		vim.cmd.normal({ args = { "G" }, bang = true })
+
+		local close = require("atlas.core.keymaps").resolve("ui.close")
+		if close then
+			for _, key in ipairs(close.key) do
+				vim.keymap.set(
+					"n",
+					key,
+					"<cmd>close<CR>",
+					{ buffer = true, silent = true, nowait = true, desc = close.desc }
+				)
+			end
+		end
 	end,
 })
 

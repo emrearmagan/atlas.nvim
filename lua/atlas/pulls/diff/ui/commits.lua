@@ -72,14 +72,18 @@ local function current(state)
 	return state.items[row - 1]
 end
 
----@param opts { items: AtlasGitCommit[], options: AtlasPullsDiffCommitsConfig, all_label: string, mark_seen: boolean }
+---@param opts { items: AtlasGitCommit[], options: AtlasPullsDiffCommitsConfig, kind: AtlasDiffSourceKind, all_label: string, mark_seen: boolean }
 ---@return AtlasDiffCommits
 function Commits.new(opts)
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.api.nvim_buf_set_name(buf, string.format("Commits [%d]", vim.api.nvim_get_current_tabpage()))
+	local hidden = opts.options.hidden
+	if type(hidden) == "table" then
+		hidden = vim.tbl_contains(hidden, opts.kind)
+	end
 	local state = setmetatable({
 		buf = buf,
-		shown = not opts.options.hidden,
+		shown = hidden ~= true and hidden ~= opts.kind,
 		items = opts.items,
 		all_label = opts.all_label,
 		seen = {},

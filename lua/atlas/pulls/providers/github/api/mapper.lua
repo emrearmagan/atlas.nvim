@@ -275,6 +275,7 @@ function M.to_pull_request(raw)
 		review_decision = json.safe_str(raw.reviewDecision),
 		reviewers = M.to_reviewers(raw),
 		check_status = check_status,
+		merge_state = json.safe_str(raw.mergeStateStatus),
 		auto_merge_method = auto_merge and json.safe_str(auto_merge.mergeMethod) or nil,
 		lines_added = tonumber(raw.additions) or 0,
 		lines_removed = tonumber(raw.deletions) or 0,

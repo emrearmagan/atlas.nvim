@@ -544,6 +544,18 @@ function M.resolve(action_id)
 	return { key = keys, desc = keymap.desc, label = keymap.label }
 end
 
+---@param buf integer
+---@param submit fun()
+function M.submit_commands(buf, submit)
+	vim.api.nvim_buf_create_user_command(buf, "AtlasSubmit", submit, { bang = true, desc = "Submit" })
+	vim.keymap.set("n", "ZZ", submit, { buffer = buf, silent = true, nowait = true })
+	for _, command in ipairs({ "wq", "x" }) do
+		vim.keymap.set("ca", command, function()
+			return vim.fn.getcmdtype() == ":" and vim.fn.getcmdline() == command and "AtlasSubmit" or command
+		end, { buffer = buf, expr = true })
+	end
+end
+
 ---@param domain "pulls"|"issues"
 ---@param run fun(callback: function): any
 ---@return AtlasHelpKeyItem[]

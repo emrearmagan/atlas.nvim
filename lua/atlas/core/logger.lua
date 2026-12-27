@@ -10,47 +10,57 @@ local LEVEL_NAMES = {
 	[vim.log.levels.ERROR] = "ERROR",
 }
 
----@param s string
+local MASKS = {
+	{ "%f[%w+.-](%a[%w+.-]*://)[^/@%s]+@", "%1***@" }, -- user:password@ in URLs
+	{ "([?&][^?=&#%s]+=)[^&#%s]+", "%1***" }, -- URL query values
+	{ "(Bearer%s+)[^%s\"',}]+", "%1***" },
+	{ "(Basic%s+)[^%s\"',}]+", "%1***" },
+	{ "%f[%w_]gh[opsur]_%w+", "***" }, -- GitHub tokens
+	{ "%f[%w_]github_pat_[%w_]+", "***" },
+	{ "%f[%w_]glpat%-[%w_%-]+", "***" }, -- GitLab tokens
+	{ "%f[%w_]ATATT[%w_%-=]+", "***" }, -- Atlassian tokens
+}
+local SECRET_KEYS = { "token", "secret", "password", "authorization", "jwt", "signature" }
+
+---@param key string
+---@return boolean
+local function is_secret(key)
+	key = key:lower()
+	for _, word in ipairs(SECRET_KEYS) do
+		if key:find(word, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+---@param line string
 ---@return string
-local function sanitize(s)
-	local out = tostring(s):gsub("\r", " "):gsub("\n", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-	return out
+local function mask(line)
+	for _, rule in ipairs(MASKS) do
+		line = line:gsub(rule[1], rule[2])
+	end
+	-- access_token = "...", "token":"...", ["PRIVATE-TOKEN"] = "..."
+	line = line:gsub("%f[%w_%-]([%w_%-]+)([\"']?%]?%s*[:=]%s*)([\"'])(.-)%3", function(key, separator, quote)
+		if is_secret(key) then
+			return key .. separator .. quote .. "***" .. quote
+		end
+	end)
+	-- token=..., PRIVATE-TOKEN: ...
+	return (
+		line:gsub("%f[%w_%-]([%w_%-]+)(%s*[:=]%s*)([^%s\"',}&]+)", function(key, separator)
+			if is_secret(key) then
+				return key .. separator .. "***"
+			end
+		end)
+	)
 end
 
 ---@param value any
 ---@return string
 local function to_text(value)
-	if type(value) == "string" then
-		return sanitize(value)
-	end
-	return sanitize(vim.inspect(value))
-end
-
----@param context any
----@return string
-local function context_suffix(context)
-	if context == nil then
-		return ""
-	end
-
-	if type(context) ~= "table" then
-		return " | " .. to_text(context)
-	end
-
-	local keys = vim.tbl_keys(context)
-	table.sort(keys, function(a, b)
-		return tostring(a) < tostring(b)
-	end)
-
-	local parts = vim.tbl_map(function(key)
-		return string.format("%s=%s", tostring(key), to_text(context[key]))
-	end, keys)
-
-	if #parts == 0 then
-		return ""
-	end
-
-	return " | " .. table.concat(parts, ", ")
+	local text = type(value) == "string" and value or vim.inspect(value)
+	return vim.trim((text:gsub("%s+", " ")))
 end
 
 local function enforce_max_size(path)
@@ -62,16 +72,23 @@ end
 
 ---@param level AtlasLogLevel
 ---@param message any
----@param context table|nil
+---@param context any
 ---@return string
 local function format(level, message, context)
-	return string.format(
-		"%s [%s] %s%s\n",
-		os.date("%Y-%m-%dT%H:%M:%S"),
-		level,
-		to_text(message),
-		context_suffix(context)
-	)
+	local line = string.format("%s [%s] %s", os.date("%Y-%m-%dT%H:%M:%S"), level, to_text(message))
+	if type(context) == "table" then
+		local parts = {}
+		for key, value in pairs(context) do
+			table.insert(parts, to_text(key) .. "=" .. to_text(value))
+		end
+		table.sort(parts)
+		if #parts > 0 then
+			line = line .. " | " .. table.concat(parts, ", ")
+		end
+	elseif context ~= nil then
+		line = line .. " | " .. to_text(context)
+	end
+	return mask(line) .. "\n"
 end
 
 vim.fn.mkdir(vim.fs.dirname(M.path), "p")
