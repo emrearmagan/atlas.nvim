@@ -949,6 +949,9 @@ local function on_file(viewer, file)
 	keymaps.setup(viewer)
 	for _, pane in pairs({ viewer.renderer.left, viewer.renderer.right }) do
 		viewer.statusline:attach(pane.win)
+		if pane.win then
+			vim.w[pane.win].atlas_diff = true
+		end
 	end
 
 	if changed and viewer.id then

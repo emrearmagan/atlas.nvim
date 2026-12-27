@@ -91,7 +91,6 @@ local function setup_buffer(buf)
 end
 
 local function setup_window(win)
-	vim.w[win].atlas_diff = true
 	local options = vim.wo[win][0]
 	options.statuscolumn = vim.go.statuscolumn
 	options.signcolumn = vim.go.signcolumn
