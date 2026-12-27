@@ -294,6 +294,9 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         include_commit_hashes = true,
         include_related = true,
         include_diffstat = false,
+        -- fun(pr, done) for your own title and body: change pr.title and
+        -- pr.body, then call done().
+        generate = nil,
       },
       -- Replaces the built-in Conventional Comments templates.
       comment_templates = {
@@ -345,7 +348,7 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           grouped = true, -- group changed files by directory
           hidden = false,
           commits = {
-            hidden = true, -- set false to show commits below changed files initially
+            hidden = true, -- false shows commits below changed files. "pr", "refs", "worktree" or a list of them hides them only there
             height = 35, -- height in percent of the explorer column
           },
           width = 40,

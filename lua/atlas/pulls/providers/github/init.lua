@@ -12,6 +12,7 @@
 ---@field head_repository string|nil
 ---@field review_decision string|nil
 ---@field check_status string|nil
+---@field merge_state string|nil
 ---@field auto_merge_method string|nil
 ---@field lines_added number
 ---@field lines_removed number

@@ -43,6 +43,7 @@
 ---@field include_commit_hashes boolean|nil
 ---@field include_related boolean|nil
 ---@field include_diffstat boolean|nil
+---@field generate fun(pr: PullsCreateDescription, done: fun())|nil
 
 ---@class AtlasPullsDiffExplorerConfig
 ---@field grouped boolean|nil
@@ -54,8 +55,10 @@
 ---@field focus_on_select boolean|nil
 ---@field ignore string[]|nil
 
+---@alias AtlasDiffSourceKind "pr"|"refs"|"worktree"
+
 ---@class AtlasPullsDiffCommitsConfig
----@field hidden boolean|nil
+---@field hidden boolean|AtlasDiffSourceKind|AtlasDiffSourceKind[]|nil Source names hide it only for those kinds of diff.
 ---@field height integer|nil Percent of the explorer column.
 
 ---@class AtlasPullsDiffReviewPanelConfig

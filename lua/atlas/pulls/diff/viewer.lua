@@ -349,6 +349,7 @@ function Viewer:navigate_annotation(direction, kind)
 		if vim.iter(items):any(function(item)
 			return annotations.is_kind(item, kind)
 		end) then
+			vim.cmd("normal! m'")
 			select_file(self, file, nil, function()
 				self.renderer:navigate_annotation(direction, kind, true)
 			end)
@@ -995,6 +996,7 @@ local function setup(viewer, initial)
 	viewer.commits = commits.new({
 		items = session.commits,
 		options = commits_options,
+		kind = session.source.kind,
 		all_label = session.source.kind == "worktree" and not session.source.base and "Uncommitted changes"
 			or "All commits",
 		mark_seen = session.source.kind ~= "worktree",

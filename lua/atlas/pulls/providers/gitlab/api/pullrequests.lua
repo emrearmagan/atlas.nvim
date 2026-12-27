@@ -40,6 +40,7 @@ fragment MergeRequestFields on MergeRequest {
   web_url:webUrl
   merge_status:mergeStatus
   detailed_merge_status:detailedMergeStatus
+  head_pipeline:headPipeline{status}
   reviewers(first:10){nodes{id name username mergeRequestInteraction{reviewState}}}
   approvedBy(first:10){nodes{id name username}}
 }

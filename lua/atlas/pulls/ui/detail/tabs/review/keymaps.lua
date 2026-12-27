@@ -41,6 +41,7 @@ local function jump_hunk(step)
 	for ln = lnum + step, last, step do
 		local entry = detail.line_map[ln]
 		if entry and entry.hunk_start then
+			vim.cmd("normal! m'")
 			vim.api.nvim_win_set_cursor(win, { ln, 0 })
 			return
 		end

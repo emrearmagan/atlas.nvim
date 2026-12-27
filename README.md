@@ -316,7 +316,7 @@ done(true, "Checks passed")
   <img width="49%" alt="Create issue" src="https://github.com/user-attachments/assets/8fdc418c-2a29-4a8a-a748-a7daec021984">
 </p>
 
-Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template or commits.
+Use `:Atlas create pr` to create a pull request from the current branch, or `:Atlas create issue` for a new issue. For pull requests, the description can be filled from your template, your commits, or your own generator.
 
 ### Bookmarks
 
@@ -465,6 +465,8 @@ pulls = {
     include_commit_hashes = true,
     include_related = true,
     include_diffstat = false,
+    -- fun(pr, done) for your own title and body: change pr.title and pr.body, then call done().
+    generate = nil,
   },
 
   -- Replaces the built-in Conventional Comments templates.
@@ -520,7 +522,7 @@ pulls = {
       grouped = true, -- Group changed files by directory.
       hidden = false,
       commits = {
-        hidden = true, -- Set false to show commits below changed files initially.
+        hidden = true, -- false shows commits below changed files. "pr", "refs", "worktree" or a list of them hides them only there.
         height = 35, -- Height in percent of the explorer column.
       },
       width = 40,
