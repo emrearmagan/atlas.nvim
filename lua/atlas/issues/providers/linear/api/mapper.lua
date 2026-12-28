@@ -17,6 +17,15 @@ local STATE_ICONS = {
 
 local STATE_ORDER = { triage = 1, backlog = 2, unstarted = 3, started = 4, completed = 5, canceled = 6, duplicate = 7 }
 
+---@type { value: integer, label: string }[]
+M.priorities = {
+	{ value = 0, label = "No priority" },
+	{ value = 1, label = "Urgent" },
+	{ value = 2, label = "High" },
+	{ value = 3, label = "Medium" },
+	{ value = 4, label = "Low" },
+}
+
 ---@type AtlasReactionOption[]
 M.reactions = {
 	{ name = "thumbsup", key = "+1" },
@@ -259,7 +268,13 @@ function M.to_issues_list(raw_list)
 end
 
 local CLOSED_STATES = { completed = true, canceled = true, duplicate = true }
-local PRIORITY_NAMES = { [0] = "No priority", [1] = "Urgent", [2] = "High", [3] = "Medium", [4] = "Low" }
+
+---@param value number|nil
+---@return string|nil
+local function priority_label(value)
+	local priority = value and M.priorities[value + 1]
+	return priority and priority.label
+end
 
 ---@param from any
 ---@param to any
@@ -344,7 +359,7 @@ function M.to_history_entries(raw)
 	end
 	local from_priority, to_priority = tonumber(json.nilify(raw.fromPriority)), tonumber(json.nilify(raw.toPriority))
 	if (from_priority or to_priority) and from_priority ~= to_priority then
-		add("other", "changed priority", change(PRIORITY_NAMES[from_priority], PRIORITY_NAMES[to_priority]))
+		add("other", "changed priority", change(priority_label(from_priority), priority_label(to_priority)))
 	end
 	local from_estimate, to_estimate = tonumber(json.nilify(raw.fromEstimate)), tonumber(json.nilify(raw.toEstimate))
 	if (from_estimate or to_estimate) and from_estimate ~= to_estimate then

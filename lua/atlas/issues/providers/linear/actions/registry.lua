@@ -8,6 +8,7 @@ local actions = require("atlas.issues.actions")
 local icons = require("atlas.ui.shared.icons")
 local issues_api = require("atlas.issues.providers.linear.api.issues")
 local issues_state = require("atlas.issues.state")
+local mapper = require("atlas.issues.providers.linear.api.mapper")
 local metadata = require("atlas.issues.providers.linear.api.metadata")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
@@ -209,7 +210,7 @@ local function change_priority(context, done)
 		title = "Priority for " .. issue.key,
 		items = vim.tbl_filter(function(item)
 			return item.value ~= (issue.priority_value or 0)
-		end, editor.PRIORITIES),
+		end, mapper.priorities),
 		format_item = function(item)
 			return editor.format_priority(item.value)
 		end,

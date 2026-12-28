@@ -93,8 +93,7 @@ local function fetch_issues(view, opts, on_done)
 			order_by = view.order_by,
 			include_archived = view.include_archived,
 		}
-		local ok, query = pcall(vim.json.encode, scope)
-		page.query = next(scope) and (ok and query or "Invalid Linear filters") or "All issues"
+		page.query = next(scope) and vim.json.encode(scope) or "All issues"
 		on_done(page, err)
 	end)
 	return requests
@@ -154,6 +153,7 @@ return {
 		},
 		ui = {
 			detail = require("atlas.issues.providers.linear.ui.detail"),
+			-- repository = nil,
 		},
 	},
 }

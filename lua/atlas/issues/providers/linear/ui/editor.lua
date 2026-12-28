@@ -4,19 +4,12 @@ local form = require("atlas.ui.form")
 local highlights = require("atlas.ui.highlights")
 local icons = require("atlas.ui.shared.icons")
 local issues = require("atlas.issues.providers.linear.api.issues")
+local mapper = require("atlas.issues.providers.linear.api.mapper")
 local metadata = require("atlas.issues.providers.linear.api.metadata")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local prompt = require("atlas.ui.prompt")
 local requests = require("atlas.core.requests")
-
-M.PRIORITIES = {
-	{ value = 0, label = "No priority" },
-	{ value = 1, label = "Urgent" },
-	{ value = 2, label = "High" },
-	{ value = 3, label = "Medium" },
-	{ value = 4, label = "Low" },
-}
-local PRIORITIES = M.PRIORITIES
 
 ---@class LinearIssueEditorState
 ---@field team LinearTeam
@@ -60,7 +53,7 @@ end
 
 ---@param state LinearIssueEditorState
 ---@param content { title: string, body: string }
----@return table|nil input, boolean changed
+---@return table input, boolean changed
 local function payload(state, content)
 	local current = values(state, content)
 	if not state.issue then
@@ -185,7 +178,7 @@ end
 ---@param priority integer
 ---@return string, string|nil
 function M.format_priority(priority)
-	local label = PRIORITIES[priority + 1] and PRIORITIES[priority + 1].label or "No priority"
+	local label = mapper.priorities[priority + 1] and mapper.priorities[priority + 1].label or "No priority"
 	if priority == 0 then
 		return label, "AtlasTextMuted"
 	end
@@ -241,7 +234,7 @@ end
 local function select_priority(state, editor)
 	picker.select({
 		title = "Priority",
-		items = PRIORITIES,
+		items = mapper.priorities,
 		format_item = function(item)
 			return M.format_priority(item.value)
 		end,
@@ -253,13 +246,13 @@ local function select_priority(state, editor)
 	})
 end
 
----@param prompt string
+---@param title string
 ---@param default string|nil
 ---@param parse fun(input: string): any, string|nil returns the value or an error
 ---@param set fun(value: any)
 ---@param editor AtlasForm
-local function input(prompt, default, parse, set, editor)
-	vim.ui.input({ prompt = prompt, default = default or "" }, function(text)
+local function input(title, default, parse, set, editor)
+	vim.ui.input({ prompt = title, default = default or "" }, function(text)
 		if text == nil then
 			return
 		end
@@ -454,8 +447,8 @@ local function close(state, editor)
 		form.close(editor)
 		return
 	end
-	vim.ui.input({ prompt = "Discard issue changes? [y/N]: " }, function(answer)
-		if not state.submitting and vim.trim(answer or ""):lower() == "y" then
+	prompt.confirm("Discard issue changes?", function()
+		if not state.submitting then
 			form.close(editor)
 		end
 	end)
@@ -545,13 +538,10 @@ end
 
 ---@param issue LinearIssue
 ---@param on_done (fun(issue: LinearIssue|nil, err: string|nil))|nil
----@return AtlasRequestScope
+---@return { cancel: fun() }|nil
 function M.edit(issue, on_done)
 	notify.loading("Loading " .. issue.key .. "...")
-	local scope = requests.new()
-	scope.run(function(done)
-		return issues.fetch_issue(issue, { force_refresh = true }, done)
-	end, function(details, err)
+	return issues.fetch_issue(issue, { force_refresh = true }, function(details, err)
 		if not details or not details.team then
 			err = err or "Unable to load issue"
 			notify.error(err)
@@ -563,7 +553,6 @@ function M.edit(issue, on_done)
 		notify.clear()
 		open_editor(details.team, issue, details, on_done)
 	end)
-	return scope
 end
 
 return M
