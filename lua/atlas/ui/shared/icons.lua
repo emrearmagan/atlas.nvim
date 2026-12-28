@@ -96,6 +96,7 @@ local SECTIONS = {
 		pending = ICONS.pending,
 		queued = ICONS.updated,
 		paused = { icon = "", hl_group = "AtlasTextWarning" },
+		warning = { icon = "", hl_group = "AtlasTextWarning" },
 		canceled = ICONS.stop,
 		skipped = ICONS.arrow_right,
 		manual = ICONS.run,

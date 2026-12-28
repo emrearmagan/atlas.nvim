@@ -166,6 +166,19 @@ local function edit_query(state)
 			view._states = nil
 			reload(state)
 		end)
+	elseif provider.id == "gitea" or provider.id == "forgejo" then
+		---@cast view AtlasGiteaPullsViewConfig|AtlasForgejoPullsViewConfig
+		local service = provider.id == "gitea" and require("atlas.providers.forge.gitea.api")
+			or require("atlas.providers.forge.forgejo.api")
+		require("atlas.providers.forge.completion.search").edit(service, "pulls", state.query .. " ", function(query)
+			local ok, err = require("atlas.pulls.providers.forge.query").apply(view, query)
+			if not ok then
+				notify.warn(err)
+				return
+			end
+
+			reload(state)
+		end)
 	elseif provider.id == "azure" then
 		---@cast view AtlasAzurePullsViewConfig
 		azure_search.edit("pulls", state.query, function(input)
@@ -233,7 +246,7 @@ end
 local function open_diff(state)
 	local pr = current(state)
 	if pr then
-		diff.open_pr(pr, function(err)
+		diff.open_pr(pr, nil, function(err)
 			if err then
 				state.statusline:notify("error", err)
 			end

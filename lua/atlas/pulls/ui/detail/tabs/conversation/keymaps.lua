@@ -185,7 +185,7 @@ function M.setup(buf, refresh)
 		table.insert(items, toggle_all)
 	end
 	M.teardown(buf)
-	help.register("Detail", items, { index = 2, buffer = buf })
+	help.register("Conversation", items, { index = 3, buffer = buf })
 	registrations[buf] = items
 end
 
@@ -193,7 +193,7 @@ end
 function M.teardown(buf)
 	local registered = registrations[buf]
 	if registered then
-		help.remove("Detail", registered, { buffer = buf })
+		help.remove("Conversation", registered, { buffer = buf })
 		registrations[buf] = nil
 	end
 end

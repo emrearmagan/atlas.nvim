@@ -4,6 +4,7 @@ local M = {}
 local icons = require("atlas.ui.shared.icons")
 local highlights = require("atlas.ui.highlights")
 local helper = require("atlas.issues.ui.presentation")
+local layout = require("atlas.issues.ui.layouts.utils")
 local spinner = require("atlas.ui.components.spinner")
 
 ---@param body string|nil
@@ -98,7 +99,7 @@ function M.header_fields(issue, details, _loading)
 		{
 			label = "Status",
 			value = tostring(issue.status or "Open"),
-			hl = issue.status_id == "closed" and "AtlasIssueClosedChip" or "AtlasIssueOpenChip",
+			hl = layout.state_chip_hl(issue.status_category),
 		},
 		{
 			label = "Reporter",
@@ -126,7 +127,7 @@ function M.header_fields(issue, details, _loading)
 	if #subs > 0 then
 		local closed = 0
 		for _, s in ipairs(subs) do
-			if s.status_id == "closed" then
+			if s.status_category == "done" then
 				closed = closed + 1
 			end
 		end

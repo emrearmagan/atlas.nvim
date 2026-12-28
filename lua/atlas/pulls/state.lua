@@ -14,7 +14,6 @@
 ---@field provider PullsProvider|nil
 ---@field starred_items AtlasStarredItem[]
 ---@field reloading_pr_keys table<string, boolean>
----@field reload_spinner_frame string
 local M = {
 	available_states = { "open", "merged", "declined" },
 	view = nil,
@@ -31,7 +30,6 @@ local M = {
 	provider = nil,
 	starred_items = {},
 	reloading_pr_keys = {},
-	reload_spinner_frame = "⠋",
 }
 
 ---@return AtlasPullsViewConfig|nil

@@ -12,6 +12,7 @@ describe("commands.open", function()
 	local configured
 	local calls
 	local original_loaded
+	local original_load
 
 	local mocked_modules = {
 		"atlas.commands.open",
@@ -86,6 +87,12 @@ describe("commands.open", function()
 			},
 		}
 
+		local function load(_, domain)
+			return domain == "pulls" and pull_provider or issue_provider
+		end
+		original_load = providers.load
+		providers.load = load
+
 		package.loaded["atlas.core.git"] = {
 			default_cwd = function()
 				return "/repo"
@@ -114,20 +121,25 @@ describe("commands.open", function()
 		}
 		package.loaded["atlas.providers"] = {
 			github = { name = "GitHub" },
-			is_reference = providers.is_reference,
-			resolve = function(value, opts)
-				if opts then
-					return providers.resolve(value, opts)
+			reference = providers.reference,
+			find = function(value, opts, on_done)
+				if resolved[value] then
+					on_done(resolved[value])
+					return
 				end
-				local target = resolved[value]
-				return target, not target and "Unsupported Atlas target" or nil
+				local context = opts.repository or repository
+				if not context then
+					on_done(nil, "No supported Git repository found for " .. value)
+					return
+				end
+				local target, err = providers.reference(value, context, opts.domain)
+				on_done(target, err, context)
 			end,
 			domain = function(_, domain)
 				return domain == "pulls" or domain == "issues"
 			end,
-			load = function(_, domain)
-				return domain == "pulls" and pull_provider or issue_provider
-			end,
+			load = load,
+			find_item = providers.find_item,
 		}
 		package.loaded["atlas.pulls.ui.detail"] = {
 			open = function(entity, opts)
@@ -157,6 +169,7 @@ describe("commands.open", function()
 		for _, name in ipairs(mocked_modules) do
 			package.loaded[name] = original_loaded[name]
 		end
+		providers.load = original_load
 	end)
 
 	it("opens each link in the view that shows it", function()
@@ -244,7 +257,7 @@ describe("commands.open", function()
 		repository = nil
 		command.open("42")
 
-		assert.are.equal("A numeric reference requires a supported local Git repository", calls.errors[1])
+		assert.are.equal("No supported Git repository found for 42", calls.errors[1])
 	end)
 
 	it("reports a provider that is not configured", function()

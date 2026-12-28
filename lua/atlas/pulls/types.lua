@@ -42,7 +42,7 @@
 ---@field created_on string
 ---@field updated_on string
 ---@field link PullsLink
----@field provider string
+---@field provider AtlasPullsProviderId
 ---@field repo AtlasRepository
 ---@field is_starred boolean|nil
 ---@field reviewers PullsReviewer[]|nil
@@ -264,6 +264,7 @@
 ---@field deactivate (fun(buf: integer))|nil
 ---@field is_loading (fun(): boolean)|nil
 ---@field is_selectable_line (fun(lnum: integer, entry: table): boolean)|nil
+---@field open (fun(pr: PullRequest, entry: table): boolean|nil)|nil
 ---@field open_in_browser (fun(pr: PullRequest, entry: table): boolean|nil)|nil
 ---@field show_details (fun(pr: PullRequest, entry: table|nil))|nil
 

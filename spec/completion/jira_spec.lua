@@ -1,3 +1,5 @@
+local timers = require("spec.support.timers")
+
 local modules = {
 	"atlas.providers.jira.client",
 	"atlas.providers.jira.users",
@@ -18,6 +20,7 @@ describe("Jira completion", function()
 		source.complete(context, query, function(result, error)
 			items, err = result, error
 		end)
+		timers.fire()
 		return items, err
 	end
 
@@ -28,6 +31,7 @@ describe("Jira completion", function()
 			package.loaded[name] = nil
 		end
 		response, failure, server = { alice }, nil, false
+		timers.install()
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
 				return name, "hl_" .. name
@@ -66,6 +70,7 @@ describe("Jira completion", function()
 	end)
 
 	after_each(function()
+		timers.restore()
 		for _, name in ipairs(modules) do
 			package.loaded[name] = saved[name]
 		end
@@ -115,6 +120,14 @@ describe("Jira completion", function()
 		assert.truthy(calls[4].endpoint:find("projectKey=KAN", 1, true))
 	end)
 
+	it("searches again for longer queries because Jira can drop matches from a short page", function()
+		local context = { provider = "jira", project = "KAN" }
+		complete(context, "")
+		complete(context, "al")
+		assert.equal(2, #calls)
+		assert.truthy(calls[2].endpoint:find("query=al&", 1, true))
+	end)
+
 	it("caches empty results and retries failures", function()
 		local context = { provider = "jira", project = "KAN" }
 		response = {}
@@ -162,7 +175,7 @@ describe("Jira completion", function()
 					},
 				},
 			}
-			issue_source.complete(case.context, "Linear", function(items, err)
+			issue_source.complete(case.context, "", function(items, err)
 				assert.is_nil(err)
 				assert.equal(
 					server and key or "[" .. key .. "](https://jira.example/jira/browse/" .. key .. ")",
@@ -214,8 +227,8 @@ describe("Jira completion", function()
 				filter_text = "KAN-77 Completed issue",
 			},
 		}
-		for _, query in ipairs({ "", "7", "77", "Lin", "Linear" }) do
-			issue_source.complete(context, query, function(items, err)
+		for _ = 1, 2 do
+			issue_source.complete(context, "", function(items, err)
 				assert.is_nil(err)
 				assert.same(expected, items)
 			end)
@@ -228,7 +241,7 @@ describe("Jira completion", function()
 
 		response.issues[1].key = "TEAM-7"
 		response.issues[2] = nil
-		issue_source.complete({ provider = "jira", project = "TEAM" }, "Linear", function(items, err)
+		issue_source.complete({ provider = "jira", project = "TEAM" }, "", function(items, err)
 			assert.is_nil(err)
 			assert.equal("[TEAM-7](https://jira.example/jira/browse/TEAM-7)", items[1].insert_text)
 		end)
@@ -237,8 +250,8 @@ describe("Jira completion", function()
 
 	it("caches empty issue references and retries failed searches", function()
 		response = { issues = {} }
-		for _, query in ipairs({ "", "77" }) do
-			issue_source.complete({ provider = "jira", project = "EMPTY" }, query, function(items, err)
+		for _ = 1, 2 do
+			issue_source.complete({ provider = "jira", project = "EMPTY" }, "", function(items, err)
 				assert.is_nil(err)
 				assert.same({}, items)
 			end)
@@ -251,7 +264,37 @@ describe("Jira completion", function()
 				assert.is_nil(items)
 				assert.equal(failure, err)
 			end)
+			timers.fire()
 		end
-		assert.equal(3, #calls)
+		assert.equal(5, #calls)
+	end)
+
+	it("searches summaries and looks up keys after a delay", function()
+		local context = { provider = "jira", project = "KAN" }
+		local function issue(key, summary)
+			return { key = key, fields = { summary = summary, status = { name = "To Do", statusCategory = {} } } }
+		end
+		response = { issues = { issue("KAN-1", "Recent") } }
+		issue_source.complete(context, "", function() end)
+		response = { issues = { issue("KAN-9", "Login crash") } }
+		for index, case in ipairs({
+			{ "Login", 'project = "KAN" AND summary ~ "Login*" ORDER BY updated DESC' },
+			{ "9", 'key = "KAN-9"' },
+			{ "kan-9", 'key = "KAN-9"' },
+			{ "OTHER-3", 'key = "OTHER-3"' },
+		}) do
+			local labels
+			issue_source.complete(context, case[1], function(items, err)
+				assert.is_nil(err)
+				labels = vim.tbl_map(function(item)
+					return item.label
+				end, items)
+			end)
+			assert.equal(index, #calls)
+			timers.fire()
+			assert.same({ "KAN-9 Login crash", "KAN-1 Recent" }, labels)
+			assert.equal(case[2], calls[index + 1].data.jql)
+			assert.equal(20, calls[index + 1].data.maxResults)
+		end
 	end)
 end)

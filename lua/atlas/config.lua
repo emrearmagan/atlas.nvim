@@ -23,6 +23,11 @@
 ---@field layout AtlasIssuesViewLayout|nil
 ---@field search string|nil
 
+---@class AtlasListColumn
+---@field key string
+---@field name string Header text or icon.
+---@field value fun(item: PullRequest|Issue): string, string|nil Cell text and highlight group.
+
 ---@class AtlasPullsRepoConfig
 ---@field settings table<string, AtlasPullsRepoSettings>|nil
 ---@field paths table<string, string>|nil
@@ -38,6 +43,7 @@
 ---@field include_commit_hashes boolean|nil
 ---@field include_related boolean|nil
 ---@field include_diffstat boolean|nil
+---@field generate fun(pr: PullsCreateDescription, done: fun())|nil
 
 ---@class AtlasPullsDiffExplorerConfig
 ---@field grouped boolean|nil
@@ -49,8 +55,10 @@
 ---@field focus_on_select boolean|nil
 ---@field ignore string[]|nil
 
+---@alias AtlasDiffSourceKind "pr"|"refs"|"worktree"
+
 ---@class AtlasPullsDiffCommitsConfig
----@field hidden boolean|nil
+---@field hidden boolean|AtlasDiffSourceKind|AtlasDiffSourceKind[]|nil Source names hide it only for those kinds of diff.
 ---@field height integer|nil Percent of the explorer column.
 
 ---@class AtlasPullsDiffReviewPanelConfig
@@ -67,6 +75,8 @@
 ---@field dir string|(fun(ctx: AtlasWorktreeContext): string|nil)|nil
 ---@field link string[]|nil
 ---@field on_create (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted), write: fun(text: string)))|nil
+---@field create (fun(ctx: AtlasWorktreeContext, done: fun(path: string|nil, err: string|nil)))|nil Requires `remove`.
+---@field remove (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted)))|nil Requires `create`.
 
 ---@class AtlasPullsDiffSignsConfig
 ---@field comment string|nil
@@ -114,11 +124,17 @@
 
 -- Configs
 
+---@class AtlasOAuthConfig
+---@field client_id string OAuth application client id.
+---@field scopes string[]|nil Requested scopes; provider defaults when unset.
+
 ---@class AtlasProvidersConfig
 ---@field azure AtlasAzureConfig|nil
 ---@field bitbucket AtlasBitbucketConfig|nil
 ---@field github AtlasGitHubConfig|nil
 ---@field gitlab AtlasGitLabConfig|nil
+---@field gitea AtlasGiteaConfig|nil
+---@field forgejo AtlasForgejoConfig|nil
 ---@field jira AtlasJiraConfig|nil
 ---@field linear AtlasLinearConfig|nil
 
@@ -133,10 +149,13 @@
 ---@field default_delete_source_branch boolean|nil
 ---@field comment_templates AtlasPullsCommentTemplatesConfig|nil
 ---@field custom_actions AtlasPullsCustomAction[]|nil
+---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasPullsViewLayout, provider: AtlasPullsProviderId|nil, view: AtlasPullsViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the pull request lists.
 ---@field azure AtlasAzurePullsConfig|nil
 ---@field bitbucket AtlasBitbucketPullsConfig|nil
 ---@field github AtlasGitHubPullsConfig|nil
 ---@field gitlab AtlasGitLabPullsConfig|nil
+---@field gitea AtlasGiteaPullsConfig|nil
+---@field forgejo AtlasForgejoPullsConfig|nil
 
 ---@class AtlasIssuesCustomActionContext
 ---@field issue Issue|nil
@@ -154,8 +173,11 @@
 ---@field azure AtlasAzureIssuesConfig|nil
 ---@field with_relationships boolean|nil
 ---@field custom_actions AtlasIssuesCustomAction[]|nil
+---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasIssuesViewLayout, provider: AtlasIssuesProviderId|nil, view: AtlasIssuesViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the issue lists.
 ---@field github AtlasGitHubIssuesConfig|nil
 ---@field gitlab AtlasGitLabIssuesConfig|nil
+---@field gitea AtlasGiteaIssuesConfig|nil
+---@field forgejo AtlasForgejoIssuesConfig|nil
 ---@field jira AtlasJiraIssuesConfig|nil
 ---@field linear AtlasLinearIssuesConfig|nil
 
@@ -169,10 +191,15 @@
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
 ---@field picker AtlasPickerName|nil
----@field listed_buffer boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
+
+---@class AtlasBufferConfig
+---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
+---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
+---@field completion string[]|nil Filetypes that get reference and mention completions, e.g. { "gitcommit", "markdown" } (default: {})
 
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
+---@field buffer AtlasBufferConfig|nil
 ---@field providers AtlasProvidersConfig|nil
 ---@field pulls AtlasPullsConfig|nil
 ---@field issues AtlasIssuesConfig|nil
@@ -189,7 +216,11 @@ local defaults = {
 			show_hints = false,
 		},
 		picker = "auto",
-		listed_buffer = false,
+	},
+	buffer = {
+		listed = false,
+		notes = false,
+		completion = {},
 	},
 	pulls = {
 		git_transport = "https",
@@ -220,6 +251,8 @@ local defaults = {
 			dir = nil,
 			link = {},
 			on_create = nil,
+			create = nil,
+			remove = nil,
 		},
 		diff = {
 			open_cmd = "auto",
@@ -289,7 +322,7 @@ local defaults = {
 			next_column = "l",
 			first_item = "gg",
 			last_item = "G",
-			select = "<CR>",
+			select = { "<CR>", "o" },
 			submit = "<C-s>",
 			help = "g?",
 			close = "q",
@@ -324,6 +357,7 @@ local defaults = {
 			open_actions = "A",
 			open_in_browser = "gx",
 			open_references = "gl",
+			open_repository = "go",
 			copy_id = "y",
 			copy_url = "gy",
 			show_details = "K",
@@ -340,7 +374,6 @@ local defaults = {
 		pulls = {
 			open_diff = "gd",
 			checkout = "gc",
-			open_repository = "o",
 			edit_pr = "ge",
 			stack = {
 				next = "]s",
@@ -428,6 +461,7 @@ local defaults = {
 			assignees = "ga",
 			labels = "gl",
 			milestone = "gm",
+			due_date = "gd",
 			reporter = "gR",
 			reviewers = "gr",
 			base = "gb",
@@ -502,12 +536,19 @@ function M.setup(opts)
 		)
 	end
 
+	--TODO: Remove at some point. listed_buffer used to live under ui.
+	local listed = vim.tbl_get(resolved, "ui", "listed_buffer")
+	if listed ~= nil and vim.tbl_get(resolved, "buffer", "listed") == nil then
+		M.options.buffer.listed = listed
+		require("atlas.core.notify").warn("ui.listed_buffer moved to buffer.listed")
+	end
+
 	if M.options.ui.statusline.enable ~= false then
 		vim.opt.laststatus = 3
 	end
 
 	-- " example.atlassian.net/ " -> https://example.atlassian.net
-	for _, id in ipairs({ "azure", "gitlab", "jira" }) do
+	for _, id in ipairs({ "azure", "forgejo", "gitea", "gitlab", "jira" }) do
 		local options = M.provider_options(id) or {}
 		if type(options.base_url) == "string" then
 			local base_url = vim.trim(options.base_url):gsub("/+$", "")

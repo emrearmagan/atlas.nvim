@@ -46,7 +46,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
 
 local PULL_REQUEST_FIELDS_GQL = [[
 fragment PullRequestFields on PullRequest {
-  id number title state isDraft reviewDecision
+  id number title state isDraft reviewDecision mergeStateStatus
   createdAt updatedAt url
   additions deletions
   author { login ... on User { name } }
@@ -55,6 +55,7 @@ fragment PullRequestFields on PullRequest {
   totalCommentsCount
   autoMergeRequest { mergeMethod }
   repository { name nameWithOwner url sshUrl }
+%s
 %s
 %s
 }
@@ -92,8 +93,22 @@ local function check_status_fields()
 end
 
 ---@return string
+local function review_fields_gql()
+	return string.format(
+		[[
+  latestReviews(first: 10) {
+    nodes { state author { login ... on User { id name } ... on Bot { id } } }
+  }
+  reviewRequests(first: 10) {
+    nodes { requestedReviewer { %s } }
+  }]],
+		reviews_api.reviewer_fields()
+	)
+end
+
+---@return string
 local function pull_request_fields_gql()
-	return string.format(PULL_REQUEST_FIELDS_GQL, check_status_fields(), stack_fields(false))
+	return string.format(PULL_REQUEST_FIELDS_GQL, check_status_fields(), stack_fields(false), review_fields_gql())
 end
 
 local SEARCH_GQL = [[
@@ -145,7 +160,7 @@ end
 function M.fetch_search(queries, opts, on_done)
 	local cursor_key = opts.cursor == nil and "first" or vim.json.encode(opts.cursor)
 	local cache_key = string.format(
-		"github:pulls:search:v2:%s:limit:%d:cursor:%s",
+		"github:pulls:search:v4:%s:limit:%d:cursor:%s",
 		vim.json.encode(queries),
 		opts.pagelen,
 		cursor_key
@@ -869,6 +884,30 @@ function M.fetch_merge_message(pr, method, on_done)
 		repo = pr.repo_full_name,
 		number = pr.id,
 	})
+end
+
+---@param repo_full_name string
+---@param sha string
+---@param on_done fun(id: integer|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_commit_pull(repo_full_name, sha, on_done)
+	local endpoint = string.format("repos/%s/commits/%s/pulls", repo_full_name, sha)
+	return cli.api("GET", endpoint, function(result, err)
+		if err then
+			on_done(nil, err)
+			return
+		end
+
+		local pulls = json.safe_table(result)
+		local pull = pulls[1]
+		for _, item in ipairs(pulls) do
+			if json.nilify(item.merged_at) then
+				pull = item
+				break
+			end
+		end
+		on_done(pull and pull.number, nil)
+	end, { action = "Fetch commit pull request", repo = repo_full_name, sha = sha })
 end
 
 return M

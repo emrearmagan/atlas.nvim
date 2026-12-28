@@ -5,7 +5,7 @@
 --       azure = {
 --         base_url = "https://dev.azure.com/your-organization",
 --         token = vim.env.AZURE_DEVOPS_TOKEN,
---         cache_ttl = 300,
+--         cache_ttl = 300, -- Seconds; 0 disables caching.
 --       },
 --     },
 --     issues = {
@@ -35,8 +35,8 @@
 --           },
 --         },
 --         bookmarks = {
---           -- key   = "S",      -- default
---           -- label = "Search", -- default
+--           -- key   = "S",    -- default
+--           -- label = "WIQL", -- default
 --           items = {
 --             ["Bugs"] = {
 --               project = "YourProject",
@@ -64,8 +64,8 @@
 ---@field search string
 
 ---@class AtlasAzureIssuesBookmarksConfig
----@field key string|nil
----@field label string|nil
+---@field key string|nil    -- default "S"
+---@field label string|nil  -- default "WIQL"
 ---@field items table<string, AtlasAzureIssuesBookmarkConfig>|nil
 
 ---@class AtlasAzureIssuesConfig

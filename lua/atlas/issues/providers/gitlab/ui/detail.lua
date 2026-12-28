@@ -5,16 +5,8 @@ local icons = require("atlas.ui.shared.icons")
 local highlights = require("atlas.ui.highlights")
 local utils = require("atlas.ui.shared.utils")
 local helper = require("atlas.issues.ui.presentation")
+local layout = require("atlas.issues.ui.layouts.utils")
 local spinner = require("atlas.ui.components.spinner")
-
----@param status_id string|nil
----@return string
-local function state_chip_hl(status_id)
-	if status_id == "closed" then
-		return "AtlasIssueClosedChip"
-	end
-	return "AtlasIssueOpenChip"
-end
 
 ---@param issue Issue
 ---@param details IssueDetails|nil
@@ -35,7 +27,7 @@ function M.header_fields(issue, details, _loading)
 		{
 			label = "Status",
 			value = tostring(issue.status or "Open"),
-			hl = state_chip_hl(issue.status_id),
+			hl = layout.state_chip_hl(issue.status_category),
 		},
 		{
 			label = "Author",

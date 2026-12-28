@@ -43,7 +43,7 @@ M.action_ids = {
 		"pulls.review.add_note",
 		"ui.comments.toggle_resolved",
 	}, shared_actions),
-	explorer = vim.list_extend({ "ui.copy_url" }, shared_actions),
+	explorer = vim.list_extend({ "ui.copy_url", "pulls.review.add_note" }, shared_actions),
 }
 
 ---@class AtlasDiffKeymapGroup
@@ -138,9 +138,6 @@ function M.setup(viewer)
 		add(review_items, "ui.open_actions", 1, function()
 			viewer:run_action("open_actions")
 		end)
-		add(review_items, "pulls.review.toggle_file_reviewed", 2, function()
-			viewer:toggle_file_reviewed()
-		end)
 		add(review_items, "pulls.review.approve", 60, function()
 			viewer:run_action("approve")
 		end)
@@ -163,6 +160,11 @@ function M.setup(viewer)
 		end)
 		add(comment_items, "pulls.review.next_unresolved", 95, function()
 			viewer:navigate_annotation(1, "unresolved")
+		end)
+	end
+	if session.review_context then
+		add(review_items, "pulls.review.toggle_file_reviewed", 2, function()
+			viewer:toggle_file_reviewed()
 		end)
 	end
 	if staging then
@@ -229,6 +231,11 @@ function M.setup(viewer)
 		add(explorer_comment_items, "pulls.review.submit_comment", 31, function()
 			viewer:add_comment(false)
 		end)
+	end
+	if session.notes then
+		add(explorer_comment_items, "pulls.review.add_note", 34, function()
+			viewer:add_note()
+		end, nil, "Add file note")
 	end
 
 	local diff_comment_items = vim.list_extend({}, comment_items)

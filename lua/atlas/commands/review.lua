@@ -16,7 +16,7 @@ local function open_diff(pr)
 	if not pr then
 		return
 	end
-	diff.open_pr(pr, function(err)
+	diff.open_pr(pr, nil, function(err)
 		if err then
 			notify.error("Unable to open diff: " .. tostring(err), { vim_notify = true })
 		end
@@ -118,8 +118,9 @@ function M.open(target)
 		return
 	end
 
-	local function open_reference(repository)
-		local pr, err = providers.resolve(target, { repository = repository, domain = "pulls" })
+	requests.run(function(done)
+		return providers.find(target, { domain = "pulls" }, done)
+	end, function(pr, err)
 		if not pr or pr.domain ~= "pulls" or pr.entity ~= "pr" then
 			notify.error(err or "Expected a pull request URL or number", { vim_notify = true })
 			return
@@ -130,20 +131,12 @@ function M.open(target)
 			return
 		end
 
-		diff.open_pr(pr, function(open_err)
+		diff.open_pr(pr, nil, function(open_err)
 			if open_err then
 				notify.error(open_err, { vim_notify = true })
 			end
 		end)
-	end
-
-	if target:match("^[#!]?%d+$") then
-		requests.run(function(done)
-			return git.local_repository(nil, done)
-		end, open_reference)
-	else
-		open_reference(nil)
-	end
+	end)
 end
 
 return M

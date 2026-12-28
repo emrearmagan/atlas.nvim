@@ -7,7 +7,7 @@ local M = {}
 ---@field name string
 ---@field usage string|nil
 ---@field description string
----@field run fun(args: string[]): boolean|nil Return false for invalid arguments to show the usage.
+---@field run fun(args: string[], range: { first: integer, last: integer }|nil): boolean|nil Return false for invalid arguments to show the usage.
 ---@field complete (fun(arglead: string, args?: string[]): string[])|nil
 ---@field choices (fun(): { args: string[], description: string }[])|nil
 
@@ -202,6 +202,22 @@ M.register({
 })
 
 M.register({
+	name = "blame",
+	description = "Open the pull request or commit that last changed the current line",
+	run = function()
+		require("atlas.commands.blame").run()
+	end,
+})
+
+M.register({
+	name = "hover",
+	description = "Show what Atlas has under the cursor",
+	run = function()
+		require("atlas.commands.hover").run()
+	end,
+})
+
+M.register({
 	name = "pipelines",
 	usage = "pipelines [target|.]",
 	description = "Open branch, pull request, or build pipelines",
@@ -240,16 +256,46 @@ M.register({
 		return {
 			{ args = {}, description = "Open review notes" },
 			{ args = { "." }, description = "Open review notes for the current repository" },
+			{ args = { "add" }, description = "Add a note to the current line of your branch" },
 		}
 	end,
 	complete = function(arglead, args)
 		if #args > 1 then
 			return {}
 		end
-		return vim.list_extend(complete_options(arglead, { "." }), require("atlas.pulls.notes").complete(arglead, args))
+		return vim.list_extend(
+			complete_options(arglead, { ".", "add" }),
+			require("atlas.pulls.notes").complete(arglead, args)
+		)
+	end,
+	run = function(args, range)
+		require("atlas.commands.notes").run(args, range)
+	end,
+})
+
+M.register({
+	name = "export",
+	usage = "export notes|comments",
+	description = "Copy notes or open review comments as a Markdown list",
+	choices = function()
+		return {
+			{ args = { "notes" }, description = "Copy the notes of the open review or the current branch" },
+			{ args = { "comments" }, description = "Copy the open comments of the open review" },
+		}
+	end,
+	complete = function(arglead)
+		return complete_options(arglead, { "notes", "comments" })
 	end,
 	run = function(args)
-		require("atlas.commands.notes").open(args[1])
+		require("atlas.commands.export").run(args[1] and args[1]:lower() or nil)
+	end,
+})
+
+M.register({
+	name = "quickfix",
+	description = "List the open review comments and notes of the current branch in quickfix",
+	run = function()
+		require("atlas.commands.quickfix").run()
 	end,
 })
 
@@ -275,6 +321,29 @@ M.register({
 })
 
 M.register({
+	name = "auth",
+	usage = "auth [provider|logout provider]",
+	description = "Sign in to a provider with OAuth",
+	choices = function()
+		local choices = { { args = {}, description = "Show OAuth sign-in status" } }
+		local providers = require("atlas.providers")
+		for _, id in ipairs(require("atlas.commands.auth").providers()) do
+			table.insert(choices, {
+				args = { id },
+				description = "Sign in to " .. (providers[id] and providers[id].name or id),
+			})
+		end
+		return choices
+	end,
+	complete = function(arglead, args)
+		return require("atlas.commands.auth").complete(arglead, args)
+	end,
+	run = function(args)
+		return require("atlas.commands.auth").run(args)
+	end,
+})
+
+M.register({
 	name = "console",
 	description = "Open the latest command output",
 	run = function()
@@ -284,16 +353,30 @@ M.register({
 
 M.register({
 	name = "logs",
-	description = "Toggle Atlas logs",
+	description = "Open the Atlas log file",
 	run = function()
-		require("atlas.ui.logs").toggle()
+		vim.cmd("botright split " .. vim.fn.fnameescape(require("atlas.core.logger").path))
+		vim.cmd.normal({ args = { "G" }, bang = true })
+
+		local close = require("atlas.core.keymaps").resolve("ui.close")
+		if close then
+			for _, key in ipairs(close.key) do
+				vim.keymap.set(
+					"n",
+					key,
+					"<cmd>close<CR>",
+					{ buffer = true, silent = true, nowait = true, desc = close.desc }
+				)
+			end
+		end
 	end,
 })
 
 ---@param command AtlasCommand
 ---@param args string[]
-local function run_command(command, args)
-	if command.run(args) == false then
+---@param range { first: integer, last: integer }|nil
+local function run_command(command, args, range)
+	if command.run(args, range) == false then
 		notify.error("Usage: :Atlas " .. (command.usage or command.name), { vim_notify = true })
 	end
 end
@@ -333,7 +416,8 @@ local function pick_command()
 end
 
 ---@param args string[]
-function M.run(args)
+---@param range { first: integer, last: integer }|nil
+function M.run(args, range)
 	if #args == 0 then
 		pick_command()
 		return
@@ -345,7 +429,7 @@ function M.run(args)
 		return
 	end
 
-	run_command(command, command_args)
+	run_command(command, command_args, range)
 end
 
 ---@param arglead string
@@ -375,10 +459,11 @@ function M.setup()
 	pcall(vim.api.nvim_del_user_command, "Atlas")
 
 	vim.api.nvim_create_user_command("Atlas", function(opts)
-		M.run(opts.fargs)
+		M.run(opts.fargs, opts.range > 0 and { first = opts.line1, last = opts.line2 } or nil)
 	end, {
 		desc = "Open Atlas or run a command",
 		nargs = "*",
+		range = true,
 		complete = complete,
 	})
 end

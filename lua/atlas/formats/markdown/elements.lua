@@ -4,6 +4,7 @@ local html = require("atlas.formats.markdown.html")
 local emojis = require("atlas.ui.shared.emojis")
 local highlights = require("atlas.ui.highlights")
 local icons = require("atlas.ui.shared.icons")
+local looks_like_commit_hash = require("atlas.core.utils").looks_like_commit_hash
 local utils = require("atlas.ui.shared.utils")
 
 local M = { inline = {}, block = {} }
@@ -171,14 +172,17 @@ function M.inline.mention(text, previous_character)
 	end
 end
 
--- #12, !12 or owner/repo#12
+-- #12, !12, owner/repo#12 or a commit hash like a3a632db
 -- { text = "owner/repo#12", hl_group = "AtlasMarkdownReference" }
 function M.inline.reference(text, previous_character)
 	if previous_character:match("[%w_./#!-]") then
 		return
 	end
 
-	local reference = text:match("^[%w_.-]+/[%w_./-]+#%d+") or text:match("^[#!]%d+")
+	local hash = text:match("^[%da-f]+")
+	local reference = text:match("^[%w_.-]+/[%w_./-]+#%d+")
+		or text:match("^[#!]%d+")
+		or (hash and looks_like_commit_hash(hash) and hash)
 	if reference and not text:sub(#reference + 1, #reference + 1):match("[%w_]") then
 		return { text = reference, hl_group = highlight_groups.reference }, #reference
 	end
@@ -247,6 +251,18 @@ function M.parse_inline(text)
 			local reference_start = remaining_text:find("%f[%w][%w_.-]+/[%w_./-]+#%d")
 			if reference_start and reference_start > 1 and reference_start <= #plain_text then
 				plain_text = plain_text:sub(1, reference_start - 1)
+			end
+
+			-- A commit hash is a word too, so stop before it for the reference handler.
+			for start, word in plain_text:gmatch("()([%w_]+)") do
+				if
+					start > 1
+					and looks_like_commit_hash(word)
+					and not plain_text:sub(start - 1, start - 1):match("[./#!-]")
+				then
+					plain_text = plain_text:sub(1, start - 1)
+					break
+				end
 			end
 
 			fragment = { text = plain_text }

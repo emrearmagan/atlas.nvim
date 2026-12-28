@@ -3,6 +3,7 @@ local M = {}
 local config = require("atlas.config")
 local utils = require("atlas.ui.shared.utils")
 local icons = require("atlas.ui.shared.icons")
+local spinner = require("atlas.ui.components.spinner")
 
 local MIN_COLUMN_WIDTH = 33
 local COLUMN_GAP = 3
@@ -138,12 +139,12 @@ local function render_row(columns, row, column_count)
 	return line, { kind = "board_row", cells = cells, column_count = column_count }, spans
 end
 
----@param opts { width: integer, first_column?: integer, statuses?: JiraIssueStatus[], loading?: boolean, spinner?: string }
+---@param opts { width: integer, first_column?: integer, statuses?: JiraIssueStatus[], loading?: boolean }
 ---@param issues Issue[]
 ---@param provider table
 ---@return string[], table<integer, table>, table[]
 function M.render(opts, issues, provider)
-	local loading = opts.loading and (" " .. (opts.spinner or "") .. " Loading...")
+	local loading = opts.loading and (" " .. spinner.with_text("Loading..."))
 	if loading and #issues == 0 then
 		return { loading }, {}, {}
 	end

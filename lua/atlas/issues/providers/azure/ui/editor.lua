@@ -5,6 +5,7 @@ local icons = require("atlas.ui.shared.icons")
 local issues = require("atlas.issues.providers.azure.api.issues")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local prompt = require("atlas.ui.prompt")
 local requests = require("atlas.core.requests")
 local users = require("atlas.providers.azure.users")
 
@@ -178,8 +179,8 @@ local function open_editor(project, item_types, issue, details, on_done)
 				form.close(editor)
 				return
 			end
-			vim.ui.input({ prompt = "Discard work item changes? [y/N]: " }, function(input)
-				if not submitting and vim.trim(input or ""):lower() == "y" then
+			prompt.confirm("Discard work item changes?", function()
+				if not submitting then
 					form.close(editor)
 				end
 			end)

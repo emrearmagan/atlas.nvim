@@ -145,6 +145,14 @@ query($owner:String!,$name:String!,$number:Int!,$endCursor:String){
 
 -- EnterpriseTeam may be unavailable on older GitHub Enterprise Server versions.
 -- https://docs.github.com/en/graphql/overview/changelog#schema-changes-for-2026-05-21
+---@return string
+function M.reviewer_fields()
+	if cli.is_enterprise_server() then
+		return (REVIEWER_FIELDS:gsub("%.%.%. on EnterpriseTeam%b{}", ""))
+	end
+	return REVIEWER_FIELDS
+end
+
 ---@param query string
 ---@return string
 local function reviewer_query(query)

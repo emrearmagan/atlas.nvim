@@ -9,6 +9,7 @@ local config = require("atlas.config")
 ---@field lines string[]
 ---@field title string|nil
 ---@field highlights AtlasUIHighlight[]|nil
+---@field filetype string|nil
 
 ---@alias AtlasPickerChunk { [1]: string, [2]: string|nil }
 ---@alias AtlasPickerFormatItem fun(item: any): string, string|AtlasPickerChunk[]|nil

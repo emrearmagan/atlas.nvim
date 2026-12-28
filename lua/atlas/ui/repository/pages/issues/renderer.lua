@@ -32,7 +32,8 @@ function M.render(state, width)
 
 	local table_lines, table_map, table_spans = layouts.render({
 		layout = "compact",
-		provider_id = state.provider.id,
+		provider_id = state.issue_provider and state.issue_provider.id,
+		view = state.view,
 		width = width,
 	}, issues)
 	local offset = #lines

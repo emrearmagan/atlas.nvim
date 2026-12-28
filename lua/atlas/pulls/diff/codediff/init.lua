@@ -13,6 +13,7 @@ local annotations = require("atlas.pulls.diff.codediff.annotations")
 local keymaps = require("atlas.pulls.diff.codediff.keymaps")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
+local utils = require("atlas.core.utils")
 local worktree = require("atlas.pulls.diff.worktree")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 local has_refresh, refresh = pcall(require, "codediff.ui.refresh")
@@ -162,7 +163,7 @@ end
 ---@param on_done fun(err?: string)
 function Renderer:show_file(file, on_done)
 	-- CodeDiff keeps the working tree side up to date itself, so a reload only needs a new diff for new blobs.
-	local working_tree = self.session.source.kind == "worktree"
+	local working_tree = not self.session.range.head_revision
 	if working_tree and self.current_file and same_file(self.current_file, file) then
 		self.on_file(file)
 		self.on_done = on_done
@@ -258,7 +259,7 @@ local function setup_worktree(renderer)
 		callback = function(event)
 			local buf = event.buf
 			local name = vim.api.nvim_buf_get_name(buf)
-			local relative = worktree.relative_path(root, name)
+			local relative = utils.relative_path(root, name)
 			if relative and not vim.bo[buf].modified then
 				worktree.protect(buf)
 			end

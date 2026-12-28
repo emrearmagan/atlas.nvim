@@ -49,6 +49,35 @@ local function check_https_url(url, label)
 end
 
 ---@param id AtlasProviderId
+---@param label string
+local function check_oauth(id, label)
+	local provider = providers[id]
+	local capabilities = provider and provider.capabilities
+	local oauth = capabilities and capabilities.oauth
+	if oauth == nil then
+		vim.health.warn(label .. " OAuth is not available")
+		return
+	end
+
+	local source, err = oauth.source()
+	if source == nil then
+		vim.health.error(label .. " OAuth is misconfigured", { err })
+		return
+	end
+
+	local token = oauth.token()
+	if require("atlas.core.oauth").valid(token) then
+		vim.health.ok(string.format("%s OAuth token valid for %s", label, source.host))
+	elseif token ~= nil and token.refresh_token ~= nil then
+		vim.health.warn(string.format("%s OAuth token expired; Atlas refreshes it on the next request", label))
+	else
+		vim.health.warn(string.format("%s OAuth is configured but not signed in", label), {
+			"Run: :Atlas auth " .. id,
+		})
+	end
+end
+
+---@param id AtlasProviderId
 local function check_provider_views(id)
 	local provider = providers[id]
 
@@ -133,6 +162,12 @@ local function check_github()
 	end
 	vim.health.ok("gh CLI found")
 
+	local provider = config.provider_options("github")
+	if provider.auth_method == "oauth" then
+		check_oauth("github", "GitHub")
+		return
+	end
+
 	local hostname = providers.github.hostname()
 	local result = vim.system({ "gh", "auth", "status", "--hostname", hostname }, { text = true }):wait(5000)
 	if result.code == 0 then
@@ -152,9 +187,37 @@ local function check_gitlab()
 		return
 	end
 
-	check_credentials(provider, { "base_url", "token" }, "GitLab")
 	check_https_url(provider.base_url, "providers.gitlab.base_url")
+	if provider.auth_method == "oauth" then
+		check_oauth("gitlab", "GitLab")
+	else
+		check_credentials(provider, { "base_url", "token" }, "GitLab")
+	end
 	check_provider_views("gitlab")
+end
+
+local function check_gitea()
+	local provider = config.provider_options("gitea")
+	if provider == nil then
+		vim.health.info("Gitea not configured")
+		return
+	end
+
+	check_https_url(provider.base_url, "providers.gitea.base_url")
+	check_credentials(provider, { "base_url", "token" }, "Gitea")
+	check_provider_views("gitea")
+end
+
+local function check_forgejo()
+	local provider = config.provider_options("forgejo")
+	if provider == nil then
+		vim.health.info("Forgejo not configured")
+		return
+	end
+
+	check_https_url(provider.base_url, "providers.forgejo.base_url")
+	check_credentials(provider, { "base_url", "token" }, "Forgejo")
+	check_provider_views("forgejo")
 end
 
 local function check_azure()
@@ -397,6 +460,12 @@ function M.check()
 
 	vim.health.start("Azure DevOps")
 	check_azure()
+
+	vim.health.start("Gitea")
+	check_gitea()
+
+	vim.health.start("Forgejo")
+	check_forgejo()
 
 	vim.health.start("Jira")
 	check_jira()

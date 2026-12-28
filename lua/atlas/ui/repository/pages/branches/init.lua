@@ -9,6 +9,7 @@ local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
 local help = require("atlas.ui.popups.help")
 local info = require("atlas.ui.popups.info")
+local prompt = require("atlas.ui.prompt")
 local keymaps = require("atlas.ui.repository.pages.branches.keymaps")
 local renderer = require("atlas.ui.repository.pages.branches.renderer")
 local icons = require("atlas.ui.shared.icons")
@@ -418,11 +419,8 @@ local function delete(state)
 		return
 	end
 
-	vim.ui.input({
-		prompt = string.format("Delete remote branch '%s' from '%s'? [y/N]: ", branch.name, state.repo.full_name),
-	}, function(answer)
-		local confirmed = answer and vim.trim(answer):lower()
-		if (confirmed ~= "y" and confirmed ~= "yes") or state.closed or state.busy then
+	prompt.confirm(string.format("Delete remote branch '%s' from '%s'?", branch.name, state.repo.full_name), function()
+		if state.closed or state.busy then
 			return
 		end
 

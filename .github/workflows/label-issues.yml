@@ -26,6 +26,7 @@ jobs:
               jira: ["jira"],
               gitea: ["gitea"],
               forgejo: ["forgejo"],
+              linear: ["linear"],
             };
             const areas = {
               pipelines: ["pipelines", "pipeline job", "pipeline jobs", "pipeline steps", "job log", "job logs"],

@@ -5,6 +5,7 @@ local issue_actions = require("atlas.issues.actions")
 local md_editor = require("atlas.ui.popups.editor")
 local comment_threads = require("atlas.issues.ui.components.comment_threads")
 local notify = require("atlas.core.notify")
+local prompt = require("atlas.ui.prompt")
 local reactions = require("atlas.ui.shared.reactions")
 local state = require("atlas.issues.ui.detail.tabs.conversation.state")
 local detail = require("atlas.issues.ui.detail.state")
@@ -173,11 +174,7 @@ function M.delete(issue, entry, refresh)
 	end
 	local comments = detail.provider.capabilities.comments
 
-	vim.ui.input({ prompt = "Delete comment? [y/N]: " }, function(input)
-		local confirmed = input and vim.trim(input):lower()
-		if confirmed ~= "y" and confirmed ~= "yes" then
-			return
-		end
+	prompt.confirm("Delete comment?", function()
 		notify.loading("Deleting comment...")
 		comments.delete_comment(issue, comment, function(_, err)
 			if not state.is_current(issue) then

@@ -41,10 +41,11 @@ function M.setup(form, on_close, buffers)
 		end
 	end
 
-	add(keymaps.resolve("ui.submit"), function()
+	local function submit()
 		vim.cmd("stopinsert")
 		opts.submit(form)
-	end, { "n", "i" })
+	end
+	add(keymaps.resolve("ui.submit"), submit, { "n", "i" })
 	add(keymaps.resolve("editor.templates"), function()
 		local editor = require("atlas.ui.form")
 		require("atlas.templates").open({
@@ -79,6 +80,7 @@ function M.setup(form, on_close, buffers)
 	add(keymaps.resolve("ui.close"), close)
 	for _, buffer in ipairs(buffers or { form.editor_buf, form.meta_buf }) do
 		help.register("Form", items, { buffer = buffer, index = 100 })
+		keymaps.submit_commands(buffer, submit)
 		vim.api.nvim_buf_create_user_command(buffer, "AtlasEditorQuit", close, { desc = "Close Atlas editor" })
 		vim.api.nvim_buf_call(buffer, function()
 			vim.cmd("cnoreabbrev <buffer> q AtlasEditorQuit")

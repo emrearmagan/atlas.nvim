@@ -110,6 +110,7 @@ return {
 		core = {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
+			fetch_commit_pull = pullrequests_api.fetch_commit_pull,
 			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
 			fetch_reviewers = reviews_api.fetch_reviewers,
 			merge = pullrequests_api.merge,
@@ -117,7 +118,6 @@ return {
 			fetch_merge_checks = checks_api.fetch,
 			-- fetch_diffstat = nil,
 			fetch_commits = changes_api.fetch_commits,
-			fetch_merge_message = changes_api.fetch_merge_message,
 		},
 		write = {
 			create = pullrequests_api.create_pr,

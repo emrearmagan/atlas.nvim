@@ -1,6 +1,7 @@
 local M = {}
 
 local url = require("atlas.providers.url")
+local utils = require("atlas.core.utils")
 
 local ROUTES = {
 	{ path = "/merge_requests/(%d+)/pipelines", entity = "pr", page = "builds" },
@@ -8,6 +9,7 @@ local ROUTES = {
 	{ path = "/issues/(%d+)", entity = "issue" },
 	{ path = "/work_items/(%d+)", entity = "issue" },
 	{ path = "/pipelines/(%d+)", entity = "pipeline" },
+	{ path = "/commit/(%x+)", entity = "commit" },
 	{ path = "/releases/(.+)", page = "releases" },
 	{ path = "/issues", page = "issues" },
 	{ path = "/merge_requests", page = "pulls" },
@@ -82,13 +84,47 @@ function M.resolve(value, parsed)
 				domain = route.entity == "issue" and "issues" or "pulls",
 				entity = route.entity or "repo",
 				url = value,
-				id = route.entity and tonumber(captures[1]) or captures[1],
+				id = route.entity and route.entity ~= "commit" and tonumber(captures[1]) or captures[1],
 				page = route.page,
 			})
 		end
 	end
 
 	return nil, "Unsupported GitLab URL. Expected a repository, issue, merge request, or pipeline URL"
+end
+
+---@param value string "#12", "!12", "12", "group/project#12" or a commit hash
+---@param repository AtlasTarget
+---@param domain AtlasDomain|nil
+---@return AtlasTarget|nil, string|nil
+function M.reference(value, repository, domain)
+	if utils.looks_like_commit_hash(value) then
+		return vim.tbl_extend("force", {}, repository, {
+			domain = "pulls",
+			entity = "commit",
+			url = (repository.repository_url or repository.url):gsub("%.git$", "") .. "/-/commit/" .. value,
+			id = value,
+		})
+	end
+
+	local repo_full_name, prefix, number = value:match("^([%w_.-]+/[%w_./-]+)(#)(%d+)$")
+	if not number then
+		prefix, number = value:match("^([#!]?)(%d+)$")
+	end
+	if not number then
+		return nil
+	end
+
+	domain = domain or repository.domain
+	if prefix == "!" and domain ~= "pulls" then
+		return nil, "! references are only supported for merge requests"
+	end
+	return vim.tbl_extend("force", {}, repository, {
+		repo_full_name = repo_full_name or repository.repo_full_name,
+		domain = domain,
+		entity = domain == "pulls" and "pr" or "issue",
+		id = tonumber(number),
+	})
 end
 
 return M

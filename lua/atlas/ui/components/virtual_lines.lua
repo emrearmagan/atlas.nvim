@@ -64,4 +64,27 @@ function M.render(lines, highlights, opts)
 	return result
 end
 
+-- Lines above line 1 only show while the window is scrolled past its top, so scroll there when it's at line 1.
+---@param win integer
+function M.show_above_first_line(win)
+	vim.api.nvim_win_call(win, function()
+		local position = vim.fn.winsaveview()
+		if position.topline ~= 1 then
+			return
+		end
+		local above = vim.fn.diff_filler(1)
+		local marks = vim.api.nvim_buf_get_extmarks(0, -1, { 0, 0 }, { 0, -1 }, { details = true })
+		for _, mark in ipairs(marks) do
+			local details = mark[4]
+			if details and details.virt_lines and details.virt_lines_above then
+				above = above + #details.virt_lines
+			end
+		end
+		if position.topfill < above then
+			position.topfill = above
+			vim.fn.winrestview(position)
+		end
+	end)
+end
+
 return M

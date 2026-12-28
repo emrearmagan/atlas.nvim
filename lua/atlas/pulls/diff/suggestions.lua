@@ -1,6 +1,7 @@
 local diff_hunks = require("atlas.ui.components.diff_hunks")
 local git_diff = require("atlas.core.git.diff")
 local notify = require("atlas.core.notify")
+local utils = require("atlas.core.utils")
 
 local M = {}
 
@@ -77,8 +78,12 @@ end
 function M.apply(root, suggestions)
 	local by_path = {}
 	for _, suggestion in ipairs(suggestions) do
-		by_path[suggestion.path] = by_path[suggestion.path] or {}
-		table.insert(by_path[suggestion.path], suggestion)
+		if utils.relative_path(root, vim.fs.joinpath(root, suggestion.path)) then
+			by_path[suggestion.path] = by_path[suggestion.path] or {}
+			table.insert(by_path[suggestion.path], suggestion)
+		else
+			notify.warn("Skipped a suggestion for a file outside the repository: " .. suggestion.path)
+		end
 	end
 
 	local skipped = 0

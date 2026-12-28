@@ -14,7 +14,8 @@ local function popup_keys()
 		mark_read = resolver.resolve("ui.notifications.mark_read"),
 		mark_done = resolver.resolve("ui.notifications.mark_done"),
 		refresh = resolver.resolve("ui.refresh_view"),
-		open = resolver.resolve({ "ui.select", "ui.open_in_browser" }),
+		open = resolver.resolve("ui.select"),
+		browse = resolver.resolve("ui.open_in_browser"),
 		copy_url = resolver.resolve("ui.copy_url"),
 		close = resolver.resolve("ui.close"),
 	}
@@ -84,6 +85,9 @@ local function build_footer_text(provider)
 	local items = {}
 	if keys.open then
 		table.insert(items, table.concat(keys.open.key, "/") .. " " .. keys.open.label)
+	end
+	if keys.browse then
+		table.insert(items, keys.browse.key[1] .. " " .. keys.browse.label)
 	end
 	if keys.copy_url then
 		table.insert(items, keys.copy_url.key[1] .. " " .. keys.copy_url.label)
@@ -205,14 +209,15 @@ end
 ---@param provider PullsProvider|IssuesProvider
 ---@param notification AtlasNotification|nil
 ---@param on_update fun()|nil
-local function open(provider, notification, on_update)
+---@param open_url fun(url: string)
+local function open(provider, notification, on_update, open_url)
 	if notification == nil then
 		return
 	end
 
 	M.close()
 	if notification.url and notification.url ~= "" then
-		require("atlas.ui.links").open(notification.url)
+		open_url(notification.url)
 	else
 		notify.warn("Notification has no URL")
 	end
@@ -271,7 +276,11 @@ local function register_keymaps(target_buf, provider, on_update)
 	end)
 
 	map(keys.open, function()
-		open(provider, notification_under_cursor(), on_update)
+		open(provider, notification_under_cursor(), on_update, require("atlas.ui.links").open)
+	end)
+
+	map(keys.browse, function()
+		open(provider, notification_under_cursor(), on_update, vim.ui.open)
 	end)
 
 	map(keys.copy_url, function()

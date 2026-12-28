@@ -6,7 +6,9 @@ local git = require("atlas.core.git")
 local git_diff = require("atlas.core.git.diff")
 local keymaps = require("atlas.core.keymaps")
 local notify = require("atlas.core.notify")
+local prompt = require("atlas.ui.prompt")
 local request_scope = require("atlas.core.requests")
+local utils = require("atlas.core.utils")
 
 local M = {}
 
@@ -50,7 +52,7 @@ local function unsaved_buffers(root)
 	return vim.tbl_filter(function(buf)
 		return vim.api.nvim_buf_is_loaded(buf)
 			and vim.bo[buf].modified
-			and diff_worktree.relative_path(root, vim.api.nvim_buf_get_name(buf)) ~= nil
+			and utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) ~= nil
 	end, vim.api.nvim_list_bufs())
 end
 
@@ -334,6 +336,7 @@ local function open_commit(viewer, changes)
 			vim.keymap.set(mapping.modes, lhs, mapping.callback, { buffer = buf, nowait = true, silent = true })
 		end
 	end
+	keymaps.submit_commands(buf, submit)
 end
 
 ---@param viewer AtlasDiffViewer
@@ -364,13 +367,13 @@ function M.close(viewer)
 	local root = viewer.session.range.root
 	local unsaved = #unsaved_buffers(root) > 0
 	load_changes(root, function(changes)
-		if
-			(unsaved or #changes > 0)
-			and vim.fn.confirm("Discard your edits?", "&Discard\n&Cancel", 2, "Warning") ~= 1
-		then
+		if not unsaved and #changes == 0 then
+			stop(viewer)
 			return
 		end
-		stop(viewer)
+		prompt.confirm("Discard your edits?", function()
+			stop(viewer)
+		end)
 	end)
 end
 

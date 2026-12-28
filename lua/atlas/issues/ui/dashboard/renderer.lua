@@ -164,11 +164,11 @@ function M.render(opts)
 			local tbl_lines, tbl_map, tbl_spans = layouts.render({
 				layout = layout,
 				provider_id = provider and provider.id,
+				view = search_view,
 				groups = issue_groups,
 				width = opts.width,
 				loading = state.is_loading,
 				reloading = state.reloading_issue_keys,
-				spinner = state.reload_spinner_frame,
 				collapsed = state.collapsed_issue_keys,
 				statuses = page and page.statuses,
 				first_column = state.board_column,

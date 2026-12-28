@@ -8,6 +8,7 @@ local logger = require("atlas.core.logger")
 local request_scope = require("atlas.core.requests")
 local workspaces_api = require("atlas.providers.bitbucket.workspaces")
 local url_encode = require("atlas.core.utils").url_encode
+local users_api = require("atlas.providers.bitbucket.users")
 
 local SUMMARY_FIELDS = {
 	"id",
@@ -508,6 +509,8 @@ function M.fetch_reviewer_candidates(opts, on_done)
 		starts.current = function(done)
 			return M.fetch_reviewers(opts.pr, { force_refresh = true }, done)
 		end
+	else
+		starts.user = users_api.fetch_user
 	end
 
 	local requests = request_scope.new()
@@ -529,11 +532,12 @@ function M.fetch_reviewer_candidates(opts, on_done)
 
 		local reviewers = {}
 		local found = {}
+		local author = opts.pr and opts.pr.author.id or (results.user and results.user.id)
 		local values = (results.defaults or {}).values or {}
 		for _, entry in ipairs(values) do
 			local user = entry.user
 			local uuid = tostring(user.uuid or "")
-			if uuid ~= "" then
+			if uuid ~= "" and user.account_id ~= author then
 				found[uuid] = true
 				local nickname = tostring(user.nickname or "")
 				local name = tostring(user.display_name or "")
@@ -562,6 +566,30 @@ function M.fetch_reviewer_candidates(opts, on_done)
 		on_done(reviewers, nil)
 	end)
 	return requests
+end
+
+---@param repo_full_name string
+---@param sha string
+---@param on_done fun(id: integer|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_commit_pull(repo_full_name, sha, on_done)
+	local url = string.format("/repositories/%s/commit/%s/pullrequests", repo_full_name, sha)
+	return service.request("GET", url, nil, function(result, err)
+		if err then
+			on_done(nil, err)
+			return
+		end
+
+		local pulls = json.safe_table(json.safe_table(result).values)
+		local pull = pulls[1]
+		for _, item in ipairs(pulls) do
+			if item.state == "MERGED" then
+				pull = item
+				break
+			end
+		end
+		on_done(pull and pull.id, nil)
+	end, { action = "Fetch commit pull request", repo = repo_full_name, sha = sha })
 end
 
 return M

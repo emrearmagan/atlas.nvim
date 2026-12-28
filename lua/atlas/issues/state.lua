@@ -16,7 +16,6 @@
 ---@field views IssuesViewConfig[]
 ---@field starred_items AtlasStarredItem[]
 ---@field reloading_issue_keys table<string, boolean>
----@field reload_spinner_frame string
 local M = {
 	view = nil,
 	layout = nil,
@@ -35,7 +34,6 @@ local M = {
 	views = {},
 	starred_items = {},
 	reloading_issue_keys = {},
-	reload_spinner_frame = "⠋",
 }
 
 ---@generic T

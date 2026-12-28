@@ -3,6 +3,7 @@ local M = {}
 local comments_api = require("atlas.pulls.providers.gitlab.api.comments")
 local gitlab_mapper = require("atlas.providers.gitlab.mapper")
 local json = require("atlas.core.json")
+local mapper = require("atlas.pulls.providers.gitlab.api.mapper")
 local service = require("atlas.providers.gitlab.client")
 local request_scope = require("atlas.core.requests")
 
@@ -56,47 +57,6 @@ local function project_iid(pr)
 	return pr.repo_full_name, tonumber(pr.id) --[[@as integer]]
 end
 
----@param merge_request table
----@return PullsReviewer[]
-local function map_reviewers(merge_request)
-	local reviewers = {}
-	local by_id = {}
-	for _, node in ipairs(json.safe_table(json.safe_table(merge_request.reviewers).nodes)) do
-		local author = gitlab_mapper.to_user(node)
-		if author then
-			local interaction = json.safe_table(node.mergeRequestInteraction)
-			local state = (json.safe_str(interaction.reviewState) or ""):lower()
-			local reviewer = vim.tbl_extend("force", author, {
-				role = "reviewer",
-				decision = state == "approved" and "approved"
-					or (state == "requested_changes" and "changes_requested")
-					or (state == "reviewed" and "reviewed")
-					or "pending",
-			})
-			by_id[author.id] = reviewer
-			table.insert(reviewers, reviewer)
-		end
-	end
-	for _, node in ipairs(json.safe_table(json.safe_table(merge_request.approvedBy).nodes)) do
-		local author = gitlab_mapper.to_user(node)
-		if author then
-			local reviewer = by_id[author.id]
-			if reviewer then
-				reviewer.decision = "approved"
-			else
-				table.insert(
-					reviewers,
-					vim.tbl_extend("force", author, {
-						decision = "approved",
-						role = "participant",
-					})
-				)
-			end
-		end
-	end
-	return reviewers
-end
-
 ---@param pr PullRequest
 ---@param opts { force_refresh: boolean|nil }|nil
 ---@param on_done fun(data: { reviewers: PullsReviewer[], history: PullsReviewHistoryEntry[], diff_refs: table|nil }|nil, err: string|nil)
@@ -147,7 +107,7 @@ local function fetch_metadata(pr, opts, on_done)
 			end
 
 			if after == nil then
-				reviewers = map_reviewers(merge_request)
+				reviewers = mapper.to_reviewers(merge_request) or {}
 			end
 
 			local notes = json.safe_table(merge_request.notes)
@@ -454,7 +414,7 @@ function M.fetch_reviewers(pr, opts, on_done)
 			on_done(nil, "GitLab did not return the merge request")
 			return
 		end
-		local reviewers = map_reviewers(merge_request)
+		local reviewers = mapper.to_reviewers(merge_request) or {}
 		service.set_cache(cache_key, reviewers)
 		on_done(reviewers, nil)
 	end, { action = "Fetch MR reviewers", project_path = path, iid = iid })

@@ -159,8 +159,7 @@ function M.download_image(url, _ref, on_done)
 		return http.download(url, {}, on_done)
 	end
 
-	-- I couldn't find a way to load Bitbucket's own images with a token (see BCLOUD-22105), so they open in the browser.
-	vim.ui.open(url)
+	-- I couldn't find a way to load Bitbucket's own images with a token (see BCLOUD-22105).
 	on_done(nil, "Bitbucket doesn't support image previews")
 	return { cancel = function() end }
 end

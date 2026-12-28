@@ -1,3 +1,5 @@
+local timers = require("spec.support.timers")
+
 local modules = {
 	"atlas.providers.gitlab.client",
 	"atlas.providers.gitlab.users",
@@ -26,6 +28,7 @@ describe("GitLab completion", function()
 		failure = nil
 		participants, reviewers = { commenter }, { reviewer, commenter }
 		reference_nodes = { issues = { { iid = "42", title = "Fix login", state = "opened" } }, pulls = {} }
+		timers.install()
 		package.loaded["atlas.ui.shared.icons"] = {
 			get = function(name)
 				return name, "hl_" .. name
@@ -68,6 +71,7 @@ describe("GitLab completion", function()
 	end)
 
 	after_each(function()
+		timers.restore()
 		for _, name in ipairs(modules) do
 			package.loaded[name] = saved[name]
 		end
@@ -114,6 +118,7 @@ describe("GitLab completion", function()
 			"Alice Smith",
 			function() end
 		)
+		timers.fire()
 		source.complete(
 			{ provider = "gitlab", issue = { key = "group/subgroup/project#42" } },
 			"Alice Smith",
@@ -123,20 +128,22 @@ describe("GitLab completion", function()
 				assert.equal("@alice", items[2].insert_text)
 			end
 		)
+		timers.fire()
 		assert.same({ path = "group/subgroup/project", iid = "42", isMergeRequest = false }, calls.participants[2])
 		assert.same({ "group/subgroup/project", "Alice Smith" }, calls.member_args)
 		assert.equal(2, calls.members)
 	end)
 
-	it("caches each query and retries failed requests", function()
+	it("reuses complete member lists for longer queries and retries failed requests", function()
 		local context = { provider = "gitlab", repository = "group/project" }
 		for _, query in ipairs({ "ali", "alice", "ali", "alice" }) do
 			source.complete(context, query, function(items, err)
 				assert.is_nil(err)
 				assert.equal("@alice", items[1].insert_text)
 			end)
+			timers.fire()
 		end
-		assert.equal(2, calls.members)
+		assert.equal(1, calls.members)
 
 		failure = "Request failed"
 		for _ = 1, 2 do
@@ -144,8 +151,9 @@ describe("GitLab completion", function()
 				assert.is_nil(items)
 				assert.equal(failure, err)
 			end)
+			timers.fire()
 		end
-		assert.equal(4, calls.members)
+		assert.equal(3, calls.members)
 	end)
 
 	it("fetches recent issue references using repository, MR, and issue contexts", function()
@@ -154,7 +162,7 @@ describe("GitLab completion", function()
 			{ provider = "gitlab", pr = { id = 42, repo_full_name = "group/subgroup/pulls" } },
 			{ provider = "gitlab", issue = { key = "group/subgroup/issues#42" } },
 		}) do
-			issue_source.complete(context, "login", function(items, err)
+			issue_source.complete(context, "", function(items, err)
 				assert.is_nil(err)
 				assert.same({
 					{
@@ -194,8 +202,8 @@ describe("GitLab completion", function()
 				{ "pr !78", "declined_pr !179", "merged_pr !180", "draft_pr !181" },
 			},
 		}) do
-			for _, query in ipairs({ "", "7", "77", "Lin", "Linear" }) do
-				case[1].complete(context, query, function(items, err)
+			for _ = 1, 2 do
+				case[1].complete(context, "", function(items, err)
 					assert.is_nil(err)
 					assert.same(
 						case[2],
@@ -214,14 +222,14 @@ describe("GitLab completion", function()
 		end
 		assert.equal(2, #calls.references)
 
-		issue_source.complete({ provider = "gitlab", issue = { key = "group/project#9" } }, "77", function(items, err)
+		issue_source.complete({ provider = "gitlab", issue = { key = "group/project#9" } }, "", function(items, err)
 			assert.is_nil(err)
 			assert.equal("#77", items[1].insert_text)
 		end)
 		assert.equal(2, #calls.references)
 
 		reference_nodes.issues = { { iid = "999", title = "Other project", state = "opened" } }
-		issue_source.complete({ provider = "gitlab", repository = "group/other" }, "Linear", function(items, err)
+		issue_source.complete({ provider = "gitlab", repository = "group/other" }, "", function(items, err)
 			assert.is_nil(err)
 			assert.equal("#999", items[1].insert_text)
 		end)
@@ -230,8 +238,8 @@ describe("GitLab completion", function()
 
 	it("caches empty reference lists and retries failures", function()
 		reference_nodes.issues = {}
-		for _, query in ipairs({ "", "77" }) do
-			issue_source.complete({ provider = "gitlab", repository = "group/empty" }, query, function(items, err)
+		for _ = 1, 2 do
+			issue_source.complete({ provider = "gitlab", repository = "group/empty" }, "", function(items, err)
 				assert.is_nil(err)
 				assert.same({}, items)
 			end)
@@ -244,7 +252,40 @@ describe("GitLab completion", function()
 				assert.is_nil(items)
 				assert.equal(failure, err)
 			end)
+			timers.fire()
 		end
-		assert.equal(3, #calls.references)
+		assert.equal(5, #calls.references)
+	end)
+
+	it("searches titles and looks up IIDs after a delay", function()
+		local context = { provider = "gitlab", repository = "group/project" }
+		local items
+		local function texts()
+			return vim.tbl_map(function(item)
+				return item.insert_text
+			end, items)
+		end
+		issue_source.complete(context, "", function() end)
+		reference_nodes.issues = { { iid = "7", title = "Login crash", state = "opened" } }
+		issue_source.complete(context, "Login", function(result, err)
+			assert.is_nil(err)
+			items = result
+		end)
+		assert.is_nil(items)
+		timers.fire()
+		assert.same({ "#7", "#42" }, texts())
+		local call = calls.references[2]
+		assert.same({ path = "group/project", search = "Login" }, call.variables)
+		assert.truthy(call.query:find("in: [TITLE]", 1, true))
+
+		reference_nodes.pulls = { { iid = "1234", title = "Old MR", state = "merged", draft = false } }
+		pull_source.complete(context, "1234", function(result)
+			items = result
+		end)
+		timers.fire()
+		assert.same({ "!1234" }, texts())
+		call = calls.references[4]
+		assert.same({ path = "group/project", iid = "1234" }, call.variables)
+		assert.truthy(call.query:find("iids: [$iid]", 1, true))
 	end)
 end)

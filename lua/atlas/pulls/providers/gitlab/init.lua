@@ -6,6 +6,7 @@
 ---@class GitLabPullRequest : PullRequest
 ---@field merge_status string|nil
 ---@field detailed_merge_status string|nil
+---@field pipeline_status string|nil
 ---@field diff_refs GitLabPullRequestDiffRefs|nil
 ---@field node_id string|nil
 
@@ -113,6 +114,7 @@ return {
 		core = {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
+			fetch_commit_pull = pullrequests_api.fetch_commit_pull,
 			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
 			fetch_reviewers = reviews_api.fetch_reviewers,
 			merge = pullrequests_api.merge,

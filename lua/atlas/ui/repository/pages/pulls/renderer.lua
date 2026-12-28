@@ -50,6 +50,7 @@ function M.render(state, width)
 	local table_lines, table_map, table_spans = layouts.render({
 		width = width,
 		provider_id = state.provider and state.provider.id,
+		view = state.view,
 	}, pulls)
 	local offset = #lines
 	utils.append_block(lines, spans, { lines = table_lines, highlights = table_spans })

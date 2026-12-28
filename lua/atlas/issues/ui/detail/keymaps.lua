@@ -39,14 +39,14 @@ local function is_selectable(lnum)
 end
 
 ---@return boolean
-local function open_current_line()
+local function browse_current_line()
 	local win = state.win
 	if win == nil or not vim.api.nvim_win_is_valid(win) then
 		return false
 	end
 
 	local issue = state.current_issue
-	if links.open_at_cursor(win, { back = detail.way_back(), repository_url = issue and issue.url }) then
+	if links.browse_at_cursor(win, { repository_url = issue and issue.url }) then
 		return true
 	end
 
@@ -162,11 +162,25 @@ function M.register(buf)
 
 	utils.insert_if(
 		items,
+		item("ui.select", {
+			index = 4,
+			opts = { nowait = true, silent = true },
+			callback = function()
+				local win, issue = state.win, state.current_issue
+				if win and vim.api.nvim_win_is_valid(win) and issue then
+					links.open_at_cursor(win, { back = detail.way_back(), repository_url = issue.url })
+				end
+			end,
+		})
+	)
+
+	utils.insert_if(
+		items,
 		item("ui.open_in_browser", {
 			index = 4,
 			opts = { nowait = true },
 			callback = function()
-				if open_current_line() then
+				if browse_current_line() then
 					return
 				end
 				local issue = state.current_issue

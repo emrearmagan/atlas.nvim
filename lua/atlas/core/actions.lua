@@ -3,6 +3,7 @@ local M = {}
 local icons = require("atlas.ui.shared.icons")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
+local prompt = require("atlas.ui.prompt")
 
 ---@param actions AtlasAction[]|nil
 ---@param id string
@@ -47,18 +48,18 @@ function M.run(action, ctx, on_done)
 			return reject(on_done, reason or ("Action is not available: " .. action.id))
 		end
 	end
-	local confirm = type(action.confirm) == "function" and action.confirm(ctx) or action.confirm
+	local confirm = action.confirm
+	if type(confirm) == "function" then
+		confirm = confirm(ctx)
+	end
 	if not confirm then
 		return action.run(ctx, on_done) ~= false
 	end
 
-	vim.ui.input({ prompt = confirm .. " [y/N]: " }, function(input)
-		local answer = vim.trim(input or ""):lower()
-		if answer == "y" or answer == "yes" then
-			action.run(ctx, on_done)
-		else
-			on_done(nil, nil)
-		end
+	prompt.confirm(confirm, function()
+		action.run(ctx, on_done)
+	end, function()
+		on_done(nil, nil)
 	end)
 	return true
 end

@@ -41,6 +41,7 @@ local function jump_hunk(step)
 	for ln = lnum + step, last, step do
 		local entry = detail.line_map[ln]
 		if entry and entry.hunk_start then
+			vim.cmd("normal! m'")
 			vim.api.nvim_win_set_cursor(win, { ln, 0 })
 			return
 		end
@@ -199,7 +200,7 @@ function M.setup(buf, refresh)
 		})
 	)
 
-	help.register("Detail", items, { index = 2, buffer = buf })
+	help.register("Review", items, { index = 3, buffer = buf })
 	registrations[buf] = items
 end
 
@@ -207,7 +208,7 @@ end
 function M.teardown(buf)
 	local registered = registrations[buf]
 	if registered then
-		help.remove("Detail", registered, { buffer = buf })
+		help.remove("Review", registered, { buffer = buf })
 		registrations[buf] = nil
 	end
 end

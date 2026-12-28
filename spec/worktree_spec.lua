@@ -165,6 +165,8 @@ describe("worktree", function()
 				dir = "/var/tmp/review",
 				link = { "node_modules", ".venv", "packages/app/node_modules" },
 				on_create = function() end,
+				create = function() end,
+				remove = function() end,
 			}))
 		end)
 
@@ -173,6 +175,9 @@ describe("worktree", function()
 				{ dir = 42 },
 				{ dir = "review" },
 				{ on_create = "cmake" },
+				{ create = "wt", remove = function() end },
+				{ create = function() end },
+				{ remove = function() end },
 				{ link = { 42 } },
 				{ link = { "" } },
 				{ link = { "/etc" } },
@@ -418,6 +423,79 @@ describe("worktree", function()
 				head_sha = "abcdef0123456789abcdef0123456789abcdef01",
 				pr = { repo_full_name = "owner/repo", id = 7 },
 			}, hook_ctx)
+		end)
+
+		describe("with a custom create and remove", function()
+			local root, head = "/home/dev/code/repo.nvim", "abcdef0123456789abcdef0123456789abcdef01"
+			local calls, removed, finish_create, cfg
+
+			before_each(function()
+				calls = fake_git({})
+				removed = {}
+				cfg = {
+					create = function(_, done)
+						finish_create = done
+					end,
+					remove = function(ctx, done)
+						table.insert(removed, ctx.dir)
+						done()
+					end,
+				}
+			end)
+
+			it("uses the returned path and keeps the claim until it is removed", function()
+				local ctx = assert(worktree.claim(root, head, nil, cfg))
+				local name = ctx.dir
+				local result
+				worktree.ensure(ctx, cfg, function(dir)
+					result = dir
+				end)
+				finish_create("/home/dev/worktrees/pr-1/")
+
+				assert.equal("/home/dev/worktrees/pr-1", result)
+				assert.equal(name .. "-2", worktree.claim(root, head, nil, cfg).dir)
+
+				worktree.discard(root, result)
+				assert.same({ "/home/dev/worktrees/pr-1" }, removed)
+				assert.equal(name, worktree.claim(root, head, nil, cfg).dir)
+				assert.same({}, calls.calls)
+			end)
+
+			it("removes a worktree that is created after the diff was closed", function()
+				local ctx = assert(worktree.claim(root, head, nil, cfg))
+				local name = ctx.dir
+				local completed = false
+				local handle = worktree.ensure(ctx, cfg, function()
+					completed = true
+				end)
+
+				handle.cancel()
+				worktree.discard(root, ctx.dir)
+				assert.same({}, removed)
+				assert.equal(name .. "-2", worktree.claim(root, head, nil, cfg).dir)
+
+				finish_create("/home/dev/worktrees/pr-1")
+				assert.is_false(completed)
+				assert.same({ "/home/dev/worktrees/pr-1" }, removed)
+				assert.equal(name, worktree.claim(root, head, nil, cfg).dir)
+			end)
+
+			it("removes nothing when create failed", function()
+				local ctx = assert(worktree.claim(root, head, nil, cfg))
+				local name = ctx.dir
+				local result, message
+				worktree.ensure(ctx, cfg, function(dir, err)
+					result, message = dir, err
+				end)
+				finish_create(nil, "branch already exists\n")
+				worktree.discard(root, ctx.dir)
+
+				assert.is_nil(result)
+				assert.equal("branch already exists", message)
+				assert.same({}, removed)
+				assert.same({}, calls.calls)
+				assert.equal(name, worktree.claim(root, head, nil, cfg).dir)
+			end)
 		end)
 
 		it("cancels recreation during removal or fallback pruning", function()

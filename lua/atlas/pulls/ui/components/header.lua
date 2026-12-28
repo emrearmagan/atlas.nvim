@@ -95,8 +95,8 @@ function M.render(pr, width, extra_fields)
 	local author_name = presentation.user_handle(pr.author)
 	local created_text = utils.relative_time_text(pr.created_on)
 	local repo_name = pr.repo_full_name
-	local src = pr.source.branch
-	local dst = pr.destination.branch
+	local src = tostring(pr.source.branch or "")
+	local dst = tostring(pr.destination.branch or "")
 
 	local id_text = string.format("%s%s", pr.provider == "gitlab" and "!" or "#", pr.id)
 	local title_text = pr.title
@@ -108,12 +108,12 @@ function M.render(pr, width, extra_fields)
 	local author_icon, author_icon_hl = icons.get("user")
 	local by_prefix = string.format(" %s by @", author_icon)
 	local by_sep = " - "
+	local updated_text = string.format("%s %s", icons.get("updated"), utils.relative_time(pr.updated_on))
 	local byline = by_prefix .. author_name .. by_sep .. created_text
+	byline = utils.pad_right(byline .. "  ", width - 1 - utils.text_width(updated_text)) .. updated_text
 
 	local lines = vim.list_extend({}, title_lines)
 	vim.list_extend(lines, { byline, "" })
-
-	local updated_text = utils.relative_time_text(pr.updated_on)
 
 	local fields = {
 		{
@@ -121,21 +121,8 @@ function M.render(pr, width, extra_fields)
 			value = string.format("%s %s", icons.get("repo"), repo_name),
 			hl = highlights.dynamic_for(repo_name) or "AtlasTextMuted",
 		},
-		{
-			label = "Updated",
-			value = updated_text,
-			hl = "AtlasTextMuted",
-		},
 	}
-
-	for _, field in ipairs(extra_fields or {}) do
-		table.insert(fields, field)
-	end
-	table.insert(fields, {
-		label = "Branch",
-		value = string.format("%s %s → %s", icons.get("branch"), src, dst),
-		hl = "AtlasTextMuted",
-	})
+	vim.list_extend(fields, extra_fields or {})
 
 	local rows = {}
 	for index = 1, #fields, 2 do
@@ -148,6 +135,16 @@ function M.render(pr, width, extra_fields)
 			k2 = right and (right.label .. ":") or "",
 			v2 = right and right.value or "",
 			v2_hl = right and right.hl or nil,
+		})
+	end
+	if src ~= "" and dst ~= "" then
+		table.insert(rows, {
+			k1 = "Branch:",
+			v1 = string.format("%s %s", icons.get("branch"), src),
+			v1_hl = "AtlasTextMuted",
+			k2 = "Target:",
+			v2 = dst,
+			v2_hl = "AtlasTextMuted",
 		})
 	end
 
@@ -201,6 +198,7 @@ function M.render(pr, width, extra_fields)
 	local ts_start = author_end + #by_sep
 	local ts_end = ts_start + #created_text
 	add_span(spans, lines, author_line, ts_start, ts_end, "AtlasTextMuted")
+	add_span(spans, lines, author_line, #byline - #updated_text, #byline, "AtlasTextMuted")
 
 	for _, span in ipairs(tbl_spans) do
 		table.insert(spans, {

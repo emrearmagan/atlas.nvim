@@ -98,6 +98,10 @@ end
 
 ---@param panel GitHubDiscussionPanel
 local function open_in_browser(panel)
+	if links.browse_at_cursor(panel.win, { repository_url = panel.repo.html_url }) then
+		return
+	end
+
 	if type(panel.discussion) == "table" then
 		vim.ui.open(panel.discussion.url)
 	end

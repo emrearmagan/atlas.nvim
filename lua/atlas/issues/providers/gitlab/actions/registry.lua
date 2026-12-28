@@ -38,7 +38,7 @@ local function close_available(ctx)
 	if not has_issue(ctx) then
 		return false, "No issue selected"
 	end
-	return assert(ctx.issue).status_id ~= "closed", "Issue is already closed"
+	return assert(ctx.issue).status_category ~= "done", "Issue is already closed"
 end
 
 ---@param ctx AtlasIssueActionContext
@@ -64,7 +64,7 @@ local function reopen_available(ctx)
 	if not has_issue(ctx) then
 		return false, "No issue selected"
 	end
-	return assert(ctx.issue).status_id == "closed", "Issue is not closed"
+	return assert(ctx.issue).status_category == "done", "Issue is not closed"
 end
 
 ---@param ctx AtlasIssueActionContext
@@ -88,7 +88,7 @@ end
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function transition(ctx, done)
 	local issue = assert(ctx.issue)
-	local action = issue.status_id == "closed" and "reopen" or "close"
+	local action = issue.status_category == "done" and "reopen" or "close"
 	return actions.run(action, ctx, done)
 end
 
@@ -374,7 +374,7 @@ end
 ---@param ctx AtlasIssueActionContext
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
 local function create_issue(ctx, done)
-	local resolved = ctx.project_path or ""
+	local resolved = ctx.repo_slug or ctx.project_path or ""
 	if resolved == "" and has_issue(ctx) then
 		local issue = assert(ctx.issue)
 		---@cast issue GitLabIssue

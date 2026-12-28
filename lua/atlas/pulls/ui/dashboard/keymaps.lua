@@ -194,6 +194,8 @@ function M.register(buf, views)
 				local node = navigation.current_item()
 				if node and (node.kind == "bookmark" or node.kind == "starred") then
 					controller.select_bookmark(node)
+				elseif node and node.pr then
+					require("atlas.pulls.ui.dashboard").toggle_detail()
 				end
 			end,
 		})
@@ -402,7 +404,7 @@ function M.register(buf, views)
 
 	utils.insert_if(
 		general,
-		item("pulls.open_repository", {
+		item("ui.open_repository", {
 			index = 40,
 			callback = function()
 				local node = navigation.current_item()

@@ -59,6 +59,11 @@ local function github_rows(pr)
 		add(rows, "Build", value, hl_group)
 	end
 
+	local merge_status, merge_label = presentation.github_merge_status(pr)
+	if merge_status then
+		add(rows, "Merge", status_value(merge_status, merge_label))
+	end
+
 	if pr.auto_merge_method then
 		local icon, hl_group = icons.get("auto_merge", "actions")
 		add(rows, "Auto-merge", icon .. " " .. pr.auto_merge_method:lower(), hl_group)
@@ -73,6 +78,12 @@ end
 local function gitlab_rows(pr)
 	---@cast pr GitLabPullRequest
 	local rows = {}
+	local build_status = presentation.gitlab_pipeline_status(pr)
+	if build_status then
+		local value, hl_group = icons.get(build_status, "status")
+		add(rows, "Build", value, hl_group)
+	end
+
 	local merge_status = presentation.gitlab_merge_status(pr)
 	if merge_status then
 		local value, hl_group = icons.get(merge_status, "status")
@@ -117,6 +128,36 @@ local function bitbucket_rows(pr)
 	return rows
 end
 
+local function forge_rows(pr)
+	local rows = {}
+	local mergeable = pr.mergeable
+	if mergeable ~= nil and pr.state ~= "draft" then
+		local value, hl_group
+		if mergeable then
+			value, hl_group = status_value("successful", "Mergeable")
+		else
+			local icon
+			icon, hl_group = icons.get("warning")
+			value = icon .. " Not mergeable"
+		end
+		add(rows, "Merge", value, hl_group)
+	end
+
+	local reviewers = {}
+	for _, reviewer in ipairs(pr.reviewers or {}) do
+		local name = presentation.user_handle(reviewer)
+		if name ~= "" then
+			reviewers[#reviewers + 1] = "@" .. name
+		end
+	end
+	add(rows, "Reviewers", table.concat(reviewers, ", "))
+
+	if pr.lines_added ~= nil or pr.lines_removed ~= nil then
+		add(rows, "Changes", string.format("+%d / -%d", pr.lines_added or 0, pr.lines_removed or 0))
+	end
+	return rows
+end
+
 local function azure_rows(pr)
 	---@cast pr AzurePullRequest
 	local rows = {}
@@ -150,6 +191,8 @@ local provider_rows = {
 	github = github_rows,
 	gitlab = gitlab_rows,
 	bitbucket = bitbucket_rows,
+	gitea = forge_rows,
+	forgejo = forge_rows,
 }
 
 local function render(pr, rows)

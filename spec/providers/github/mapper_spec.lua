@@ -74,6 +74,19 @@ describe("GitHub issue mapping", function()
 		assert.same(issue.type, details.type)
 	end)
 
+	it("maps the issue status, or open and closed without one", function()
+		local in_progress = assert(issue_mapper.to_issue(vim.tbl_extend("force", issue_raw(), {
+			status = { id = "IS_1", name = "In progress", category = { key = "started" } },
+		})))
+		local closed = assert(issue_mapper.to_issue(vim.tbl_extend("force", issue_raw(), { state = "CLOSED" })))
+
+		assert.same(
+			{ "In progress", "IS_1", "in_progress" },
+			{ in_progress.status, in_progress.status_id, in_progress.status_category }
+		)
+		assert.same({ "Closed", "closed", "done" }, { closed.status, closed.status_id, closed.status_category })
+	end)
+
 	it("leaves the type empty and falls back to muted for unknown colors", function()
 		local issue = assert(issue_mapper.to_issue(vim.tbl_extend("force", issue_raw(), { issueType = vim.NIL })))
 		local custom = assert(issue_mapper.to_issue_type({ id = "IT_2", name = "Spike", color = "TEAL" }))
@@ -163,6 +176,32 @@ describe("GitHub reviewer decisions", function()
 		assert.equal(1, #reviewers)
 		assert.equal("approved", reviewers[1].decision)
 		assert.equal("participant", reviewers[1].role)
+	end)
+
+	it("maps latest reviews and requested reviewers from the list query", function()
+		local raw = base_raw()
+		raw.latestReviews = {
+			nodes = {
+				{ state = "APPROVED", author = { id = "2", login = "alice", name = "Alice" } },
+				{ state = "CHANGES_REQUESTED", author = { id = "3", login = "bob", name = "Bob" } },
+			},
+		}
+		raw.reviewRequests = {
+			nodes = {
+				{ requestedReviewer = { id = "4", login = "carol", name = "Carol" } },
+			},
+		}
+
+		local pr = assert(normalizer.to_pull_request(raw))
+		local by_username = {}
+		for _, reviewer in ipairs(pr.reviewers) do
+			by_username[reviewer.provider_id] = reviewer
+		end
+
+		assert.equal(3, #pr.reviewers)
+		assert.equal("approved", by_username.alice.decision)
+		assert.equal("changes_requested", by_username.bob.decision)
+		assert.equal("pending", by_username.carol.decision)
 	end)
 
 	it("removes a dismissed decision", function()

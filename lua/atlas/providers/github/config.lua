@@ -1,2 +1,4 @@
 ---@class AtlasGitHubConfig : AtlasProviderConfig
 ---@field hostname string|nil GitHub hostname; defaults to GH_HOST, then github.com.
+---@field auth_method "cli"|"oauth"|nil Authentication method; defaults to "cli".
+---@field oauth AtlasOAuthConfig|nil OAuth device flow settings.

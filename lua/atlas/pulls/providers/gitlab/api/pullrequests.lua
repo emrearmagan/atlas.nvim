@@ -40,14 +40,16 @@ fragment MergeRequestFields on MergeRequest {
   web_url:webUrl
   merge_status:mergeStatus
   detailed_merge_status:detailedMergeStatus
-  reviewers(first:100){nodes{id name username}}
+  head_pipeline:headPipeline{status}
+  reviewers(first:10){nodes{id name username mergeRequestInteraction{reviewState}}}
+  approvedBy(first:10){nodes{id name username}}
 }
 ]]
 
 local MR_SUMMARIES_QUERY = [[
-query($path:ID!,$iids:[String!]!){
+query($path:ID!,$iids:[String!]!,$first:Int!){
   project(fullPath:$path){
-    mergeRequests(iids:$iids,first:100){
+    mergeRequests(iids:$iids,first:$first){
       nodes{...MergeRequestFields}
     }
   }
@@ -317,7 +319,8 @@ function M.fetch_by_refs(refs, opts, on_done)
 					return nil
 				end
 			end
-			return service.graphql(MR_SUMMARIES_QUERY, { path = path, iids = string_iids }, function(result, err)
+			local variables = { path = path, iids = string_iids, first = #iids }
+			return service.graphql(MR_SUMMARIES_QUERY, variables, function(result, err)
 				if err then
 					done(nil, err)
 					return
@@ -704,6 +707,31 @@ function M.create_pr(opts, on_done)
 	end
 
 	return submit()
+end
+
+---@param repo_full_name string
+---@param sha string
+---@param on_done fun(id: integer|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_commit_pull(repo_full_name, sha, on_done)
+	local endpoint =
+		string.format("/projects/%s/repository/commits/%s/merge_requests", service.url_encode(repo_full_name), sha)
+	return service.request("GET", endpoint, nil, function(result, err)
+		if err then
+			on_done(nil, err)
+			return
+		end
+
+		local requests = json.safe_table(result)
+		local request = requests[1]
+		for _, item in ipairs(requests) do
+			if item.state == "merged" then
+				request = item
+				break
+			end
+		end
+		on_done(request and request.iid, nil)
+	end, { action = "Fetch commit merge request", project_path = repo_full_name, sha = sha })
 end
 
 return M

@@ -8,6 +8,7 @@ local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 local render = require("atlas.pulls.diff.atlas.render")
 local requests = require("atlas.core.requests")
+local utils = require("atlas.core.utils")
 local worktree = require("atlas.pulls.diff.worktree")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 
@@ -90,7 +91,6 @@ local function setup_buffer(buf)
 end
 
 local function setup_window(win)
-	vim.w[win].atlas_diff = true
 	local options = vim.wo[win][0]
 	options.statuscolumn = vim.go.statuscolumn
 	options.signcolumn = vim.go.signcolumn
@@ -176,7 +176,7 @@ end
 local function owns_buffer(renderer, buf)
 	return buf == renderer.left.buf
 		or buf == renderer.revision_buf
-		or worktree.relative_path(files_root(renderer), vim.api.nvim_buf_get_name(buf)) ~= nil
+		or utils.relative_path(files_root(renderer), vim.api.nvim_buf_get_name(buf)) ~= nil
 end
 
 local function release_buffer(renderer, buf)
@@ -292,7 +292,7 @@ local function right_buffer(session, file)
 	if file.binary or file.status == "deleted" then
 		return nil
 	end
-	if session.source.kind == "worktree" then
+	if not session.range.head_revision then
 		return not file.staged and worktree.file_buffer(session.range.root, file.path) or nil
 	end
 	local root = session:head_worktree()
@@ -319,7 +319,7 @@ function Renderer:show_file(file, on_done)
 
 	local buf = right_buffer(session, file)
 	local new = read(file.new_blob, file.path, file.status == "deleted")
-	if buf and session.source.kind == "worktree" then
+	if buf and not session.range.head_revision then
 		-- Read your buffer instead of the disk, so unsaved edits show up too.
 		new = function(done)
 			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
@@ -409,6 +409,7 @@ function Renderer:navigate_hunk(direction)
 	end
 
 	if target then
+		vim.cmd("normal! m'")
 		vim.api.nvim_win_set_cursor(0, { target, 0 })
 		vim.cmd("normal! zv")
 	end
@@ -583,10 +584,10 @@ local function setup_autocmds(renderer)
 		callback = function(event)
 			local buf = event.buf
 			local name = vim.api.nvim_buf_get_name(buf)
-			if worktree.relative_path(renderer.session.worktree_root, name) and not vim.bo[buf].modified then
+			if utils.relative_path(renderer.session.worktree_root, name) and not vim.bo[buf].modified then
 				worktree.protect(buf)
 			end
-			local path = worktree.relative_path(files_root(renderer), name)
+			local path = utils.relative_path(files_root(renderer), name)
 			if vim.api.nvim_get_current_win() ~= renderer.right.win or buf == renderer.right.buf then
 				return
 			end

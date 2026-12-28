@@ -26,16 +26,12 @@ end
 
 local refresh_status_spinner = status_spinner.create({
 	interval_ms = 120,
-	on_tick = function(frame)
-		state.reload_spinner_frame = frame
-		render_if_active()
-	end,
+	on_tick = render_if_active,
 })
 
 local function reset_reload_state()
 	refresh_status_spinner:stop()
 	state.reloading_issue_keys = {}
-	state.reload_spinner_frame = "⠋"
 end
 
 ---@param issue_key string
@@ -46,7 +42,6 @@ local function begin_issue_reload(issue_key)
 		refresh_status_spinner:start()
 	end
 
-	state.reload_spinner_frame = refresh_status_spinner:current_frame()
 	render_if_active()
 end
 
@@ -56,7 +51,6 @@ local function end_issue_reload(issue_key)
 
 	if next(state.reloading_issue_keys) == nil then
 		refresh_status_spinner:stop()
-		state.reload_spinner_frame = "⠋"
 	end
 
 	render_if_active()
@@ -217,7 +211,6 @@ local function load_page(view, page_number, cursor, force_refresh, on_done)
 	if not refresh_status_spinner:is_running() then
 		refresh_status_spinner:start()
 	end
-	state.reload_spinner_frame = refresh_status_spinner:current_frame()
 
 	render_if_active()
 
@@ -305,7 +298,6 @@ local function load_starred(on_done)
 		state.is_loading = true
 		notify.loading("Loading starred issues...")
 		refresh_status_spinner:start()
-		state.reload_spinner_frame = refresh_status_spinner:current_frame()
 		render_if_active()
 
 		load_requests.run(function(done)

@@ -6,6 +6,7 @@ local markdown_editor = require("atlas.ui.popups.editor")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
+local prompt = require("atlas.ui.prompt")
 local storage = require("atlas.core.storage")
 local templates_root = vim.fs.joinpath(storage.root(), "issues", "templates")
 
@@ -75,13 +76,9 @@ local function save_as(content, on_done)
 			return
 		end
 
-		vim.ui.input({ prompt = string.format('Template "%s" exists. Overwrite? [y/N]: ', name) }, function(confirm)
-			if vim.trim(confirm or ""):lower() == "y" then
-				save(true)
-			else
-				on_done()
-			end
-		end)
+		prompt.confirm(string.format('Template "%s" exists. Overwrite?', name), function()
+			save(true)
+		end, on_done)
 	end)
 end
 
@@ -143,13 +140,7 @@ local function edit_template(selected, on_done)
 			key = delete_keymap.key[1],
 			description = delete_keymap.label,
 			callback = function(editor_context)
-				vim.ui.input({
-					prompt = string.format('Delete template "%s"? [y/N]: ', selected.name),
-				}, function(confirm)
-					if vim.trim(confirm or ""):lower() ~= "y" then
-						return
-					end
-
+				prompt.confirm(string.format('Delete template "%s"?', selected.name), function()
 					if vim.fn.delete(selected.path) ~= 0 then
 						on_done(string.format('Failed to delete template "%s"', selected.name))
 						return
@@ -262,11 +253,7 @@ local function apply_template(context)
 			return
 		end
 
-		vim.ui.input({ prompt = "Description is not empty. Replace with template? [y/N]: " }, function(input)
-			if vim.trim(input or ""):lower() == "y" then
-				replace()
-			end
-		end)
+		prompt.confirm("Description is not empty. Replace with template?", replace)
 	end)
 end
 

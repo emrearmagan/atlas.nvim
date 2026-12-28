@@ -1,7 +1,7 @@
-local checkout = require("atlas.core.git.checkout")
 local notify = require("atlas.core.notify")
 local requests = require("atlas.core.requests")
 local diff = require("atlas.pulls.diff")
+local providers = require("atlas.providers")
 local spinner = require("atlas.ui.components.spinner")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
@@ -23,10 +23,6 @@ local utils = require("atlas.ui.shared.utils")
 ---@field page integer
 ---@field cursors table<integer, string>
 ---@field next_cursor string|nil
----@field root string|nil
----@field root_loading boolean
----@field root_error string|nil
----@field root_request AtlasRequestScope
 ---@field expanded string|nil
 ---@field line_map table<integer, RepositoryTagSelection>
 ---@field closed boolean
@@ -182,22 +178,19 @@ local function open_diff(state)
 		return
 	end
 
-	if not state.root then
-		local reason = state.root_error and (" (" .. state.root_error .. ")") or ""
-		notify.warn(
-			state.root_loading and "Resolving local repository..."
-				or ("Configure this repository under pulls.repo_config.paths to open diffs" .. reason)
-		)
-
-		return
-	end
-
 	if tag.hash == "" then
 		notify.warn("This tag has no target commit")
 		return
 	end
 
-	diff.open_commit({ root = state.root, commit = tag.hash }, function(err)
+	local repository = providers.resolve(state.repo.html_url)
+	local target = repository and providers.reference(tag.hash, repository)
+	if not target then
+		notify.error("Unable to resolve commit " .. tag.hash)
+		return
+	end
+
+	diff.open_target(target, function(err)
 		if err then
 			notify.error(err)
 		end
@@ -291,8 +284,6 @@ function M.open(opts)
 		tags = "loading",
 		page = 1,
 		cursors = {},
-		root_request = requests.new(),
-		root_loading = true,
 		closed = false,
 		line_map = {},
 		requests = requests.new(),
@@ -323,17 +314,6 @@ function M.open(opts)
 	})
 
 	load(state)
-	state.root_request.run(function(done)
-		return checkout.resolve_repo_root(opts.repo.full_name, opts.repo.html_url, done)
-	end, function(root, err)
-		if state.closed or not utils.window.has_buffer(state.win, state.buf) then
-			return
-		end
-
-		state.root = root
-		state.root_error = err
-		state.root_loading = false
-	end)
 end
 
 ---@param buf integer
@@ -354,7 +334,6 @@ function M.close(buf)
 	states[buf] = nil
 	state.closed = true
 	info.close(state.win)
-	state.root_request.cancel()
 	state.requests.cancel()
 	state.spinner:stop()
 	state.statusline:clear_notice()

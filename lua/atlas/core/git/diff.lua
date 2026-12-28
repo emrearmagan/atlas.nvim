@@ -88,11 +88,12 @@ end
 --     },
 --   }
 ---@param root string
----@param base string
+---@param base string|nil Nil compares the working tree against the head.
 ---@param head string|nil Nil compares against the working tree
 ---@param on_done fun(hunks: table<string, DiffHunk[]>|nil, err: string|nil)
+---@param path string|nil Only this file, nil for all of them.
 ---@return { cancel: fun() }
-function M.hunks(root, base, head, on_done)
+function M.hunks(root, base, head, on_done, path)
 	local args = {
 		"-c",
 		"core.quotePath=false",
@@ -104,12 +105,19 @@ function M.hunks(root, base, head, on_done)
 		"--no-color",
 		"--no-ext-diff",
 		"--no-textconv",
-		base,
 	}
+	-- The parser reads paths after a/ and b/, so pin them whatever the user's diff config says.
+	if base then
+		vim.list_extend(args, { "--src-prefix=a/", "--dst-prefix=b/", base })
+	else
+		-- Git only puts the working tree on the new side. -R swaps it to the old one, prefixes included.
+		vim.list_extend(args, { "-R", "--src-prefix=b/", "--dst-prefix=a/" })
+	end
 	if head then
 		args[#args + 1] = head
 	end
 	args[#args + 1] = "--"
+	args[#args + 1] = path
 
 	return run(root, args, function(output, err)
 		if not output then

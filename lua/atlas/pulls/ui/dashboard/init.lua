@@ -101,7 +101,6 @@ function M.init(provider, opts)
 	state.page_history = {}
 	state.query = ""
 	state.reloading_pr_keys = {}
-	state.reload_spinner_frame = "⠋"
 	state.starred_items = starred.list("pulls", provider.id) or {}
 
 	state.bookmarks = bookmarks.new(provider.id, "pulls")

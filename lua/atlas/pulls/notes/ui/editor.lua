@@ -28,9 +28,6 @@ end
 ---@param on_save fun(body: string, note_type: AtlasNoteType)
 local function open_body_editor(value, key, on_save)
 	local note_type = value.type or "note"
-	local function window_title()
-		return " " .. renderer.note_title(note_type, value) .. " "
-	end
 	local actions = {}
 	local note_type_keymap = keymaps.resolve("pulls.review.note_type")
 	if note_type_keymap then
@@ -40,13 +37,16 @@ local function open_body_editor(value, key, on_save)
 			callback = function(editor_context)
 				local index = vim.fn.index(notes.types, note_type)
 				note_type = notes.types[(index + 1) % #notes.types + 1]
-				vim.api.nvim_win_set_config(editor_context.win, { title = window_title(), title_pos = "left" })
+				vim.api.nvim_win_set_config(
+					editor_context.win,
+					{ title = renderer.note_title(note_type, value), title_pos = "left" }
+				)
 			end,
 		}
 	end
 	popup_editor.open({
 		key = key,
-		title = window_title(),
+		title = renderer.note_title(note_type, value),
 		title_pos = "left",
 		initial_text = value.body or "",
 		width_ratio = 0.7,

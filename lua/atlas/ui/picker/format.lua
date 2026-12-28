@@ -73,8 +73,8 @@ end
 ---@return string, AtlasPickerChunk[]
 function M.issue_item(issue)
 	local icon, icon_hl = issue_layout.type_icon(issue)
-	if issue.status_id == "closed" then
-		icon, icon_hl = issue_layout.state_icon(issue.status_id)
+	if issue.status_category == "done" then
+		icon, icon_hl = issue_layout.state_icon(issue.status_category)
 	end
 	return item_row(icon, icon_hl, issue.key, issue.title, issue.reporter, issue.updated_at)
 end
@@ -100,6 +100,24 @@ end
 function M.markdown(preview, width)
 	local content = markdown.parse(table.concat(preview.lines, "\n"), { width = width })
 	return { title = preview.title, lines = content.lines, highlights = content.highlights }
+end
+
+---@param commit AtlasGitCommit
+---@return AtlasPickerPreview
+function M.commit(commit)
+	local lines = vim.split(commit.message:gsub("\r\n", "\n"), "\n", { plain = true })
+	while #lines > 0 and vim.trim(lines[#lines]) == "" do
+		table.remove(lines)
+	end
+
+	vim.list_extend(lines, {
+		"",
+		"Author: " .. commit.author,
+		"Date: " .. utils.format_date(commit.date),
+		"Commit: " .. commit.hash,
+	})
+
+	return { title = "Commit " .. commit.hash:sub(1, 8), lines = lines, filetype = "markdown" }
 end
 
 ---@param lines string[]
@@ -160,7 +178,7 @@ function M.pullrequest(pr, details, width, opts)
 		{ "Status", status },
 		{ "Repository", pr.repo_full_name },
 		{ "Author", names({ pr.author }) },
-		{ "Branches", pr.source.branch .. " → " .. pr.destination.branch },
+		{ "Branches", pr.source.branch ~= "" and pr.source.branch .. " → " .. pr.destination.branch },
 		{ "Reviewers", names(pr.reviewers) },
 		{ "Assignees", details and names(details.assignees) },
 		{ "Labels", details and names(details.labels) },

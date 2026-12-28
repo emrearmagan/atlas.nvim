@@ -71,51 +71,50 @@ end
 ---@return { cancel: fun() }|nil
 local function preview(link, done, width)
 	local target = providers.resolve(link.url)
-	local provider = target
-		and config.provider_options(target.provider) ~= nil
-		and providers.load(target.provider, target.domain)
-	if not target or not provider then
+	local configured = target and config.provider_options(target.provider) ~= nil
+	local previewable = target and (target.entity == "pr" or target.entity == "issue")
+	if not configured or not previewable then
 		done(picker_format.markdown(link_preview(link), width))
 		return nil
 	end
 
 	local scope = request_scope.new()
-	local function show(item, err)
-		if not item then
+	scope.run(function(found)
+		return providers.find_item(link.url, nil, found)
+	end, function(found_target, item, err)
+		if not found_target or not item then
 			done(picker_format.markdown(link_preview(link, err), width))
 			return
 		end
+
 		scope.run(function(loaded)
-			return item_preview(target, item, width, loaded)
+			return item_preview(found_target, item, width, loaded)
 		end, done)
-	end
+	end)
+	return { cancel = scope.cancel }
+end
 
-	if target.entity == "pr" and target.id and target.repo_full_name then
-		---@cast provider PullsProvider
-		local core = provider.capabilities.core
-		---@type PullRequestRef
-		local ref = { id = target.id, repo_full_name = target.repo_full_name }
+---@param target AtlasTarget
+---@param done fun(preview: AtlasPickerPreview|nil, err: string|nil)
+---@return { cancel: fun() }
+local function commit_preview(target, done)
+	local repo_full_name = target.repo_full_name
+	---@cast repo_full_name string
+	local commit = tostring(target.id)
+	local scope = request_scope.new()
 
-		scope.run(function(fetched)
-			return core.fetch_by_refs({ ref }, { force_refresh = false }, fetched)
-		end, function(pulls, err)
-			show(pulls and pulls[1], err or "Pull request not found")
+	scope.run(function(prepared)
+		return require("atlas.core.git.checkout").prepare_commit(repo_full_name, target.url, commit, nil, prepared)
+	end, function(root, err)
+		if not root then
+			done(nil, err or ("No local clone of " .. repo_full_name))
+			return
+		end
+		scope.run(function(loaded)
+			return require("atlas.core.git").branch_commits(root, commit .. "^!", loaded)
+		end, function(commits, load_err)
+			done(commits and commits[1] and picker_format.commit(commits[1]), load_err)
 		end)
-		return { cancel = scope.cancel }
-	end
-
-	---@cast provider IssuesProvider
-	local ref = target.entity == "issue" and provider.issue_ref(target) or nil
-	if not ref then
-		done(picker_format.markdown(link_preview(link), width))
-		return nil
-	end
-
-	local core = provider.capabilities.core
-	scope.run(function(fetched)
-		return core.fetch_by_refs({ ref }, { force_refresh = false }, fetched)
-	end, function(issues, err)
-		show(issues and issues[1], err or "Issue not found")
 	end)
 	return { cancel = scope.cancel }
 end
@@ -163,33 +162,61 @@ local function show_preview(load)
 			title = { { content.title or "" } },
 			text = table.concat(content.lines, "\n"),
 			highlights = content.highlights,
+			filetype = content.filetype,
 		})
 	end)
 end
 
+---Opens the link under the cursor in Atlas, or warns when there is nothing to open.
 ---@param win integer
 ---@param opts { back?: fun(), repository_url?: string } References like #12 resolve against the repository of `repository_url`.
----@return boolean opened False when there is no link under the cursor.
 function M.open_at_cursor(win, opts)
+	local link = link_at_cursor(win)
+	local repository = opts.repository_url and providers.resolve(opts.repository_url)
+	if link and link.url then
+		M.open(link.url, opts.back)
+	elseif link and link.reference and repository then
+		open.open(link.reference, { back = opts.back, repository = repository })
+	else
+		notify.warn("Nothing to open under the cursor")
+	end
+end
+
+---@param win integer
+---@param opts { repository_url?: string } References like #12 resolve against the repository of `repository_url`.
+---@return boolean opened False when there is no link under the cursor.
+function M.browse_at_cursor(win, opts)
 	local link = link_at_cursor(win)
 	if not link then
 		return false
 	end
 
-	if link.reference then
-		local repository = opts.repository_url and providers.resolve(opts.repository_url)
-		if not repository then
-			return false
-		end
-		open.open(link.reference, { back = opts.back, repository = repository })
+	if link.url then
+		vim.ui.open(link.url)
 		return true
 	end
 
-	local url = link.url
-	if not url then
+	local repository = opts.repository_url and providers.resolve(opts.repository_url)
+	if not repository then
 		return false
 	end
-	M.open(url, opts.back)
+
+	local resolved = providers.reference(link.reference, repository)
+	if resolved and resolved.entity == "commit" then
+		vim.ui.open(resolved.url)
+		return true
+	end
+
+	notify.loading("Loading " .. link.reference .. "...")
+	providers.find_item(link.reference, repository, function(target, item, err)
+		notify.clear()
+		local url = target and item and (target.entity == "pr" and item.link.html or item.url)
+		if url then
+			vim.ui.open(url)
+		else
+			notify.error(err or ("No URL for " .. link.reference), { vim_notify = true })
+		end
+	end)
 	return true
 end
 
@@ -208,8 +235,15 @@ function M.preview_at_cursor(win, opts)
 		if not repository or not config.provider_options(repository.provider) then
 			return false
 		end
+		local resolved = providers.reference(link.reference, repository)
+		if resolved and resolved.entity == "commit" then
+			show_preview(function(done)
+				return commit_preview(resolved, done)
+			end)
+			return true
+		end
 		show_preview(function(done)
-			return open.find_reference(link.reference, repository, function(target, item, err)
+			return providers.find_item(link.reference, repository, function(target, item, err)
 				if not target or not item then
 					done(nil, err)
 					return
@@ -235,6 +269,12 @@ function M.preview_at_cursor(win, opts)
 	if not target or not config.provider_options(target.provider) then
 		return false
 	end
+	if target.entity == "commit" then
+		show_preview(function(done)
+			return commit_preview(target, done)
+		end)
+		return true
+	end
 	if target.entity ~= "pr" and target.entity ~= "issue" then
 		return false
 	end
@@ -251,7 +291,7 @@ function M.open(url, back)
 	if target and config.provider_options(target.provider) then
 		open.open(url, { back = back })
 	else
-		vim.ui.open(url)
+		notify.warn("Can't open this in Atlas")
 	end
 end
 
@@ -294,8 +334,11 @@ local function pick(links, back)
 			end, width)
 		end,
 		on_select = function(link)
-			if link then
-				M.open(link.url, back)
+			local target = link and providers.resolve(link.url)
+			if target and config.provider_options(target.provider) then
+				open.open(link.url, { back = back })
+			elseif link then
+				vim.ui.open(link.url)
 			end
 		end,
 	})

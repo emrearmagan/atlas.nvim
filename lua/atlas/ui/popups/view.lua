@@ -28,7 +28,7 @@ function M.open(opts)
 	for _, line in ipairs(lines) do
 		content_width = math.max(content_width, vim.fn.strdisplaywidth(line))
 	end
-	local width = opts.width or math.min(content_width, 100, vim.o.columns - 4)
+	local width = opts.width or math.min(content_width, math.floor(vim.o.columns * 0.8))
 
 	local rows = 0
 	for _, line in ipairs(lines) do

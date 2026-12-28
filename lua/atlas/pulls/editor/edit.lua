@@ -1,7 +1,6 @@
 local M = {}
 
 local form = require("atlas.ui.form")
-local github_stack = require("atlas.pulls.providers.github.stack")
 local meta = require("atlas.pulls.editor.meta")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
@@ -45,7 +44,7 @@ local function is_stacked(state)
 	end
 	local pr = state.pr
 	---@cast pr GitHubPullRequest
-	return github_stack.is_stacked(pr.stack)
+	return require("atlas.pulls.providers.github.stack").is_stacked(pr.stack)
 end
 
 ---@param state PullsEditPRState
@@ -405,7 +404,7 @@ local function render_meta(state)
 			{
 				key = "State:",
 				value = status,
-				spans = { { start_col = 0, end_col = #status, hl_group = presentation.pr_state_hl(status) } },
+				hl = presentation.pr_state_hl(status),
 			},
 			{ key = "Author:", value = "@" .. author, hl = presentation.author_hl(author) },
 		},

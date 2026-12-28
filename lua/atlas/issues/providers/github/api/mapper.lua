@@ -3,6 +3,16 @@ local M = {}
 local json = require("atlas.core.json")
 local github_mapper = require("atlas.providers.github.mapper")
 
+---@type table<string, IssueStatusCategory>
+local STATUS_CATEGORIES = {
+	backlog = "todo",
+	planned = "todo",
+	started = "in_progress",
+	completed = "done",
+	not_planned = "done",
+	duplicate = "done",
+}
+
 local ISSUE_TYPE_COLORS = {
 	GRAY = "AtlasIssueTypeGray",
 	BLUE = "AtlasIssueTypeBlue",
@@ -87,14 +97,29 @@ function M.to_issue_type(raw)
 	}
 end
 
----@param state string|nil
----@return string, string
-local function normalize_state(state)
-	local s = tostring(state or ""):lower()
-	if s == "closed" then
-		return "Closed", "closed"
+---@param raw any Decoded API value.
+---@return { id: string, name: string, key: string|nil, category: IssueStatusCategory|nil }|nil
+function M.to_status(raw)
+	raw = json.nilify(raw)
+	if type(raw) ~= "table" or not json.safe_str(raw.name) then
+		return nil
 	end
-	return "Open", "open"
+	local key = json.safe_str(json.safe_table(raw.category).key)
+	return { id = raw.id, name = raw.name, key = key, category = STATUS_CATEGORIES[key] }
+end
+
+---@param raw table Decoded API value.
+---@return string, string, IssueStatusCategory
+local function normalize_status(raw)
+	local closed = tostring(raw.state or ""):lower() == "closed"
+	local status = M.to_status(raw.status)
+	if status then
+		return status.name, status.id, status.category or (closed and "done" or "todo")
+	end
+	if closed then
+		return "Closed", "closed", "done"
+	end
+	return "Open", "open", "todo"
 end
 
 ---@param raw any Decoded API value.
@@ -126,7 +151,7 @@ function M.to_issue(raw, fallback_slug)
 		return nil
 	end
 	local url = json.safe_str(raw.url) or ""
-	local status_name, status_id = normalize_state(raw.state)
+	local status_name, status_id, status_category = normalize_status(raw)
 	local author = M.to_user(raw.author)
 
 	local issue_assignees = github_mapper.connection_nodes(raw.assignees)
@@ -145,6 +170,7 @@ function M.to_issue(raw, fallback_slug)
 		title = ref.title or "",
 		status = status_name,
 		status_id = status_id,
+		status_category = status_category,
 		type = issue_type,
 		icon = issue_type and issue_type.icon,
 		assignee = M.to_users(issue_assignees)[1],

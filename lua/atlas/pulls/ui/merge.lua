@@ -4,6 +4,7 @@ local config = require("atlas.config")
 local keymaps = require("atlas.core.keymaps")
 local notify = require("atlas.core.notify")
 local providers = require("atlas.providers")
+local prompt = require("atlas.ui.prompt")
 
 local labels = { merge = "Merge", squash = "Squash" }
 local namespace = vim.api.nvim_create_namespace("atlas.pulls.merge")
@@ -83,6 +84,24 @@ local function render(state, message)
 	end
 end
 
+---@param pr PullRequest
+---@param commits PullsCommit[]
+---@return string
+local function squash_message(pr, commits)
+	if #commits == 1 then
+		local message = vim.trim(commits[1].message):gsub("\r\n", "\n")
+		local title, body = message:match("^([^\n]*)\n*(.*)$")
+		return body == "" and title or title .. "\n\n" .. body
+	end
+
+	local messages = {}
+	for i = #commits, 1, -1 do
+		local text = vim.trim(commits[i].message):gsub("\r\n", "\n")
+		messages[#messages + 1] = "* " .. text:gsub("\n([^\n])", "\n  %1")
+	end
+	return #messages == 0 and pr.title or pr.title .. "\n\n" .. table.concat(messages, "\n")
+end
+
 ---@param state PullsMergeState
 local function load_message(state)
 	local method = state.options.method
@@ -107,7 +126,9 @@ local function load_message(state)
 		end
 	end
 
-	if not core.fetch_merge_message then
+	-- GitHub and GitLab build the message on the server, the rest get it from the commits
+	local fetch_commits = method == "squash" and core.fetch_commits
+	if not core.fetch_merge_message and not fetch_commits then
 		finish(state.pr.title)
 		return
 	end
@@ -115,15 +136,21 @@ local function load_message(state)
 	state.status = "loading"
 	render(state, "Loading commit messages...")
 
-	core.fetch_merge_message(state.pr, method, function(message, err)
-		if not message then
-			finish(state.pr.title, err)
-		elseif message.body == "" then
-			finish(message.title)
-		else
-			finish(message.title .. "\n\n" .. message.body)
-		end
-	end)
+	if core.fetch_merge_message then
+		core.fetch_merge_message(state.pr, method, function(message, err)
+			if not message then
+				finish(state.pr.title, err)
+			elseif message.body == "" then
+				finish(message.title)
+			else
+				finish(message.title .. "\n\n" .. message.body)
+			end
+		end)
+	elseif fetch_commits then
+		fetch_commits(state.pr, { force_refresh = true }, function(commits, err)
+			finish(commits and squash_message(state.pr, commits) or state.pr.title, err)
+		end)
+	end
 end
 
 ---@param state PullsMergeState
@@ -159,32 +186,34 @@ local function submit(state)
 		body = table.concat(lines, "\n"),
 	}
 	local target = string.format("%s #%s", state.pr.repo_full_name, state.pr.id)
-	local prompt = ""
+	local question = ""
 	if state.submit_label then
-		prompt = string.format("%s (%s) for %s?", state.submit_label, labels[options.method], target)
+		question = string.format("%s (%s) for %s?", state.submit_label, labels[options.method], target)
 	else
-		prompt = string.format("%s %s?", labels[options.method], target)
+		question = string.format("%s %s?", labels[options.method], target)
 	end
-	if vim.fn.confirm(prompt, "&Yes\n&No", 2) ~= 1 then
-		return
-	end
-	state.status = "submitting"
-	render(state)
-	state.callbacks.on_submit(options, function(ok)
-		if not vim.api.nvim_buf_is_valid(state.buf) then
-			state.status = "finished"
-			if not ok then
-				state.callbacks.on_cancel()
-			end
+	prompt.confirm(question, function()
+		if state.status ~= "editing" or not vim.api.nvim_buf_is_valid(state.buf) then
 			return
 		end
-		if ok then
-			state.status = "finished"
-			close(state)
-		else
-			state.status = "editing"
-			render(state)
-		end
+		state.status = "submitting"
+		render(state)
+		state.callbacks.on_submit(options, function(ok)
+			if not vim.api.nvim_buf_is_valid(state.buf) then
+				state.status = "finished"
+				if not ok then
+					state.callbacks.on_cancel()
+				end
+				return
+			end
+			if ok then
+				state.status = "finished"
+				close(state)
+			else
+				state.status = "editing"
+				render(state)
+			end
+		end)
 	end)
 end
 
@@ -314,6 +343,9 @@ local function setup_keymaps(state)
 		end
 	end
 	vim.list_extend(state.footer, { "#", "# Lines starting with '#' will be ignored." })
+	keymaps.submit_commands(state.buf, function()
+		submit(state)
+	end)
 end
 
 ---@class PullsMergeBufferOpts

@@ -16,10 +16,12 @@ local reviewed_store = require("atlas.pulls.reviewed")
 ---@field kind "refs"
 ---@field base string
 ---@field head string
+---@field branch string|nil The branch the right side shows, nil for a hash or tag.
 
 ---@class AtlasDiffWorktreeSource
 ---@field kind "worktree"
 ---@field base string|nil Nil splits the changes into staged and unstaged files.
+---@field branch string|nil The checked out branch, nil on a detached HEAD.
 ---@field edit AtlasDiffSession|nil The review this edits, see `atlas.pulls.diff.edit`.
 ---@field pr PullRequest|nil The pull request in edit mode.
 
@@ -51,26 +53,13 @@ local Session = {}
 Session.__index = Session
 
 ---@param session AtlasDiffSessionInternal
----@param root string
----@param head string
 ---@return table<string, fun(done: fun(value: any, err: string|nil)): { cancel: fun() }|nil>
-local function review_starts(session, root, head)
+local function review_starts(session)
 	local pr = session.source.pr
 	---@cast pr PullRequest
 	local provider = session.provider
 	---@cast provider PullsProvider
-	local starts = {
-		notes = function(done)
-			local data, err = notes.for_pull_request(pr)
-			if not data then
-				done(nil, err)
-				return nil
-			end
-			return notes.locate(root, head, data.items, function(positions)
-				done({ target = data.target, items = data.items, positions = positions })
-			end)
-		end,
-	}
+	local starts = {}
 
 	local reviews = provider.capabilities.reviews
 	if reviews then
@@ -84,6 +73,48 @@ local function review_starts(session, root, head)
 		end
 	end
 	return starts
+end
+
+---@param source AtlasDiffSource
+---@param root string
+---@param head string|nil Nil for the working tree.
+---@param done fun(value: { target: AtlasStorageTarget, items: AtlasNote[], positions: table<string, AtlasNotePosition> }|nil, err: string|nil)
+---@return { cancel: fun() }
+local function load_notes(source, root, head, done)
+	local scope = request_scope.new()
+
+	---@param data { target: AtlasStorageTarget, items: AtlasNote[] }|nil
+	---@param err string|nil
+	local function locate(data, err)
+		if not data then
+			done(nil, err)
+			return
+		end
+		scope.run(function(found)
+			return notes.locate(root, head, data.items, found)
+		end, function(positions)
+			done({ target = data.target, items = data.items, positions = positions })
+		end)
+	end
+
+	if source.kind == "pr" then
+		locate(notes.for_pull_request(source.pr))
+	elseif source.branch then
+		local branch = source.branch
+		---@cast branch string
+		scope.run(function(found)
+			return notes.repository(root, found)
+		end, function(repository)
+			if repository then
+				locate(notes.for_branch(repository, branch))
+			else
+				done(nil)
+			end
+		end)
+	else
+		done(nil)
+	end
+	return { cancel = scope.cancel }
 end
 
 ---@param session AtlasDiffSessionInternal
@@ -147,6 +178,22 @@ local function load_files(source, root, base, head, on_done)
 	return diff.load(root, base, head, on_done)
 end
 
+-- Without a head, your branch's commits are the ones not on the base or the default branch yet. No origin/HEAD means no commits.
+---@param source AtlasDiffSource
+---@param root string
+---@param base string
+---@param head string|nil Nil for the working tree.
+---@param done fun(commits: AtlasGitCommit[]|nil, err: string|nil)
+---@return { cancel: fun() }
+local function load_commits(source, root, base, head, done)
+	if head then
+		return git.branch_commits(root, base .. ".." .. head, done)
+	end
+	return git.branch_commits(root, (source.base or "origin/HEAD") .. "..HEAD", function(commits)
+		done(commits or {})
+	end)
+end
+
 ---@param source AtlasDiffSource
 ---@param root string
 ---@param base string
@@ -172,8 +219,7 @@ function Session.new(source, root, base, head, opts, on_done)
 		---@cast provider PullsProvider
 		local capabilities = provider.capabilities
 		session.review_context = capabilities.reviews and { reviewed_files = {}, outdated_files = {} } or nil
-		---@cast head string
-		starts = review_starts(session, root, head)
+		starts = review_starts(session)
 		if capabilities.reviews and not capabilities.reviews.set_files_reviewed then
 			starts.reviewed = function(done)
 				done(reviewed_store.read(pr))
@@ -189,11 +235,19 @@ function Session.new(source, root, base, head, opts, on_done)
 		starts.current_user = function(done)
 			done(edited_review.current_user)
 		end
+	elseif source.kind == "refs" then
+		-- Marks only live while the diff is open.
+		session.review_context = { reviewed_files = {}, outdated_files = {} }
+	end
+	if not edited_review then
+		starts.notes = function(done)
+			return load_notes(source, root, head, done)
+		end
 	end
 
-	if head then
+	if head or not edited_review then
 		starts.commits = function(done)
-			return git.branch_commits(root, base .. ".." .. head, done)
+			return load_commits(source, root, base, head, done)
 		end
 	end
 	starts.diff = function(done)
@@ -280,7 +334,9 @@ function Session:set_reviewed(files, reviewed)
 	end
 
 	local pr = self.source.pr
-	---@cast pr PullRequest
+	if not pr then
+		return
+	end
 	local provider = self.provider
 	---@cast provider PullsProvider
 	local reviews = provider.capabilities.reviews
@@ -368,18 +424,50 @@ end
 
 ---@param on_done fun()
 function Session:reload_files(on_done)
-	local range = self.range
-	self.requests.run(function(done)
-		return load_files(self.source, range.root, range.base_revision, range.head_revision, done)
-	end, function(loaded, err)
-		if not loaded then
-			notify.error("Unable to load changed files\n\n" .. err, { vim_notify = true })
+	local source, range = self.source, self.range
+
+	---@param base string
+	local function load(base)
+		self.requests.run(function(done)
+			return load_files(source, range.root, base, range.head_revision, done)
+		end, function(loaded, err)
+			if not loaded then
+				notify.error("Unable to load changed files\n\n" .. err, { vim_notify = true })
+				return
+			end
+
+			self.files = loaded.files
+			self.hunks = loaded.hunks
+			on_done()
+		end)
+	end
+
+	if source.kind ~= "worktree" then
+		load(range.base_revision)
+		return
+	end
+
+	-- The base and your commits can change while the diff is open, e.g. after a commit.
+	local starts = {
+		base = function(done)
+			return git.resolve_commit(range.root, source.base or "HEAD", done)
+		end,
+	}
+	if not source.edit then
+		starts.commits = function(done)
+			return load_commits(source, range.root, range.base_revision, range.head_revision, done)
+		end
+	end
+
+	self.requests.all(starts, function(values, errors)
+		local base = values.base
+		if not base then
+			notify.error("Unable to load changed files\n\n" .. errors.base, { vim_notify = true })
 			return
 		end
-
-		self.files = loaded.files
-		self.hunks = loaded.hunks
-		on_done()
+		range.base_revision = base
+		self.commits = values.commits or self.commits
+		load(base)
 	end)
 end
 
@@ -387,7 +475,12 @@ end
 function Session:reload(on_done)
 	local source = self.source
 	local range = self.full_range
-	local starts = source.kind == "pr" and review_starts(self, range.root, range.head_revision) or {}
+	local starts = source.kind == "pr" and review_starts(self) or {}
+	if not source.edit then
+		starts.notes = function(done)
+			return load_notes(source, range.root, range.head_revision, done)
+		end
+	end
 	self.requests.all(starts, function(values, errors)
 		apply_review(self, values)
 		if next(errors) then
@@ -402,22 +495,24 @@ end
 ---@param on_done fun()
 function Session:show_commits(from, to, on_done)
 	local full_range = self.full_range
-	local base, head = full_range.base_revision, full_range.head_revision
-	local starts = {}
-	if from and to then
-		base, head = from.hash .. "^", to.hash
-		starts.base_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.base_revision, base, done)
-		end
-		starts.head_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.head_revision, head, done)
-		end
-	end
-	starts.diff = function(done)
-		return diff.load(full_range.root, base, head, done)
+	if not from or not to then
+		self.range = full_range
+		self:reload_files(on_done)
+		return
 	end
 
-	self.requests.all(starts, function(values, errors)
+	local base, head = from.hash .. "^", to.hash
+	self.requests.all({
+		base_hunks = function(done)
+			return diff.hunks(full_range.root, full_range.base_revision, base, done)
+		end,
+		head_hunks = function(done)
+			return diff.hunks(full_range.root, full_range.head_revision, head, done)
+		end,
+		diff = function(done)
+			return diff.load(full_range.root, base, head, done)
+		end,
+	}, function(values, errors)
 		local result = values.diff
 		local _, err = next(errors)
 		if not result or err then
@@ -429,9 +524,9 @@ function Session:show_commits(from, to, on_done)
 			return
 		end
 
-		self.range = from and to and result.range or full_range
+		self.range = result.range
 		self.files = result.files
-		self.hunks = from and to and { base = values.base_hunks, head = values.head_hunks } or nil
+		self.hunks = { base = values.base_hunks, head = values.head_hunks }
 		on_done()
 	end)
 end

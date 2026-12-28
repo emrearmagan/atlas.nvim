@@ -8,7 +8,6 @@ M.name = "atlas"
 
 ---@class AtlasLspBuffer
 ---@field completion AtlasCompletionBuffer|nil
----@field on_detach fun()|nil
 
 ---@type table<integer, AtlasLspBuffer>
 local buffers = {}
@@ -32,26 +31,16 @@ local cmd = server.create({
 })
 
 ---@param buf integer
-local function detach(buf)
-	local data = buffers[buf]
-	buffers[buf] = nil
-	if data and data.on_detach then
-		data.on_detach()
-	end
-end
-
----@param buf integer
 ---@param data AtlasLspBuffer
 ---@return integer|nil client_id
 function M.attach(buf, data)
-	detach(buf)
 	buffers[buf] = data
 	vim.api.nvim_create_autocmd("BufWipeout", {
 		group = vim.api.nvim_create_augroup("AtlasLsp" .. buf, { clear = true }),
 		buffer = buf,
 		once = true,
 		callback = function()
-			detach(buf)
+			buffers[buf] = nil
 		end,
 	})
 	return vim.lsp.start({ name = M.name, cmd = cmd }, { bufnr = buf })

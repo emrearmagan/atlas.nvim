@@ -95,7 +95,7 @@ local function draw(content, owner)
 	utils.apply_spans(target_buf, ns, content.highlights or {})
 
 	local config = popup_config(content.lines, owner)
-	config.title = content.title or ""
+	config.title = content.title and content.title ~= "" and (" " .. vim.trim(content.title) .. " ") or ""
 	if win and vim.api.nvim_win_is_valid(win) then
 		vim.api.nvim_win_set_config(win, config)
 	else

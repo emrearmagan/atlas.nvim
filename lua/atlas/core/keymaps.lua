@@ -32,6 +32,7 @@ local config = require("atlas.config")
 ---@field open_actions? AtlasKeymapValue
 ---@field open_in_browser? AtlasKeymapValue
 ---@field open_references? AtlasKeymapValue
+---@field open_repository? AtlasKeymapValue
 ---@field copy_id? AtlasKeymapValue
 ---@field copy_url? AtlasKeymapValue
 ---@field show_details? AtlasKeymapValue
@@ -147,7 +148,6 @@ local config = require("atlas.config")
 ---@field custom? AtlasPullsCustomKeymap[]
 ---@field open_diff? AtlasKeymapValue
 ---@field checkout? AtlasKeymapValue
----@field open_repository? AtlasKeymapValue
 ---@field edit_pr? AtlasKeymapValue
 ---@field stack? AtlasPullsStackKeymaps
 ---@field pipelines? AtlasPullsPipelinesKeymaps
@@ -174,6 +174,7 @@ local config = require("atlas.config")
 ---@field assignees? AtlasKeymapValue
 ---@field labels? AtlasKeymapValue
 ---@field milestone? AtlasKeymapValue
+---@field due_date? AtlasKeymapValue
 ---@field reporter? AtlasKeymapValue
 ---@field reviewers? AtlasKeymapValue
 ---@field base? AtlasKeymapValue
@@ -230,6 +231,7 @@ local config = require("atlas.config")
 ---| "ui.open_actions"
 ---| "ui.open_in_browser"
 ---| "ui.open_references"
+---| "ui.open_repository"
 ---| "ui.copy_id"
 ---| "ui.copy_url"
 ---| "ui.show_details"
@@ -242,7 +244,6 @@ local config = require("atlas.config")
 ---| "picker.close"
 ---| "pulls.open_diff"
 ---| "pulls.checkout"
----| "pulls.open_repository"
 ---| "pulls.edit_pr"
 ---| "pulls.stack.next"
 ---| "pulls.stack.prev"
@@ -307,6 +308,7 @@ local config = require("atlas.config")
 ---| "editor.assignees"
 ---| "editor.labels"
 ---| "editor.milestone"
+---| "editor.due_date"
 ---| "editor.reporter"
 ---| "editor.reviewers"
 ---| "editor.base"
@@ -365,6 +367,7 @@ local descriptions = {
 		open_actions = { desc = "Open actions", label = "actions" },
 		open_in_browser = { desc = "Open in browser", label = "browser" },
 		open_references = { desc = "Open references", label = "references" },
+		open_repository = { desc = "Open repository browser", label = "repository" },
 		copy_id = { desc = "Copy ID", label = "copy id" },
 		copy_url = { desc = "Copy URL", label = "copy url" },
 		show_details = { desc = "Show details", label = "details" },
@@ -381,7 +384,6 @@ local descriptions = {
 	pulls = {
 		open_diff = { desc = "Open diff", label = "diff" },
 		checkout = { desc = "Checkout branch", label = "checkout" },
-		open_repository = { desc = "Open repository browser", label = "repository" },
 		edit_pr = { desc = "Edit PR", label = "edit" },
 		stack = {
 			next = { desc = "Next PR in stack", label = "next PR" },
@@ -468,6 +470,7 @@ local descriptions = {
 		assignees = { desc = "Change assignees", label = "assignees" },
 		labels = { desc = "Change labels", label = "labels" },
 		milestone = { desc = "Change milestone", label = "milestone" },
+		due_date = { desc = "Change due date", label = "due date" },
 		reporter = { desc = "Change reporter", label = "reporter" },
 		reviewers = { desc = "Change reviewers", label = "reviewers" },
 		base = { desc = "Change base branch", label = "base" },
@@ -542,6 +545,18 @@ function M.resolve(action_id)
 		return nil
 	end
 	return { key = keys, desc = keymap.desc, label = keymap.label }
+end
+
+---@param buf integer
+---@param submit fun()
+function M.submit_commands(buf, submit)
+	vim.api.nvim_buf_create_user_command(buf, "AtlasSubmit", submit, { bang = true, desc = "Submit" })
+	vim.keymap.set("n", "ZZ", submit, { buffer = buf, silent = true, nowait = true })
+	for _, command in ipairs({ "wq", "x" }) do
+		vim.keymap.set("ca", command, function()
+			return vim.fn.getcmdtype() == ":" and vim.fn.getcmdline() == command and "AtlasSubmit" or command
+		end, { buffer = buf, expr = true })
+	end
 end
 
 ---@param domain "pulls"|"issues"

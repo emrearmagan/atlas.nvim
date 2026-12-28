@@ -12,6 +12,7 @@
 ---@field head_repository string|nil
 ---@field review_decision string|nil
 ---@field check_status string|nil
+---@field merge_state string|nil
 ---@field auto_merge_method string|nil
 ---@field lines_added number
 ---@field lines_removed number
@@ -124,6 +125,7 @@ return {
 		core = {
 			fetch_pullrequests = fetch_pullrequests,
 			fetch_by_refs = pullrequests_api.fetch_by_refs,
+			fetch_commit_pull = pullrequests_api.fetch_commit_pull,
 			fetch_pullrequest = pullrequests_api.fetch_pullrequest,
 			fetch_reviewers = reviews_api.fetch_reviewers,
 			merge = pullrequests_api.merge,

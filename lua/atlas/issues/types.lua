@@ -6,11 +6,14 @@
 ---@field key string
 ---@field title string|nil
 
+---@alias IssueStatusCategory "todo"|"in_progress"|"done"
+
 ---@class Issue : IssueRef
 ---@field title string
 ---@field icon AtlasIconStyle|nil
 ---@field status string|nil
 ---@field status_id string|nil
+---@field status_category IssueStatusCategory|nil
 ---@field type IssueType|nil
 ---@field assignee AtlasUser|nil
 ---@field reporter AtlasUser|nil

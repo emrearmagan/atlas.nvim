@@ -214,6 +214,8 @@ function M.register(buf, views)
 				local node = navigation.current_item()
 				if node and (node.kind == "bookmark" or node.kind == "starred") then
 					controller.select_bookmark(node)
+				elseif node and node.issue then
+					require("atlas.issues.ui.dashboard").toggle_detail()
 				end
 			end,
 		})
@@ -373,6 +375,16 @@ function M.register(buf, views)
 			item("issues.edit_issue", {
 				index = 5,
 				callback = run_with_issue("edit_issue", controller.apply_action_result),
+			})
+		)
+	end
+
+	if supports("browse_repository") then
+		utils.insert_if(
+			items,
+			item("ui.open_repository", {
+				index = 40,
+				callback = run_with_issue("browse_repository"),
 			})
 		)
 	end

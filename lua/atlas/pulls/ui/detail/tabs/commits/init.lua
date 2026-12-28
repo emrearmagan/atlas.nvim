@@ -10,6 +10,7 @@ local detail = require("atlas.pulls.ui.detail.state")
 local pipeline_api = require("atlas.pulls.pipelines")
 local pipeline_utils = require("atlas.pulls.pipelines.utils")
 local info = require("atlas.ui.popups.info")
+local picker_format = require("atlas.ui.picker.format")
 
 local PADDING_X = 1
 local MAX_STATUS_COMMITS = 5
@@ -247,21 +248,16 @@ function M.open_in_browser(_pr, entry)
 	end
 end
 
----@param commit PullsCommit
----@return string[]
-local function format_commit_lines(commit)
-	local message = tostring(commit.message or ""):gsub("\r\n", "\n")
-	local lines = vim.split(message, "\n", { plain = true })
-	while #lines > 0 and vim.trim(lines[#lines]) == "" do
-		table.remove(lines)
+---@param pr PullRequest
+---@param entry table
+---@return boolean|nil
+function M.open(pr, entry)
+	if entry.commit then
+		require("atlas.commands.open").open(entry.commit.hash, {
+			repository = require("atlas.providers").resolve(pr.link.html),
+		})
+		return true
 	end
-	table.insert(lines, "")
-
-	local author = (commit.author_nickname ~= "" and commit.author_nickname) or commit.author_name or "Unknown"
-	table.insert(lines, "Author: " .. tostring(author))
-	table.insert(lines, "Date: " .. utils.format_date(commit.date))
-	table.insert(lines, "Commit: " .. tostring(commit.hash or commit.short_hash or ""))
-	return lines
 end
 
 function M.show_details()
@@ -274,11 +270,13 @@ function M.show_details()
 		content = function(line)
 			local entry = detail.line_map[line]
 			if entry and entry.commit then
-				return {
-					title = " Commit " .. (entry.commit.short_hash or entry.commit.hash):sub(1, 8) .. " ",
-					lines = format_commit_lines(entry.commit),
-					filetype = "markdown",
-				}
+				local commit = entry.commit
+				return picker_format.commit({
+					hash = commit.hash,
+					message = commit.message,
+					author = (commit.author_nickname ~= "" and commit.author_nickname) or commit.author_name,
+					date = commit.date,
+				})
 			end
 		end,
 	})

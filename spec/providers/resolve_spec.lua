@@ -12,6 +12,8 @@ describe("providers.resolve", function()
 				github = { hostname = "github.com" },
 				gitlab = { base_url = "https://gitlab.example.com", token = "token" },
 				bitbucket = { user = "user", token = "token" },
+				gitea = { base_url = "https://gitea.example.com", token = "token" },
+				forgejo = { base_url = "https://forgejo.example.com", token = "token" },
 				jira = { base_url = "https://jira.example.com", token = "token" },
 				linear = { token = "token" },
 			},
@@ -20,10 +22,14 @@ describe("providers.resolve", function()
 				github = {},
 				gitlab = {},
 				bitbucket = {},
+				gitea = {},
+				forgejo = {},
 			},
 			issues = {
 				github = {},
 				gitlab = {},
+				gitea = {},
+				forgejo = {},
 				jira = {},
 				linear = {},
 			},
@@ -81,6 +87,54 @@ describe("providers.resolve", function()
 			assert.are.equal("pipeline", target.entity)
 			assert.are.equal(99, target.id)
 			assert.are.equal(99, assert(providers.resolve(base .. "/actions/runs/99/job/5")).id)
+		end)
+
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve(base .. "/commit/1234e56"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("1234e56", target.id)
+			assert.are.equal("team/repo", target.repo_full_name)
+		end)
+
+		it("resolves references and commit hashes against a repository", function()
+			local repository = assert(providers.resolve(base .. "/pull/42"))
+			local target = assert(providers.reference("a3a632db", repository))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("a3a632db", target.id)
+			assert.are.equal(base .. "/commit/a3a632db", target.url)
+
+			local issue = assert(providers.reference("other/repo#7", repository, "issues"))
+			assert.are.equal("issue", issue.entity)
+			assert.are.equal("other/repo", issue.repo_full_name)
+			assert.are.equal(7, issue.id)
+
+			assert.are.equal("pr", assert(providers.reference("1234567", repository)).entity)
+			assert.is_nil(providers.resolve("a3a632db"))
+			assert.is_nil(providers.reference("!12", repository))
+			assert.is_nil(providers.reference("deadbeef", repository))
+		end)
+
+		it("finds URLs directly and references against the given repository", function()
+			local repository = assert(providers.resolve(base))
+			local found, used
+
+			providers.find(base .. "/pull/42", nil, function(target, _, context)
+				found, used = target, context
+			end)
+			assert.are.equal(42, found.id)
+			assert.is_nil(used)
+
+			providers.find("#7", { repository = repository, domain = "issues" }, function(target, _, context)
+				found, used = target, context
+			end)
+			assert.are.equal("issue", found.entity)
+			assert.are.equal(repository, used)
+
+			providers.find("https://example.com/x", { repository = repository }, function(target, err)
+				found, used = target, err
+			end)
+			assert.is_nil(found)
+			assert.is_not_nil(used)
 		end)
 
 		it("resolves repository pages with the discussion, release or branch they point to", function()
@@ -191,6 +245,19 @@ describe("providers.resolve", function()
 			assert.are.equal(99, target.id)
 		end)
 
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve(base .. "/-/commit/0123456"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("0123456", target.id)
+		end)
+
+		it("resolves !12 only as a merge request and commit hashes under /-/commit", function()
+			local repository = assert(providers.resolve(base))
+			assert.are.equal("pr", assert(providers.reference("!12", repository, "pulls")).entity)
+			assert.is_nil(providers.reference("!12", repository, "issues"))
+			assert.are.equal(base .. "/-/commit/a3a632db", assert(providers.reference("a3a632db", repository)).url)
+		end)
+
 		it("resolves project pages", function()
 			assert.are.equal("issues", assert(providers.resolve(base .. "/-/issues")).page)
 			assert.are.equal("pulls", assert(providers.resolve(base .. "/-/merge_requests")).page)
@@ -260,6 +327,19 @@ describe("providers.resolve", function()
 			assert.are.equal(5, target.id)
 		end)
 
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve(base .. "/commits/0123456"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("0123456", target.id)
+		end)
+
+		it("resolves #12 only as a pull request and commit hashes under /commits", function()
+			local repository = assert(providers.resolve(base))
+			assert.are.equal("pr", assert(providers.reference("#12", repository)).entity)
+			assert.is_nil(providers.reference("#12", repository, "issues"))
+			assert.are.equal(base .. "/commits/a3a632db", assert(providers.reference("a3a632db", repository)).url)
+		end)
+
 		it("resolves repository pages", function()
 			assert.are.equal("pulls", assert(providers.resolve(base .. "/pull-requests")).page)
 			assert.are.equal("branches", assert(providers.resolve(base .. "/branches")).page)
@@ -281,6 +361,70 @@ describe("providers.resolve", function()
 				"Bitbucket Server/Data Center URLs are recognized, but this Atlas provider currently supports Bitbucket Cloud only",
 				err
 			)
+		end)
+	end)
+
+	describe("Gitea and Forgejo", function()
+		local gitea = "https://gitea.example.com/team/repo"
+		local forgejo = "https://forgejo.example.com/team/repo"
+
+		it("resolves a pull request and an issue", function()
+			local pull = assert(providers.resolve(gitea .. "/pulls/9"))
+			local issue = assert(providers.resolve(forgejo .. "/issues/10"))
+			assert.are.equal("gitea", pull.provider)
+			assert.are.equal("pulls", pull.domain)
+			assert.are.equal(9, pull.id)
+			assert.are.equal("team/repo", pull.repo_full_name)
+			assert.are.equal(gitea .. ".git", pull.repository_url)
+			assert.are.equal("forgejo", issue.provider)
+			assert.are.equal("issues", issue.domain)
+			assert.are.equal(10, issue.id)
+		end)
+
+		it("resolves an Actions run", function()
+			local run = assert(providers.resolve(gitea .. "/actions/runs/12"))
+			assert.are.equal("pipeline", run.entity)
+			assert.are.equal("pulls", run.domain)
+			assert.are.equal(12, run.id)
+			assert.are.equal(gitea .. "/actions/runs/12", run.url)
+			assert.are.equal(12, assert(providers.resolve(forgejo .. "/actions/runs/12/jobs/0")).id)
+		end)
+
+		it("resolves repository pages", function()
+			assert.are.equal("builds", assert(providers.resolve(gitea .. "/actions")).page)
+			assert.are.equal("issues", assert(providers.resolve(gitea .. "/issues")).page)
+			assert.are.equal("pulls", assert(providers.resolve(forgejo .. "/pulls")).page)
+			assert.are.equal("tags", assert(providers.resolve(gitea .. "/tags")).page)
+			assert.are.equal("branches", assert(providers.resolve(forgejo .. "/branches")).page)
+			assert.are.equal("releases", assert(providers.resolve(gitea .. "/releases")).page)
+			assert.are.equal("releases", assert(providers.resolve(forgejo .. "/releases/tag/v1.0.0")).page)
+			assert.is_nil(assert(providers.resolve(gitea)).page)
+			assert.is_nil(providers.resolve(gitea .. "/wiki"))
+		end)
+
+		it("resolves Git remotes as the repository", function()
+			local cases = {
+				{ gitea .. ".git", "gitea", gitea },
+				{ "git@forgejo.example.com:team/repo.git", "forgejo", forgejo },
+			}
+			for _, case in ipairs(cases) do
+				local target = assert(providers.resolve(case[1]))
+				assert.are.equal(case[2], target.provider)
+				assert.are.equal("repo", target.entity)
+				assert.are.equal("team/repo", target.repo_full_name)
+				assert.are.equal(case[3], target.url)
+				assert.are.equal(case[3] .. ".git", target.repository_url)
+			end
+		end)
+
+		it("ignores SSH transport ports", function()
+			config.options.providers.forgejo.base_url = "https://forgejo.example.com:3000"
+			local gitea_remote = assert(providers.resolve("ssh://git@gitea.example.com:2222/team/repo.git"))
+			local forgejo_remote = assert(providers.resolve("git@forgejo.example.com:team/repo.git"))
+			assert.are.equal("gitea.example.com", gitea_remote.host)
+			assert.are.equal(gitea, gitea_remote.url)
+			assert.are.equal("forgejo.example.com:3000", forgejo_remote.host)
+			assert.are.equal("https://forgejo.example.com:3000/team/repo", forgejo_remote.url)
 		end)
 	end)
 
@@ -391,6 +535,13 @@ describe("providers.resolve", function()
 			assert.are.equal("platform/api", target.repo_full_name)
 			assert.are.equal(17, target.id)
 			assert.are.equal("https://dev.azure.com/acme/platform/_git/api", target.repository_url)
+		end)
+
+		it("resolves a commit and keeps its SHA as text", function()
+			local target = assert(providers.resolve("https://dev.azure.com/acme/platform/_git/api/commit/1234e56"))
+			assert.are.equal("commit", target.entity)
+			assert.are.equal("platform/api", target.repo_full_name)
+			assert.are.equal("1234e56", target.id)
 		end)
 
 		it("keeps encoded repository names", function()

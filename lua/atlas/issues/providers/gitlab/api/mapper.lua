@@ -51,13 +51,13 @@ local function milestone(raw)
 end
 
 ---@param state string|nil
----@return string, string
+---@return string, string, IssueStatusCategory
 local function normalize_state(state)
 	local s = tostring(state or ""):lower()
 	if s == "closed" then
-		return "Closed", "closed"
+		return "Closed", "closed", "done"
 	end
-	return "Open", "open"
+	return "Open", "open", "todo"
 end
 
 ---@param raw_type any
@@ -95,7 +95,7 @@ function M.to_issue(raw)
 		key = project_path and (project_path .. "#" .. tostring(iid)) or string.format("#%d", iid)
 	end
 
-	local status_name, status_id = normalize_state(raw.state)
+	local status_name, status_id, status_category = normalize_state(raw.state)
 	local title = json.safe_str(raw.title) or ""
 
 	local issue_assignees = assignees(json.safe_table(raw.assignees).nodes or raw.assignees)
@@ -111,6 +111,7 @@ function M.to_issue(raw)
 		title = title,
 		status = status_name,
 		status_id = status_id,
+		status_category = status_category,
 		confidential = json.nilify(raw.confidential),
 		type = to_issue_type(raw.issue_type),
 		assignee = issue_assignees[1],

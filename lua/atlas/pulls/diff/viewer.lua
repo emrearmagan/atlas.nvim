@@ -1,5 +1,4 @@
 local events = require("atlas.core.events")
-local git = require("atlas.core.git")
 local git_diff = require("atlas.core.git.diff")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
@@ -12,8 +11,11 @@ local diff_statusline = require("atlas.pulls.diff.ui.statusline")
 local explorer = require("atlas.pulls.diff.ui.explorer")
 local review_panel = require("atlas.pulls.diff.ui.review_panel")
 local winbar = require("atlas.pulls.diff.ui.winbar")
+local watcher = require("atlas.pulls.diff.watcher")
+local virtual_lines = require("atlas.ui.components.virtual_lines")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
+local prompt = require("atlas.ui.prompt")
 local statusline = require("atlas.ui.statusline")
 
 -- Those are the only supported renderer for now. Other commands will simply just open the diff with no built-in stuff.
@@ -60,9 +62,18 @@ local renderers = {
 ---@field review_panel AtlasDiffReviewPanel
 ---@field statusline AtlasStatusline
 ---@field group integer|nil
----@field index_watcher uv.uv_fs_event_t|nil
+---@field watcher AtlasDiffWatcher|nil
 local Viewer = {}
 Viewer.__index = Viewer
+
+---@type table<integer, AtlasDiffViewer>
+local viewers = {}
+
+---@param tabpage integer
+---@return AtlasDiffViewer|nil
+function Viewer.find(tabpage)
+	return viewers[tabpage]
+end
 
 ---@param viewer AtlasDiffViewer
 ---@param name string
@@ -139,10 +150,11 @@ function Viewer:close(reason)
 	if self.group then
 		vim.api.nvim_del_augroup_by_id(self.group)
 	end
-	if self.index_watcher then
-		self.index_watcher:close()
+	if self.watcher then
+		self.watcher:dispose()
 	end
 
+	viewers[self.renderer.tabpage] = nil
 	annotations.close(self.renderer.tabpage)
 	self.statusline:dispose()
 	if vim.api.nvim_tabpage_is_valid(self.renderer.tabpage) then
@@ -251,17 +263,26 @@ function Viewer:show_details()
 		return
 	end
 
-	annotations.open(self.renderer.tabpage, self.session, file.path, items, function(action, target, on_submit)
-		---@type AtlasDiffActionContext
-		local context = {
-			session = self.session,
-			comment = target.comment,
-			note = target.note,
-			pending = target.pending,
-			on_submit = on_submit,
-		}
-		self:run_action(action, context)
-	end)
+	annotations.open(
+		self.renderer.tabpage,
+		{
+			provider = self.session.provider,
+			pr = self.session.source.pr,
+		},
+		file.path,
+		items,
+		function(action, target, on_submit)
+			---@type AtlasDiffActionContext
+			local context = {
+				session = self.session,
+				comment = target.comment,
+				note = target.note,
+				pending = target.pending,
+				on_submit = on_submit,
+			}
+			self:run_action(action, context)
+		end
+	)
 end
 
 ---@param action "delete_comment"|"toggle_resolved"
@@ -328,6 +349,7 @@ function Viewer:navigate_annotation(direction, kind)
 		if vim.iter(items):any(function(item)
 			return annotations.is_kind(item, kind)
 		end) then
+			vim.cmd("normal! m'")
 			select_file(self, file, nil, function()
 				self.renderer:navigate_annotation(direction, kind, true)
 			end)
@@ -343,54 +365,6 @@ local function current_file(viewer)
 		return viewer.explorer:current_file()
 	end
 	return viewer.renderer.current_file
-end
-
-function Viewer:toggle_file_reviewed()
-	local session = self.session
-	if not session.review_context then
-		return
-	end
-	local reviewed_files = session.review_context.reviewed_files
-	-- NOTE: Reviewed marks belong to the whole PR, so a single commit can't set them for now. We could allow it when no
-	-- later commit changes the file and every earlier commit that did was already seen, since then you've looked at
-	-- its whole PR diff. Also we would probably need a least to track all reviewed files for each individual commit ?
-	-- So coming back to a commit still shows them as reviewed ?
-	if session:shown_commits() then
-		notify.info("Can't mark files reviewed at the commit level")
-		return
-	end
-
-	if vim.api.nvim_get_current_buf() == self.explorer.buf then
-		local files = self.explorer:files_under_cursor()
-		if #files > 0 then
-			session:set_reviewed(files, not reviewed_files[files[1].path])
-			update_panels(self)
-			return
-		end
-	end
-
-	local file = current_file(self)
-	if not file then
-		return
-	end
-
-	local files = self.explorer.files
-	local next_file
-	for index, item in ipairs(files) do
-		if item == file then
-			next_file = files[index % #files + 1]
-			break
-		end
-	end
-
-	session:set_reviewed({ file }, not reviewed_files[file.path])
-	update_panels(self)
-
-	if next_file and next_file ~= file then
-		select_file(self, next_file)
-	else
-		self.explorer:reveal(file)
-	end
 end
 
 ---@param viewer AtlasDiffViewer
@@ -415,9 +389,17 @@ local function reloaded_file(viewer, file)
 end
 
 function Viewer:reload_files()
+	-- A shown commit doesn't change.
+	if self.session:shown_commits() then
+		return
+	end
+
 	local shown = self.renderer.current_file
 	self.session:reload_files(function()
 		self.explorer:set_files(self.session.files)
+		self.commits:set_items(self.session.commits)
+		self.commits:resize(self.explorer.win)
+
 		local file = reloaded_file(self, shown)
 		local views = {}
 		if file then
@@ -441,13 +423,49 @@ function Viewer:reload_files()
 end
 
 ---@param viewer AtlasDiffViewer
----@param shown AtlasDiffFile|nil
-local function show_next_file(viewer, shown)
+---@param rows table[] The explorer rows from before the change.
+---@param files AtlasDiffFile[] The changed files.
+local function show_next_file(viewer, rows, files)
+	local section
+	for _, row in ipairs(rows) do
+		if row.file and vim.tbl_contains(files, row.file) then
+			section = row.section
+			break
+		end
+	end
+
+	local previous, next_file, passed
+	for _, row in ipairs(rows) do
+		if row.file and row.section == section then
+			if vim.tbl_contains(files, row.file) then
+				passed = true
+			elseif passed then
+				next_file = next_file or row.file
+			else
+				previous = row.file
+			end
+		end
+	end
+
 	viewer.explorer:set_files(viewer.session.files)
-	select_file(viewer, viewer.explorer:current_file() or reloaded_file(viewer, shown) or viewer.explorer.files[1])
+	select_file(viewer, reloaded_file(viewer, next_file or previous) or viewer.explorer.files[1])
 end
 
-function Viewer:toggle_file_staged()
+function Viewer:toggle_file_reviewed()
+	local session = self.session
+	if not session.review_context then
+		return
+	end
+	local reviewed_files = session.review_context.reviewed_files
+	-- NOTE: Reviewed marks belong to the whole PR, so a single commit can't set them for now. We could allow it when no
+	-- later commit changes the file and every earlier commit that did was already seen, since then you've looked at
+	-- its whole PR diff. Also we would probably need a least to track all reviewed files for each individual commit ?
+	-- So coming back to a commit still shows them as reviewed ?
+	if session:shown_commits() then
+		notify.info("Can't mark files reviewed at the commit level")
+		return
+	end
+
 	local files = {}
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
 		files = self.explorer:files_under_cursor()
@@ -460,9 +478,33 @@ function Viewer:toggle_file_staged()
 		return
 	end
 
-	local shown = self.renderer.current_file
+	local rows = self.explorer.rows
+	session:set_reviewed(files, not reviewed_files[files[1].path])
+	update_panels(self)
+	show_next_file(self, rows, files)
+end
+
+function Viewer:toggle_file_staged()
+	if self.session:shown_commits() then
+		notify.info("Only uncommitted changes can be staged")
+		return
+	end
+
+	local files = {}
+	if vim.api.nvim_get_current_buf() == self.explorer.buf then
+		files = self.explorer:files_under_cursor()
+	end
+	local file = current_file(self)
+	if #files == 0 and file then
+		files = { file }
+	end
+	if #files == 0 then
+		return
+	end
+
+	local rows = self.explorer.rows
 	self.session:set_staged(files, not files[1].staged, function()
-		show_next_file(self, shown)
+		show_next_file(self, rows, files)
 	end)
 end
 
@@ -475,20 +517,18 @@ function Viewer:discard_changes()
 	if #files == 0 then
 		return
 	end
-	if files[1].staged then
+	if files[1].staged or self.session:shown_commits() then
 		notify.info("Only unstaged changes can be discarded")
 		return
 	end
 
 	local name = #files == 1 and files[1].path or #files .. " files"
 	local action = #files == 1 and files[1].status == "added" and "Delete " or "Discard changes to "
-	if vim.fn.confirm(action .. name .. "?", "&Discard\n&Cancel", 2, "Warning") ~= 1 then
-		return
-	end
-
-	local shown = self.renderer.current_file
-	self.session:discard_changes(files, function()
-		show_next_file(self, shown)
+	prompt.confirm(action .. name .. "?", function()
+		local rows = self.explorer.rows
+		self.session:discard_changes(files, function()
+			show_next_file(self, rows, files)
+		end)
 	end)
 end
 
@@ -664,6 +704,19 @@ local function setup_autocmds(viewer)
 		end,
 	})
 
+	-- Scrolling back up stops at line 1 and hides the file comments above it, so bring them back.
+	vim.api.nvim_create_autocmd("WinScrolled", {
+		group = viewer.group,
+		callback = function()
+			for _, pane in ipairs({ renderer.left, renderer.right }) do
+				local scrolled = pane.win and vim.v.event[tostring(pane.win)]
+				if scrolled and scrolled.topline < 0 and vim.api.nvim_win_is_valid(pane.win) then
+					virtual_lines.show_above_first_line(pane.win)
+				end
+			end
+		end,
+	})
+
 	vim.api.nvim_create_autocmd("TabClosed", {
 		group = viewer.group,
 		callback = function()
@@ -686,45 +739,6 @@ local function setup_autocmds(viewer)
 			end
 		end),
 	})
-end
-
----@param viewer AtlasDiffViewer
-local function setup_live_reload(viewer)
-	local tabpage = viewer.renderer.tabpage
-	local pending = false
-	local function reload()
-		if pending or vim.api.nvim_get_current_tabpage() ~= tabpage then
-			return
-		end
-		pending = true
-		vim.defer_fn(function()
-			pending = false
-			if not viewer.session.closed then
-				viewer:reload_files()
-			end
-		end, 100)
-	end
-
-	vim.api.nvim_create_autocmd({ "BufWritePost", "TabEnter", "FocusGained" }, {
-		group = viewer.group,
-		callback = reload,
-	})
-
-	git.run({ "rev-parse", "--absolute-git-dir" }, { cwd = viewer.session.range.root }, function(result)
-		if result.code ~= 0 or viewer.session.closed then
-			return
-		end
-		local watcher = vim.uv.new_fs_event()
-		if not watcher then
-			return
-		end
-		watcher:start(vim.trim(result.stdout), {}, function(_, filename)
-			if filename == "index" then
-				vim.schedule(reload)
-			end
-		end)
-		viewer.index_watcher = watcher
-	end)
 end
 
 function Viewer:reload()
@@ -795,6 +809,14 @@ function Viewer:add_comment(pending, suggestion)
 end
 
 function Viewer:add_note()
+	if vim.api.nvim_get_current_buf() == self.explorer.buf then
+		local file = self.explorer:current_file()
+		if file then
+			self:run_action("add_note", { session = self.session, file = file })
+		end
+		return
+	end
+
 	local selection, err = self.renderer:get_selection()
 	if not selection then
 		if err then
@@ -887,9 +909,6 @@ function Viewer:step_commit(direction)
 	end
 
 	local commit = session.commits[index]
-	if not commit and direction == -1 then
-		return
-	end
 	if not self.commits.win then
 		open_commits(self)
 	end
@@ -930,6 +949,9 @@ local function on_file(viewer, file)
 	keymaps.setup(viewer)
 	for _, pane in pairs({ viewer.renderer.left, viewer.renderer.right }) do
 		viewer.statusline:attach(pane.win)
+		if pane.win then
+			vim.w[pane.win].atlas_diff = true
+		end
 	end
 
 	if changed and viewer.id then
@@ -962,7 +984,8 @@ local function open_renderer(viewer, module)
 end
 
 ---@param viewer AtlasDiffViewer
-local function setup(viewer)
+---@param initial { path?: string, line?: integer }
+local function setup(viewer, initial)
 	local session = viewer.session
 	local options = viewer.options
 	local renderer = viewer.renderer
@@ -973,7 +996,14 @@ local function setup(viewer)
 
 	local commits_options = explorer_options.commits
 	---@cast commits_options AtlasPullsDiffCommitsConfig
-	viewer.commits = commits.new(session.commits, not commits_options.hidden, commits_options.height)
+	viewer.commits = commits.new({
+		items = session.commits,
+		options = commits_options,
+		kind = session.source.kind,
+		all_label = session.source.kind == "worktree" and not session.source.base and "Uncommitted changes"
+			or "All commits",
+		mark_seen = session.source.kind ~= "worktree",
+	})
 	viewer.review_panel = review_panel.new(session, options.review_panel, {
 		on_resize = function()
 			resize(viewer)
@@ -1013,7 +1043,7 @@ local function setup(viewer)
 
 	setup_autocmds(viewer)
 	if session.source.kind == "worktree" then
-		setup_live_reload(viewer)
+		viewer.watcher = watcher.new(viewer)
 	end
 	keymaps.setup(viewer)
 
@@ -1024,12 +1054,26 @@ local function setup(viewer)
 	local focus_win = explorer_options.initial_focus == "explorer" and viewer.explorer.win or renderer.right.win
 	vim.api.nvim_set_current_win(focus_win)
 
-	select_file(viewer, viewer.explorer.files[1])
+	local file = vim.iter(viewer.explorer.files):find(function(item)
+		---@cast item AtlasDiffFile
+		return item.path == initial.path
+	end)
+	select_file(viewer, file or viewer.explorer.files[1], false, function()
+		if file and initial.line then
+			local win = renderer.right.win
+			local last = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+			vim.api.nvim_win_set_cursor(win, { math.min(initial.line, last), 0 })
+		end
+	end)
 end
 
 ---@param session AtlasDiffSessionInternal
 ---@param options AtlasPullsDiffConfig
-function Viewer.open(session, options)
+---@param initial? {
+--- path?: string, -- File to show first, relative to the repository.
+--- line?: integer, -- Line to put the cursor on in that file.
+---}
+function Viewer.open(session, options, initial)
 	local module = renderers[options.open_cmd]
 	if not module then
 		local opened, err = open_command(session, options.open_cmd)
@@ -1057,13 +1101,14 @@ function Viewer.open(session, options)
 
 	open_renderer(viewer, module)
 
-	local opened, err = pcall(setup, viewer)
+	local opened, err = pcall(setup, viewer, initial or {})
 	if not opened then
 		viewer:close()
 		error(err, 0)
 	end
 
 	viewer.id = events.new_id(renderers[options.open_cmd]:match("[^.]+$"))
+	viewers[viewer.renderer.tabpage] = viewer
 	emit_event(viewer, "AtlasDiffOpened")
 	-- The first file may already be loaded during setup.
 	if viewer.renderer.current_file then

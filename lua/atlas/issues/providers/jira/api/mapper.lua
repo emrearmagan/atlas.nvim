@@ -8,6 +8,9 @@ local json = require("atlas.core.json")
 local jira_mapper = require("atlas.providers.jira.mapper")
 local logger = require("atlas.core.logger")
 
+---@type table<string, IssueStatusCategory>
+local STATUS_CATEGORIES = { new = "todo", indeterminate = "in_progress", done = "done" }
+
 ---@param raw any
 ---@return AtlasUser|nil
 local function normalize_issue_user(raw)
@@ -113,16 +116,16 @@ local function safe_get(obj, key, subkey)
 end
 
 ---@param raw_status any Decoded API value.
----@return string|nil, string|nil
+---@return string|nil, string|nil, IssueStatusCategory|nil
 local function extract_status(raw_status)
 	raw_status = json.nilify(raw_status)
 	if type(raw_status) ~= "table" then
-		return nil, nil
+		return nil, nil, nil
 	end
 
 	local name = safe_get(raw_status, "name")
 	local id = raw_status.id and tostring(raw_status.id) or nil
-	return name, id
+	return name, id, STATUS_CATEGORIES[safe_get(raw_status, "statusCategory", "key")]
 end
 
 ---@param raw_parent any Decoded API value.
@@ -156,7 +159,7 @@ end
 ---@return JiraIssue
 function M.to_issue(raw, sp_field, base_url)
 	local fields = json.safe_table(raw.fields)
-	local status, status_id = extract_status(safe_get(fields, "status"))
+	local status, status_id, status_category = extract_status(safe_get(fields, "status"))
 	local issue_type = M.to_issue_type(safe_get(fields, "issuetype"))
 	local key = tostring(raw.key or "")
 
@@ -168,6 +171,7 @@ function M.to_issue(raw, sp_field, base_url)
 		project = M.to_project(safe_get(fields, "project")),
 		status = status,
 		status_id = status_id,
+		status_category = status_category,
 		type = issue_type,
 		icon = issue_type and issue_type.icon,
 		priority = safe_get(fields, "priority", "name"),
