@@ -9,7 +9,7 @@ end
 
 describe("Linear issue mapping", function()
 	it("maps dashboard identity, workflow, people, parent and team context", function()
-		local issue = mapper.to_issue({
+		local issue = assert(mapper.to_issue({
 			id = "issue-uuid",
 			identifier = "ENG-42",
 			title = "Fix login",
@@ -29,7 +29,7 @@ describe("Linear issue mapping", function()
 			updatedAt = "2026-10-02T00:00:00Z",
 			completedAt = vim.NIL,
 			canceledAt = "2026-10-03T00:00:00Z",
-		})
+		}))
 
 		assert.equal("issue-uuid", issue.id)
 		assert.equal("ENG-42", issue.key)
@@ -79,14 +79,14 @@ describe("Linear issue mapping", function()
 	end)
 
 	it("maps supplemental details and ignores empty labels", function()
-		local details = mapper.to_issue_details({
+		local details = assert(mapper.to_issue_details({
 			identifier = "ENG-42",
 			title = "Fix login",
 			priority = 0,
 			description = "A **Markdown** description",
 			assignee = { id = "user-1", name = "Ada" },
 			labels = { nodes = { vim.NIL, { id = "label-id", name = "Bug", color = "#ff0000" }, { name = "" } } },
-		})
+		}))
 
 		assert.equal("Fix login", details.title)
 		assert.equal("ENG-42", details.key)

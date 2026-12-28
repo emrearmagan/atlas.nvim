@@ -21,11 +21,11 @@ describe("Linear history mapper", function()
 	it("maps the actor and date", function()
 		local entries = mapper.to_history_entries(node({ fromTitle = "Old", toTitle = "New" }))
 		assert.same({ id = "u-alice", name = "Alice", username = "alice" }, entries[1].actor)
-		assert.equals("2026-01-02T00:00:00Z", entries[1].date)
+		assert.equal("2026-01-02T00:00:00Z", entries[1].date)
 
 		entries =
 			mapper.to_history_entries(node({ fromTitle = "Old", toTitle = "New", updatedAt = "2026-01-02T00:04:00Z" }))
-		assert.equals("2026-01-02T00:04:00Z", entries[1].date)
+		assert.equal("2026-01-02T00:04:00Z", entries[1].date)
 	end)
 
 	it("maps label changes", function()
@@ -183,6 +183,6 @@ describe("Linear history", function()
 				return entry.body or entry.label
 			end, result)
 		)
-		assert.equals(result, cache["linear:history:ROB-1"])
+		assert.equal(result, cache["linear:history:ROB-1"])
 	end)
 end)
