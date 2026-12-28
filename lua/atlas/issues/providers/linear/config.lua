@@ -4,7 +4,7 @@
 --       ---@type AtlasLinearConfig
 --       linear = {
 --         token = vim.env.LINEAR_TOKEN,
---         cache_ttl = 300, -- Set to 0 to disable caching.
+--         cache_ttl = 300, -- Seconds; 0 disables caching.
 --       },
 --     },
 --     issues = {
@@ -27,8 +27,8 @@
 --           },
 --         },
 --         bookmarks = {
---           key = "S", -- default
---           label = "Search", -- default
+--           -- key   = "S",      -- default
+--           -- label = "Search", -- default
 --           items = {
 --             ["Login"] = "login", -- A string is a text search.
 --             ["High priority"] = { filter = { priority = { lte = 2, neq = 0 } } },
@@ -41,19 +41,23 @@
 -- Filters use Linear's GraphQL IssueFilter input:
 -- https://linear.app/developers/filtering
 
----@class AtlasLinearIssuesSearchConfig
----@field search string|nil
+---@class AtlasLinearIssuesViewConfig : IssuesViewConfig
+---@field layout "compact"|"plain"|nil
 ---@field filter table<string, any>|nil
+---@field search string|nil
 ---@field order_by "createdAt"|"updatedAt"|nil
 ---@field include_archived boolean|nil
 
----@class AtlasLinearIssuesViewConfig : IssuesViewConfig, AtlasLinearIssuesSearchConfig
-
----@class AtlasLinearIssuesBookmarkConfig : AtlasIssuesBookmarkConfig, AtlasLinearIssuesSearchConfig
+---@class AtlasLinearIssuesBookmarkConfig : AtlasIssuesBookmarkConfig
+---@field layout "compact"|"plain"|nil
+---@field filter table<string, any>|nil
+---@field search string|nil
+---@field order_by "createdAt"|"updatedAt"|nil
+---@field include_archived boolean|nil
 
 ---@class AtlasLinearIssuesBookmarksConfig
----@field key string|nil
----@field label string|nil
+---@field key string|nil    -- default "S"
+---@field label string|nil  -- default "Search"
 ---@field items table<string, string|AtlasLinearIssuesBookmarkConfig>|nil
 
 ---@class AtlasLinearIssuesConfig

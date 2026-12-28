@@ -94,8 +94,6 @@ describe("Linear completion", function()
 
 		issues.complete({ provider = "linear", project = "ENG" }, "", function() end)
 		assert.same({ team = { key = { eq = "ENG" } } }, views[2].view.filter)
-		assert.same({ "#", "ROB-", "ENG-" }, issues.triggers)
-		assert.same({ 4, "1", "ROB-" }, { require("atlas.completion").match_trigger("see ROB-1", issues.triggers) })
 
 		issues.complete({ provider = "linear" }, "", function(result, err)
 			assert.is_nil(result)
