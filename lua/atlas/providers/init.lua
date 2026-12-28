@@ -35,11 +35,15 @@ local M = {}
 ---@field bookmark_key string|nil
 ---@field bookmark_label string|nil
 
+---@class AtlasProviderResolver
+---@field resolve fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil
+---@field reference (fun(value: string, repository: AtlasTarget, domain: AtlasDomain|nil): AtlasTarget|nil, string|nil)|nil
+
 ---@class AtlasProvider
 ---@field id AtlasProviderId
 ---@field name string
 ---@field hostname fun(): string|nil
----@field resolver { resolve: fun(value: string, parsed: AtlasParsedUrl|nil): AtlasTarget|nil, string|nil, reference: (fun(value: string, repository: AtlasTarget, domain: AtlasDomain|nil): AtlasTarget|nil, string|nil)|nil, owns_key: (fun(value: string): boolean)|nil }
+---@field resolver AtlasProviderResolver
 ---@field domains table<"pulls"|"issues", AtlasProviderDomain>
 ---@field capabilities AtlasProviderCapabilities|nil
 
@@ -105,11 +109,10 @@ end
 function M.resolve(value)
 	local cleaned = clean(value)
 	local parsed, parse_err = url.parse(cleaned)
-	-- A resolver that owns a bare key (Linear, for a cached team key) takes it before the registry order applies.
-	for _, provider in ipairs(all) do
-		if provider.resolver.owns_key and provider.resolver.owns_key(cleaned) then
-			return provider.resolver.resolve(cleaned, parsed)
-		end
+	-- Bare keys go to Jira first, unless the prefix is one of Linear's configured team keys.
+	local linear_resolver = require("atlas.providers.linear.resolve")
+	if linear_resolver.owns_key(cleaned) then
+		return linear_resolver.resolve(cleaned, parsed)
 	end
 	local resolve_err
 	for _, provider in ipairs(all) do

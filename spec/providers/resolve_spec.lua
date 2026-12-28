@@ -490,12 +490,6 @@ describe("providers.resolve", function()
 	end)
 
 	describe("bare issue keys", function()
-		local memory_cache = require("atlas.core.memory_cache")
-
-		after_each(function()
-			memory_cache.clear_all()
-		end)
-
 		local function provider_of(value)
 			local target, err = providers.resolve(value)
 			return target and target.provider, err
@@ -521,9 +515,9 @@ describe("providers.resolve", function()
 			assert.are.equal("Missing Jira base_url", err)
 		end)
 
-		it("go to Linear when Jira is configured but the prefix is a cached Linear team key", function()
-			require("atlas.providers.linear.client").set_cache("linear:metadata:teams", { { id = "t1", key = "ROB" } })
-			assert.are.equal("linear", provider_of("rob-1"))
+		it("go to Linear when Jira is configured but the prefix is a Linear team key", function()
+			config.options.providers.linear.team_keys = { "rob" }
+			assert.are.equal("linear", provider_of("ROB-1"))
 			assert.are.equal("jira", provider_of("ATLAS-1"))
 		end)
 	end)

@@ -1,2 +1,3 @@
 ---@class AtlasLinearConfig : AtlasProviderConfig
 ---@field token string
+---@field team_keys string[]|nil Team keys like "ENG" that open in Linear when Jira is configured too.

@@ -5,6 +5,7 @@
 --       linear = {
 --         token = vim.env.LINEAR_TOKEN,
 --         cache_ttl = 300, -- Seconds; 0 disables caching.
+--         -- team_keys = { "ENG" }, -- Keys that open in Linear when Jira is configured too.
 --       },
 --     },
 --     issues = {
