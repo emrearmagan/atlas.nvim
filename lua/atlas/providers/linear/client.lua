@@ -113,6 +113,9 @@ function M.graphql(query, variables, on_done, ctx)
 				on_done(nil, err)
 				return
 			end
+			if query:match("^%s*mutation") then
+				memory_cache.clear_prefix("linear:")
+			end
 			on_done(result.data, nil)
 		end
 	)

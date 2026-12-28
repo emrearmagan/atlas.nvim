@@ -52,6 +52,7 @@ local request_scope = require("atlas.core.requests")
 local issues_api = require("atlas.issues.providers.linear.api.issues")
 local comments_api = require("atlas.issues.providers.linear.api.comments")
 local history_api = require("atlas.issues.providers.linear.api.history")
+local mapper = require("atlas.issues.providers.linear.api.mapper")
 
 ---@return table filter Matches issues in an open workflow state
 local function open_state_filter()
@@ -146,7 +147,7 @@ return {
 			edit_comment = comments_api.edit_comment,
 			delete_comment = comments_api.delete_comment,
 			reactions = {
-				options = comments_api.reactions,
+				options = mapper.reactions,
 				add = comments_api.add_reaction,
 				remove = comments_api.remove_reaction,
 			},

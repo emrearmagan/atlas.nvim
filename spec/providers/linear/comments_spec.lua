@@ -109,10 +109,7 @@ describe("Linear comments", function()
 		assert.equals(result, cache["linear:comments:ROB-1"])
 	end)
 
-	it("replies to the thread root and drops cached comments and issues", function()
-		local memory_cache = require("atlas.core.memory_cache")
-		memory_cache.set("linear:comments:ROB-1", {}, 60)
-		memory_cache.set("linear:issue:ROB-1", {}, 60)
+	it("replies to the thread root", function()
 		local reply = { id = "c2", parent_id = "c1", thread_id = "c1" }
 		local created
 		api.add_comment(issue, "Hi", { parent = reply }, function(comment)
@@ -123,14 +120,11 @@ describe("Linear comments", function()
 		assert.same({ input = { issueId = "ROB-1", body = "Hi", parentId = "c1" } }, calls[1].variables)
 		calls[1].done({
 			commentCreate = {
-				success = true,
 				comment = { id = "c3", body = "Hi", createdAt = "now", parent = { id = "c1" }, user = { id = "u-bob" } },
 			},
 		}, nil)
 		assert.equals("c3", created.id)
 		assert.equals("c1", created.parent_id)
-		assert.is_nil(memory_cache.get("linear:comments:ROB-1"))
-		assert.is_nil(memory_cache.get("linear:issue:ROB-1"))
 	end)
 
 	it("adds a reaction to a comment and keeps its id so it can be removed", function()
@@ -141,7 +135,7 @@ describe("Linear comments", function()
 		end)
 		assert.is_truthy(calls[1].query:find("reactionCreate(input: $input)", 1, true))
 		assert.same({ input = { emoji = "+1", commentId = "c1" } }, calls[1].variables)
-		calls[1].done({ reactionCreate = { success = true, reaction = { id = "r9" } } }, nil)
+		calls[1].done({ reactionCreate = { reaction = { id = "r9" } } }, nil)
 		assert.is_true(ok)
 		assert.is_nil(failure)
 		assert.same({ ["+1"] = "r9" }, comment.reaction_ids)
@@ -157,8 +151,6 @@ describe("Linear comments", function()
 	end)
 
 	it("reacts to the issue when the comment is the description", function()
-		local memory_cache = require("atlas.core.memory_cache")
-		memory_cache.set("linear:issue:ROB-1", {}, 60)
 		local linear_issue = vim.tbl_extend("force", issue, { id = "issue-uuid" })
 		local description = { id = "issue-uuid" }
 		local ok
@@ -166,10 +158,9 @@ describe("Linear comments", function()
 			ok = value
 		end)
 		assert.same({ input = { emoji = "heart", issueId = "issue-uuid" } }, calls[1].variables)
-		calls[1].done({ reactionCreate = { success = true, reaction = { id = "r1" } } }, nil)
+		calls[1].done({ reactionCreate = { reaction = { id = "r1" } } }, nil)
 		assert.is_true(ok)
 		assert.same({ heart = "r1" }, description.reaction_ids)
-		assert.is_nil(memory_cache.get("linear:issue:ROB-1"))
 	end)
 
 	it("fails to remove a reaction whose id is unknown, without a request", function()

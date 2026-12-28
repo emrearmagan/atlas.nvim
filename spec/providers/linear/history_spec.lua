@@ -183,6 +183,6 @@ describe("Linear history", function()
 				return entry.body or entry.label
 			end, result)
 		)
-		assert.equals(result, cache["linear:issue:ROB-1:history"])
+		assert.equals(result, cache["linear:history:ROB-1"])
 	end)
 end)

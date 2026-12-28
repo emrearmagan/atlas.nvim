@@ -8,7 +8,6 @@ local actions = require("atlas.issues.actions")
 local icons = require("atlas.ui.shared.icons")
 local issues_api = require("atlas.issues.providers.linear.api.issues")
 local issues_state = require("atlas.issues.state")
-local json = require("atlas.core.json")
 local metadata = require("atlas.issues.providers.linear.api.metadata")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
@@ -268,18 +267,12 @@ local function toggle_subscription(context, done)
 	end)
 end
 
----@param context AtlasIssueActionContext
+---@param title string
+---@param all string|nil Label of an extra entry for no team; picking it gives nil.
+---@param on_select fun(team: LinearTeam|nil)
 ---@param done fun(result: IssuesActionResult|nil, err: string|nil)
-local function search(context, done)
-	---@param team LinearTeam|nil
-	local function open(team)
-		require("atlas.commands.search").open({
-			title = team and "Search " .. team.key .. " Issues" or "Search Issues",
-			repository = team and team.key,
-			issues = context.provider,
-		})
-	end
-
+local function pick_team(title, all, on_select, done)
+	notify.loading("Loading teams...")
 	metadata.list_teams(function(teams, err)
 		if not teams then
 			err = err or "Unable to load teams"
@@ -287,61 +280,40 @@ local function search(context, done)
 			done(nil, err)
 			return
 		end
-		if #teams <= 1 then
-			open(teams[1])
-			done(nil, nil)
+		notify.clear()
+		if #teams == 1 then
+			on_select(teams[1])
 			return
 		end
-		local all = { name = "All teams" }
+		local all_item = all and { name = all }
 		picker.select({
-			title = "Search Issues - Team",
-			items = vim.list_extend({ all }, teams),
+			title = title,
+			items = all_item and vim.list_extend({ all_item }, teams) or teams,
 			format_item = function(team)
-				return team == all and team.name or team.key .. " - " .. team.name
+				return team == all_item and team.name or team.key .. " - " .. team.name
 			end,
 			on_select = function(team)
 				if team then
-					open(team ~= all and team or nil)
+					on_select(team ~= all_item and team or nil)
+				else
+					done(nil, nil)
 				end
-				done(nil, nil)
 			end,
 		})
 	end)
 end
 
----Plain text replaces the search term only; a JSON object replaces the whole query, as the dashboard shows it.
----@param view AtlasLinearIssuesViewConfig
----@param input string
----@return boolean ok
-local function apply_search(view, input)
-	input = vim.trim(input)
-	if input:sub(1, 1) ~= "{" then
-		view.search = input ~= "" and input or nil
-		return true
-	end
-	local ok, scope = pcall(vim.json.decode, input)
-	if not ok or type(scope) ~= "table" then
-		return false
-	end
-	view.search = json.safe_str(scope.search)
-	view.filter = json.nilify(scope.filter)
-	view.order_by = json.safe_str(scope.order_by)
-	view.include_archived = json.nilify(scope.include_archived)
-	return true
-end
-
----@param view AtlasLinearIssuesViewConfig
----@return string
-local function search_text(view)
-	if view.filter == nil and view.order_by == nil and view.include_archived == nil then
-		return view.search or ""
-	end
-	return vim.json.encode({
-		search = view.search,
-		filter = view.filter,
-		order_by = view.order_by,
-		include_archived = view.include_archived,
-	})
+---@param context AtlasIssueActionContext
+---@param done fun(result: IssuesActionResult|nil, err: string|nil)
+local function search(context, done)
+	pick_team("Search Issues - Team", "All teams", function(team)
+		require("atlas.commands.search").open({
+			title = team and "Search " .. team.key .. " Issues" or "Search Issues",
+			repository = team and team.key,
+			issues = context.provider,
+		})
+		done(nil, nil)
+	end, done)
 end
 
 ---@param _ AtlasIssueActionContext
@@ -350,14 +322,12 @@ local function edit_search(_, done)
 	local view = issues_state.search_view()
 	---@cast view AtlasLinearIssuesViewConfig|nil
 	if view then
-		vim.ui.input({ prompt = "Linear search (text or JSON): ", default = search_text(view) }, function(input)
+		vim.ui.input({ prompt = "Linear search: ", default = view.search or "" }, function(input)
 			if input == nil then
 				return
 			end
-			if not apply_search(view, input) then
-				notify.warn("Invalid Linear search JSON")
-				return
-			end
+			input = vim.trim(input)
+			view.search = input ~= "" and input or nil
 			require("atlas.issues.ui.dashboard.controller").refresh_view()
 		end)
 	end
@@ -374,34 +344,7 @@ local function with_team(context, on_select, done)
 		on_select(issue.team)
 		return
 	end
-	notify.loading("Loading teams...")
-	metadata.list_teams(function(teams, err)
-		if not teams then
-			err = err or "Unable to load teams"
-			notify.error(err)
-			done(nil, err)
-			return
-		end
-		notify.clear()
-		if #teams == 1 then
-			on_select(teams[1])
-			return
-		end
-		picker.select({
-			title = "Team",
-			items = teams,
-			format_item = function(team)
-				return team.key .. " - " .. team.name
-			end,
-			on_select = function(team)
-				if team then
-					on_select(team)
-				else
-					done(nil, nil)
-				end
-			end,
-		})
-	end)
+	pick_team("Team", nil, on_select, done)
 end
 
 register({

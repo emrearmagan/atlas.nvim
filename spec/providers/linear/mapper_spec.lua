@@ -29,7 +29,6 @@ describe("Linear issue mapping", function()
 			updatedAt = "2026-10-02T00:00:00Z",
 			completedAt = vim.NIL,
 			canceledAt = "2026-10-03T00:00:00Z",
-			comments = { nodes = { { id = "c1" }, { id = "c2" } } },
 		})
 
 		assert.equal("issue-uuid", issue.id)
@@ -51,7 +50,6 @@ describe("Linear issue mapping", function()
 		assert.equal("2026-10-01T00:00:00Z", issue.created_at)
 		assert.equal("2026-10-02T00:00:00Z", issue.updated_at)
 		assert.equal("2026-10-03T00:00:00Z", issue.closed_at)
-		assert.equal(2, issue.comment_count)
 	end)
 
 	it("handles GraphQL nulls without creating users or parent references", function()
@@ -97,21 +95,11 @@ describe("Linear issue mapping", function()
 		assert.equal("A **Markdown** description", details.description)
 		assert.equal("Ada", details.assignees[1].name)
 		assert.same({ { id = "label-id", name = "Bug", color = "#ff0000" } }, details.labels)
-		assert.same(
-			{ description = "", assignees = {}, labels = {}, reactions = {} },
-			mapper.to_issue_details({
-				title = vim.NIL,
-				description = vim.NIL,
-				assignee = vim.NIL,
-				labels = vim.NIL,
-			})
-		)
 		assert.is_nil(mapper.to_issue_details(vim.NIL))
 		local raw = { identifier = "ENG-1", projectMilestone = { name = "Beta" }, cycle = { number = 2 } }
 		assert.same({ title = "Beta" }, mapper.to_issue_details(raw).milestone)
 		raw.projectMilestone = vim.NIL
 		assert.same({ title = "Cycle 2" }, mapper.to_issue_details(raw).milestone)
-		assert.is_nil(mapper.to_issue_details(raw).is_subscribed)
 		raw.subscribers = { nodes = {} }
 		assert.is_false(mapper.to_issue_details(raw).is_subscribed)
 		raw.subscribers = { nodes = { { id = "me" } } }
@@ -150,6 +138,7 @@ describe("Linear issue mapping", function()
 		assert.same(
 			{ { name = "eyes", count = 1, users = {}, reacted = false } },
 			mapper.to_issue_details({
+				identifier = "ENG-1",
 				reactions = { { id = "r6", emoji = "eyes", user = vim.NIL } },
 			}).reactions
 		)

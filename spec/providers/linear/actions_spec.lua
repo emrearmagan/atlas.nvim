@@ -186,29 +186,12 @@ describe("Linear quick actions", function()
 		assert.equal("Linear keeps the assignee subscribed to ROB-2", warned)
 	end)
 
-	it("edits the search term or the whole query of the current view", function()
+	it("edits the search text and keeps the view's filter", function()
 		run("edit_search")
-		assert.equal('{"filter":{"team":{"key":{"eq":"ROB"}}}}', input.opts.default)
-		input.confirm("login bug")
+		assert.equal("", input.opts.default)
+		input.confirm("  login bug ")
 		assert.equal("login bug", view.search)
 		assert.same({ team = { key = { eq = "ROB" } } }, view.filter)
 		assert.is_true(refreshed)
-
-		-- The busted vim stub has no JSON decoder.
-		local decode = vim.json.decode
-		vim.json.decode = function(text)
-			assert.equal('{"search":"crash","order_by":"createdAt"}', text)
-			return { search = "crash", order_by = "createdAt" }
-		end
-		run("edit_search")
-		input.confirm('{"search":"crash","order_by":"createdAt"}')
-		vim.json.decode = decode
-		assert.same({ "crash", "createdAt" }, { view.search, view.order_by })
-		assert.is_nil(view.filter)
-
-		refreshed = false
-		run("edit_search")
-		input.confirm("{not json")
-		assert.is_false(refreshed)
 	end)
 end)

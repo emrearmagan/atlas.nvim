@@ -107,7 +107,7 @@ describe("Linear issues", function()
 		assert.is_nil(calls[1].variables.filter)
 	end)
 
-	it("fetches missing references in one request, keeps input order and skips unknown keys", function()
+	it("fetches references in one request, keeps input order and skips unknown keys", function()
 		local result, failure
 		local handle = api.fetch_by_refs(
 			{ { key = "ENG-1" }, { key = "ENG-404" }, { key = "ENG-2" } },
@@ -157,33 +157,23 @@ describe("Linear issues", function()
 		)
 	end)
 
-	it("subscribes and unsubscribes the viewer and drops the cached issue", function()
-		local memory_cache = require("atlas.core.memory_cache")
+	it("subscribes and unsubscribes the viewer", function()
 		local subscribed, failure
-		memory_cache.set("linear:issue:ROB-2", {}, 60)
 		api.set_subscription("ROB-2", true, function(value, err)
 			subscribed, failure = value, err
 		end)
 		assert.same({ id = "ROB-2" }, calls[1].variables)
 		assert.is_truthy(calls[1].query:find("issueSubscribe(id: $id)", 1, true))
-		calls[1].done({ issueSubscribe = { success = true, issue = { subscribers = { nodes = { { id = "me" } } } } } })
+		calls[1].done({ issueSubscribe = { issue = { subscribers = { nodes = { { id = "me" } } } } } })
 		assert.is_true(subscribed)
-		assert.is_nil(memory_cache.get("linear:issue:ROB-2"))
 
 		-- Linear keeps the assignee subscribed and still reports success.
 		api.set_subscription("ROB-2", false, function(value, err)
 			subscribed, failure = value, err
 		end)
-		calls[2].done({ issueUnsubscribe = { success = true, issue = { subscribers = { nodes = { { id = "me" } } } } } })
+		assert.is_truthy(calls[2].query:find("issueUnsubscribe(id: $id)", 1, true))
+		calls[2].done({ issueUnsubscribe = { issue = { subscribers = { nodes = { { id = "me" } } } } } })
 		assert.is_true(subscribed)
 		assert.is_nil(failure)
-
-		api.set_subscription("ROB-2", false, function(value, err)
-			subscribed, failure = value, err
-		end)
-		assert.is_truthy(calls[3].query:find("issueUnsubscribe(id: $id)", 1, true))
-		calls[3].done({ issueUnsubscribe = { success = false } }, nil)
-		assert.is_nil(subscribed)
-		assert.equal("Failed to update Linear subscription", failure)
 	end)
 end)

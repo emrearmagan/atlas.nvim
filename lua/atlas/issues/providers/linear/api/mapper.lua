@@ -15,6 +15,20 @@ local STATE_ICONS = {
 	duplicate = "stop",
 }
 
+local STATE_ORDER = { triage = 1, backlog = 2, unstarted = 3, started = 4, completed = 5, canceled = 6, duplicate = 7 }
+
+---@type AtlasReactionOption[]
+M.reactions = {
+	{ name = "thumbsup", key = "+1" },
+	{ name = "thumbsdown", key = "-1" },
+	{ name = "heart" },
+	{ name = "tada" },
+	{ name = "laughing" },
+	{ name = "eyes" },
+	{ name = "rocket" },
+	{ name = "confused" },
+}
+
 ---@param raw any
 ---@return IssueRef|nil
 local function parent_ref(raw)
@@ -89,7 +103,6 @@ function M.to_issue(raw)
 		created_at = json.safe_str(raw.createdAt),
 		updated_at = json.safe_str(raw.updatedAt),
 		closed_at = json.safe_str(raw.completedAt) or json.safe_str(raw.canceledAt),
-		comment_count = type(json.nilify(raw.comments)) == "table" and #json.safe_table(raw.comments.nodes) or nil,
 	}
 	return issue
 end
@@ -97,11 +110,10 @@ end
 ---@param raw any
 ---@return LinearIssueDetails|nil
 function M.to_issue_details(raw)
-	if type(json.nilify(raw)) ~= "table" then
+	local issue = M.to_issue(raw)
+	if not issue then
 		return nil
 	end
-	local assignee = linear_mapper.to_user(raw.assignee)
-	local issue = M.to_issue(raw) or {}
 	local labels = {}
 	for _, label in ipairs(json.safe_table(json.safe_table(raw.labels).nodes)) do
 		label = json.safe_table(label)
@@ -113,12 +125,6 @@ function M.to_issue_details(raw)
 	local state = json.safe_table(raw.state)
 	local milestone_name = json.safe_str(json.safe_table(raw.projectMilestone).name)
 	local cycle = issue.cycle
-	-- The query filters subscribers to the viewer; lists do not select them at all.
-	local subscribers = json.nilify(json.safe_table(raw.subscribers).nodes)
-	local is_subscribed = nil
-	if type(subscribers) == "table" then
-		is_subscribed = #subscribers > 0
-	end
 	---@type LinearIssueDetails
 	local details = {
 		id = issue.id,
@@ -139,10 +145,11 @@ function M.to_issue_details(raw)
 		priority = issue.priority,
 		project = issue.project,
 		cycle = cycle,
-		assignees = assignee and { assignee } or {},
+		assignees = issue.assignee and { issue.assignee } or {},
 		labels = labels,
 		reactions = (M.to_reactions(raw.reactions)),
-		is_subscribed = is_subscribed,
+		-- The query only selects the viewer among the subscribers.
+		is_subscribed = #json.safe_table(json.safe_table(raw.subscribers).nodes) > 0,
 		milestone = milestone_name and { title = milestone_name } or cycle and {
 			title = cycle.name or ("Cycle " .. cycle.number),
 		} or nil,
@@ -198,8 +205,16 @@ function M.to_description(raw)
 	}
 end
 
--- Linear stores these two under GitHub-style names; the rest already match atlas emoji names.
-local EMOJI_NAMES = { ["+1"] = "thumbsup", ["-1"] = "thumbsdown" }
+---@param emoji string
+---@return string
+local function reaction_name(emoji)
+	for _, option in ipairs(M.reactions) do
+		if (option.key or option.name) == emoji then
+			return option.name
+		end
+	end
+	return emoji
+end
 
 ---Groups `reactions { id emoji user { ... isMe } }` by emoji, in the order they were first given.
 ---@param raw_list any
@@ -213,7 +228,7 @@ function M.to_reactions(raw_list)
 		if emoji and emoji ~= "" then
 			local reaction = by_emoji[emoji]
 			if not reaction then
-				reaction = { name = EMOJI_NAMES[emoji] or emoji, count = 0, users = {}, reacted = false }
+				reaction = { name = reaction_name(emoji), count = 0, users = {}, reacted = false }
 				by_emoji[emoji] = reaction
 				table.insert(reactions, reaction)
 			end
@@ -359,22 +374,30 @@ function M.to_history(nodes)
 	return entries
 end
 
----Workflow states keyed by type, the same key as Issue.status_id.
----@param raw_states any
----@return IssueStatus[]
-function M.to_statuses(raw_states)
-	local order = { triage = 1, backlog = 2, unstarted = 3, started = 4, completed = 5, canceled = 6, duplicate = 7 }
-	local states = vim.tbl_filter(function(state)
-		return type(state) == "table" and order[json.safe_str(state.type)] ~= nil
-	end, json.safe_table(raw_states))
+---Sorts workflow states by type in Linear's order, then by position.
+---@generic T: table
+---@param states T[]
+---@return T[]
+function M.sort_states(states)
 	table.sort(states, function(a, b)
 		if a.type == b.type then
 			return (tonumber(json.nilify(a.position)) or 0) < (tonumber(json.nilify(b.position)) or 0)
 		end
-		return order[a.type] < order[b.type]
+		-- A state type Linear adds later sorts last instead of breaking the sort.
+		return (STATE_ORDER[a.type] or 99) < (STATE_ORDER[b.type] or 99)
 	end)
+	return states
+end
+
+---Workflow states keyed by type, the same key as Issue.status_id.
+---@param raw_states any
+---@return IssueStatus[]
+function M.to_statuses(raw_states)
+	local states = vim.tbl_filter(function(state)
+		return type(state) == "table" and STATE_ORDER[json.safe_str(state.type)] ~= nil
+	end, json.safe_table(raw_states))
 	local statuses, seen = {}, {}
-	for _, state in ipairs(states) do
+	for _, state in ipairs(M.sort_states(states)) do
 		if not seen[state.type] then
 			seen[state.type] = true
 			table.insert(statuses, { id = state.type, name = json.safe_str(state.name) or state.type })

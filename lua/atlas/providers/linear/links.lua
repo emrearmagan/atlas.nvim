@@ -90,8 +90,7 @@ end
 ---@param on_done fun(links: AtlasLink[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch(_, issue, opts, on_done)
-	-- Inside the "linear:issue" prefix, so issue mutations drop it too.
-	local cache_key = "linear:issue:" .. issue.key .. ":links"
+	local cache_key = "linear:links:" .. issue.key
 	if not (opts or {}).force_refresh then
 		local cached, found = service.get_cache(cache_key)
 		if found then

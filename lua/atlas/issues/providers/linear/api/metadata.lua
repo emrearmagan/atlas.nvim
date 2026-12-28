@@ -13,42 +13,37 @@ local linear_mapper = require("atlas.providers.linear.mapper")
 ---@return AtlasRequestScope|nil
 local function fetch_all(cache_key, query, variables, on_done)
 	cache_key = "linear:metadata:" .. cache_key
-	local cached, hit = service.get_cache(cache_key)
-	if hit then
-		on_done(vim.deepcopy(cached), nil)
+	local cached, found = service.get_cache(cache_key)
+	if found then
+		on_done(cached, nil)
 		return nil
 	end
 	local scope = requests.new()
 	local items = {}
-	local function fetch_page()
+	local function fetch_page(after)
 		scope.run(function(done)
-			return service.graphql(query, variables, done, { action = "Fetch issue metadata" })
+			return service.graphql(query, vim.tbl_extend("force", variables, { after = after }), done, {
+				action = "Fetch issue metadata",
+			})
 		end, function(data, err)
 			if err then
 				on_done(nil, err)
 				return
 			end
+			data = json.safe_table(data)
 			local connection = json.safe_table(json.safe_table(data.team or data).items)
-			if type(json.nilify(connection.nodes)) ~= "table" then
-				on_done(nil, "Invalid Linear metadata response")
+			vim.list_extend(items, json.safe_table(connection.nodes))
+			local page_info = json.safe_table(connection.pageInfo)
+			local cursor = json.safe_str(page_info.endCursor)
+			if page_info.hasNextPage == true and cursor then
+				fetch_page(cursor)
 				return
 			end
-			vim.list_extend(items, connection.nodes)
-			local page_info = json.safe_table(connection.pageInfo)
-			if page_info.hasNextPage then
-				variables.after = json.safe_str(page_info.endCursor)
-				if not variables.after then
-					on_done(nil, "Missing Linear metadata cursor")
-					return
-				end
-				fetch_page()
-			else
-				service.set_cache(cache_key, vim.deepcopy(items))
-				on_done(items, nil)
-			end
+			service.set_cache(cache_key, items)
+			on_done(items, nil)
 		end)
 	end
-	fetch_page()
+	fetch_page(nil)
 	return scope
 end
 
@@ -94,20 +89,7 @@ end
 ---@return AtlasRequestScope|nil
 function M.list_states(team_id, on_done)
 	return team_items(team_id, "states", "id name type color position", function(items, err)
-		if not items then
-			on_done(nil, err)
-			return
-		end
-		local order =
-			{ triage = 1, backlog = 2, unstarted = 3, started = 4, completed = 5, canceled = 6, duplicate = 7 }
-		table.sort(items, function(a, b)
-			if a.type == b.type then
-				return (tonumber(a.position) or 0) < (tonumber(b.position) or 0)
-			end
-			-- A state type Linear adds later sorts last instead of breaking the sort.
-			return (order[a.type] or 99) < (order[b.type] or 99)
-		end)
-		on_done(items, nil)
+		on_done(items and mapper.sort_states(items), err)
 	end)
 end
 

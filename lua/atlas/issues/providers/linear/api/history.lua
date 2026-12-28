@@ -37,8 +37,7 @@ query AtlasLinearHistory($id: String!, $after: String) {
 ---@return AtlasRequestScope|nil
 function M.fetch(issue, opts, on_done)
 	opts = opts or {}
-	-- Under "linear:issue" so issue mutations, which clear that prefix, drop it too.
-	local cache_key = "linear:issue:" .. issue.key .. ":history"
+	local cache_key = "linear:history:" .. issue.key
 	if not opts.force_refresh then
 		local cached, found = service.get_cache(cache_key)
 		if found then
