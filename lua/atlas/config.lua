@@ -133,6 +133,8 @@
 ---@field bitbucket AtlasBitbucketConfig|nil
 ---@field github AtlasGitHubConfig|nil
 ---@field gitlab AtlasGitLabConfig|nil
+---@field gitea AtlasGiteaConfig|nil
+---@field forgejo AtlasForgejoConfig|nil
 ---@field jira AtlasJiraConfig|nil
 
 ---@class AtlasPullsConfig
@@ -151,6 +153,8 @@
 ---@field bitbucket AtlasBitbucketPullsConfig|nil
 ---@field github AtlasGitHubPullsConfig|nil
 ---@field gitlab AtlasGitLabPullsConfig|nil
+---@field gitea AtlasGiteaPullsConfig|nil
+---@field forgejo AtlasForgejoPullsConfig|nil
 
 ---@class AtlasIssuesCustomActionContext
 ---@field issue Issue|nil
@@ -171,6 +175,8 @@
 ---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasIssuesViewLayout, provider: AtlasIssuesProviderId|nil, view: AtlasIssuesViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the issue lists.
 ---@field github AtlasGitHubIssuesConfig|nil
 ---@field gitlab AtlasGitLabIssuesConfig|nil
+---@field gitea AtlasGiteaIssuesConfig|nil
+---@field forgejo AtlasForgejoIssuesConfig|nil
 ---@field jira AtlasJiraIssuesConfig|nil
 
 -- Config
@@ -453,6 +459,7 @@ local defaults = {
 			assignees = "ga",
 			labels = "gl",
 			milestone = "gm",
+			due_date = "gd",
 			reporter = "gR",
 			reviewers = "gr",
 			base = "gb",
@@ -539,7 +546,7 @@ function M.setup(opts)
 	end
 
 	-- " example.atlassian.net/ " -> https://example.atlassian.net
-	for _, id in ipairs({ "azure", "gitlab", "jira" }) do
+	for _, id in ipairs({ "azure", "forgejo", "gitea", "gitlab", "jira" }) do
 		local options = M.provider_options(id) or {}
 		if type(options.base_url) == "string" then
 			local base_url = vim.trim(options.base_url):gsub("/+$", "")

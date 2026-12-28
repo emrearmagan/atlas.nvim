@@ -95,8 +95,8 @@ function M.render(pr, width, extra_fields)
 	local author_name = presentation.user_handle(pr.author)
 	local created_text = utils.relative_time_text(pr.created_on)
 	local repo_name = pr.repo_full_name
-	local src = pr.source.branch
-	local dst = pr.destination.branch
+	local src = tostring(pr.source.branch or "")
+	local dst = tostring(pr.destination.branch or "")
 
 	local id_text = string.format("%s%s", pr.provider == "gitlab" and "!" or "#", pr.id)
 	local title_text = pr.title
@@ -137,14 +137,16 @@ function M.render(pr, width, extra_fields)
 			v2_hl = right and right.hl or nil,
 		})
 	end
-	table.insert(rows, {
-		k1 = "Branch:",
-		v1 = string.format("%s %s", icons.get("branch"), src),
-		v1_hl = "AtlasTextMuted",
-		k2 = "Target:",
-		v2 = dst,
-		v2_hl = "AtlasTextMuted",
-	})
+	if src ~= "" and dst ~= "" then
+		table.insert(rows, {
+			k1 = "Branch:",
+			v1 = string.format("%s %s", icons.get("branch"), src),
+			v1_hl = "AtlasTextMuted",
+			k2 = "Target:",
+			v2 = dst,
+			v2_hl = "AtlasTextMuted",
+		})
+	end
 
 	local tbl_lines, _, tbl_spans = table_tree.render({
 		width = width,

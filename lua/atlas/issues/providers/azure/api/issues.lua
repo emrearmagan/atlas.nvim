@@ -57,6 +57,7 @@ local function fetch_items(ids, opts, on_done)
 			local query = service.build_query({
 				ids = table.concat(chunk, ","),
 				fields = table.concat(LIST_FIELDS, ","),
+				errorPolicy = "omit",
 			})
 			return get("/_apis/wit/workitems" .. query, opts, done)
 		end)
@@ -69,7 +70,9 @@ local function fetch_items(ids, opts, on_done)
 				return
 			end
 			for _, raw in ipairs(results[index].value) do
-				by_id[raw.id] = mapper.to_issue(raw)
+				if type(raw) == "table" then
+					by_id[raw.id] = mapper.to_issue(raw)
+				end
 			end
 		end
 		local issues = {}

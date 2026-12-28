@@ -15,6 +15,7 @@ local MASKS = {
 	{ "([?&][^?=&#%s]+=)[^&#%s]+", "%1***" }, -- URL query values
 	{ "(Bearer%s+)[^%s\"',}]+", "%1***" },
 	{ "(Basic%s+)[^%s\"',}]+", "%1***" },
+	{ "([Aa]uthorization:%s*%a+%s+)[^%s\"',}]+", "%1***" }, -- any scheme, like Gitea's "token <x>"
 	{ "%f[%w_]gh[opsur]_%w+", "***" }, -- GitHub tokens
 	{ "%f[%w_]github_pat_[%w_]+", "***" },
 	{ "%f[%w_]glpat%-[%w_%-]+", "***" }, -- GitLab tokens
