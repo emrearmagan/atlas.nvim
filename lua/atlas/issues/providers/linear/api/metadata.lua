@@ -4,7 +4,7 @@ local service = require("atlas.providers.linear.client")
 local json = require("atlas.core.json")
 local mapper = require("atlas.issues.providers.linear.api.mapper")
 local requests = require("atlas.core.requests")
-local users = require("atlas.providers.linear.users")
+local linear_mapper = require("atlas.providers.linear.mapper")
 
 ---@param cache_key string
 ---@param query string
@@ -139,7 +139,7 @@ function M.list_members(team_id, on_done)
 		end
 		local members = {}
 		for _, item in ipairs(items) do
-			table.insert(members, users.to_user(item))
+			table.insert(members, linear_mapper.to_user(item))
 		end
 		on_done(members, nil)
 	end)

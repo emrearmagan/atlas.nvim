@@ -1,7 +1,7 @@
 local client = require("atlas.providers.linear.client")
 local json = require("atlas.core.json")
 local search = require("atlas.completion.search")
-local users = require("atlas.providers.linear.users")
+local mapper = require("atlas.providers.linear.mapper")
 
 local PAGE = 50
 local QUERY = [[
@@ -46,7 +46,7 @@ return {
 						---@type AtlasCompletionItem[]
 						local items = {}
 						for _, raw in ipairs(nodes) do
-							local user = users.to_user(raw)
+							local user = mapper.to_user(raw)
 							local mention = user and format_mention(user)
 							if user and mention then
 								items[#items + 1] = {

@@ -1,5 +1,6 @@
 local M = {}
 
+local cache = require("atlas.core.cache")
 local config = require("atlas.config")
 local http = require("atlas.core.http")
 local json = require("atlas.core.json")
@@ -32,11 +33,35 @@ end
 
 ---@param key string
 ---@param value any
-function M.set_cache(key, value)
-	local ttl = cache_ttl()
-	if ttl > 0 then
-		memory_cache.set(key, value, ttl)
+---@param ttl? number
+function M.set_cache(key, value, ttl)
+	if cache_ttl() <= 0 then
+		return
 	end
+	memory_cache.set(key, value, ttl or cache_ttl())
+end
+
+---@param key string
+---@return any|nil, boolean
+function M.get_persistent_cache(key)
+	if cache_ttl() <= 0 then
+		return nil, false
+	end
+	local entry = cache.get(key)
+	if not entry or entry.value == nil then
+		return nil, false
+	end
+	return entry.value, true
+end
+
+---@param key string
+---@param value any
+---@param ttl? number
+function M.set_persistent_cache(key, value, ttl)
+	if cache_ttl() <= 0 then
+		return
+	end
+	cache.set(key, value, ttl or cache_ttl())
 end
 
 ---@param query string

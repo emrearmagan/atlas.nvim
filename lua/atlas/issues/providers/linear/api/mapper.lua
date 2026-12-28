@@ -1,7 +1,7 @@
 local M = {}
 
 local json = require("atlas.core.json")
-local users = require("atlas.providers.linear.users")
+local linear_mapper = require("atlas.providers.linear.mapper")
 local icons = require("atlas.ui.shared.icons")
 
 -- Linear workflow state types mapped onto Atlas' shared status icons.
@@ -29,12 +29,12 @@ end
 ---@param bot any GraphQL `ActorBot`
 ---@return AtlasUser|nil
 local function user_or_bot(user, bot)
-	local author = users.to_user(user)
+	local author = linear_mapper.to_user(user)
 	if not author then
 		-- Integrations (GitHub, Slack, ...) act as a bot actor without a user.
 		bot = json.safe_table(bot)
 		local name = json.safe_str(bot.userDisplayName) or json.safe_str(bot.name)
-		author = users.to_user({ id = json.safe_str(bot.id) or name, name = name })
+		author = linear_mapper.to_user({ id = json.safe_str(bot.id) or name, name = name })
 	end
 	return author
 end
@@ -80,8 +80,8 @@ function M.to_issue(raw)
 			name = cycle_name ~= "" and cycle_name or nil,
 			number = cycle_number,
 		} or nil,
-		assignee = users.to_user(raw.assignee),
-		reporter = users.to_user(raw.creator),
+		assignee = linear_mapper.to_user(raw.assignee),
+		reporter = linear_mapper.to_user(raw.creator),
 		story_points = tonumber(json.nilify(raw.estimate)),
 		duedate = json.safe_str(raw.dueDate),
 		parent = parent_ref(raw.parent),
@@ -100,7 +100,7 @@ function M.to_issue_details(raw)
 	if type(json.nilify(raw)) ~= "table" then
 		return nil
 	end
-	local assignee = users.to_user(raw.assignee)
+	local assignee = linear_mapper.to_user(raw.assignee)
 	local issue = M.to_issue(raw) or {}
 	local labels = {}
 	for _, label in ipairs(json.safe_table(json.safe_table(raw.labels).nodes)) do
@@ -189,7 +189,7 @@ function M.to_description(raw)
 	return {
 		id = id,
 		url = json.safe_str(raw.url),
-		author = users.to_user(raw.creator),
+		author = linear_mapper.to_user(raw.creator),
 		author_roles = { "Author" },
 		body = json.safe_str(raw.description) or "",
 		created_at = json.safe_str(raw.createdAt) or "",
@@ -219,7 +219,7 @@ function M.to_reactions(raw_list)
 			end
 			reaction.count = reaction.count + 1
 			local user = json.safe_table(raw.user)
-			table.insert(reaction.users, users.to_user(user))
+			table.insert(reaction.users, linear_mapper.to_user(user))
 			if user.isMe == true then
 				reaction.reacted = true
 				reaction_ids[emoji] = json.safe_str(raw.id)

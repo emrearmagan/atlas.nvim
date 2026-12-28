@@ -1,7 +1,6 @@
 local M = {}
 
 local json = require("atlas.core.json")
-local request_scope = require("atlas.core.requests")
 local service = require("atlas.providers.linear.client")
 
 local ISSUE = "identifier title url"
@@ -101,15 +100,7 @@ function M.fetch(_, issue, opts, on_done)
 		end
 	end
 
-	local scope = request_scope.new()
-	scope.run(function(done)
-		return service.graphql(
-			LINKS_QUERY,
-			{ id = issue.key },
-			done,
-			{ action = "Fetch issue links", issue_key = issue.key }
-		)
-	end, function(data, err)
+	return service.graphql(LINKS_QUERY, { id = issue.key }, function(data, err)
 		if not data then
 			on_done(nil, err)
 			return
@@ -122,8 +113,7 @@ function M.fetch(_, issue, opts, on_done)
 		local links = M.to_links(raw)
 		service.set_cache(cache_key, links)
 		on_done(links, nil)
-	end)
-	return scope
+	end, { action = "Fetch issue links", issue_key = issue.key })
 end
 
 return M

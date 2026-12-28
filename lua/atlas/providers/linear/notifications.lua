@@ -18,6 +18,18 @@ query AtlasNotifications {
 }
 ]]
 
+local MARK_READ_MUTATION = [[
+mutation AtlasNotificationMarkRead($input: NotificationEntityInput!, $readAt: DateTime!) {
+  notificationMarkReadAll(input: $input, readAt: $readAt) { success }
+}
+]]
+
+local ARCHIVE_MUTATION = [[
+mutation AtlasNotificationArchive($input: NotificationEntityInput!) {
+  notificationArchiveAll(input: $input) { success }
+}
+]]
+
 ---@param type_name string
 ---@return string
 local function humanize(type_name)
@@ -70,7 +82,7 @@ end
 -- the newest one gives the row, and the row is unread while any of them is.
 ---@param nodes table[]
 ---@return AtlasNotification[]
-function M.to_notifications(nodes)
+local function to_notifications(nodes)
 	local notifications = {}
 	local by_id = {}
 	for _, raw in ipairs(nodes) do
@@ -131,8 +143,8 @@ function M.fetch(opts, on_done)
 			return
 		end
 		local connection = json.safe_table(json.safe_table(result).notifications)
-		local notifications = M.to_notifications(json.safe_table(connection.nodes))
-		client.set_cache(CACHE_KEY, notifications)
+		local notifications = to_notifications(json.safe_table(connection.nodes))
+		client.set_cache(CACHE_KEY, notifications, 60)
 		on_done(notifications, nil)
 	end, { action = "Fetch notifications" })
 end
@@ -143,11 +155,7 @@ end
 function M.mark_read(id, on_done)
 	return mutate(
 		"notificationMarkReadAll",
-		[[
-mutation AtlasNotificationMarkRead($input: NotificationEntityInput!, $readAt: DateTime!) {
-  notificationMarkReadAll(input: $input, readAt: $readAt) { success }
-}
-]],
+		MARK_READ_MUTATION,
 		{ input = entity_input(id), readAt = os.date("!%Y-%m-%dT%H:%M:%SZ") },
 		"Mark notification read",
 		on_done
@@ -160,11 +168,7 @@ end
 function M.mark_done(id, on_done)
 	return mutate(
 		"notificationArchiveAll",
-		[[
-mutation AtlasNotificationArchive($input: NotificationEntityInput!) {
-  notificationArchiveAll(input: $input) { success }
-}
-]],
+		ARCHIVE_MUTATION,
 		{ input = entity_input(id) },
 		"Mark notification done",
 		on_done
