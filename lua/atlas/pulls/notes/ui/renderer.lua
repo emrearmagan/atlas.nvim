@@ -315,17 +315,17 @@ function M.render_manager(opts)
 			})
 		end
 		if #items > 0 then
-			local repository = document.target.host .. "/" .. document.target.repository
+			local repository = document.target.host .. "/" .. document.target.repo_full_name
 			if repository ~= shown_repository then
 				if shown_repository then
 					table.insert(lines, "")
 				end
 				shown_repository = repository
-				table.insert(lines, document.target.repository)
+				table.insert(lines, document.target.repo_full_name)
 				table.insert(spans, {
 					line = #lines - 1,
 					start_col = 0,
-					end_col = #document.target.repository,
+					end_col = #document.target.repo_full_name,
 					hl_group = "AtlasTextMuted",
 				})
 			end

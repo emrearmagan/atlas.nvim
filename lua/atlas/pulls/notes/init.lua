@@ -1,4 +1,5 @@
 local diff = require("atlas.core.git.diff")
+local git = require("atlas.core.git")
 local notify = require("atlas.core.notify")
 local providers = require("atlas.providers")
 local request_scope = require("atlas.core.requests")
@@ -230,7 +231,7 @@ end
 local function pr_target(pr)
 	return storage.target({
 		host = pr.link.html:match("^https?://([^/?#]+)"),
-		repository = pr.repo_full_name,
+		repo_full_name = pr.repo_full_name,
 		kind = "pr",
 		id = pr.id,
 	})
@@ -299,16 +300,16 @@ function M.resolve_target(value)
 	if not target or target.entity ~= "pr" then
 		return nil, err or "Expected a pull request URL or canonical reference"
 	end
-	return storage.target({ host = target.host, repository = target.repo_full_name, kind = "pr", id = target.id })
+	return storage.target({ host = target.host, repo_full_name = target.repo_full_name, kind = "pr", id = target.id })
 end
 
 ---@param target AtlasStorageTarget
 ---@return string
 function M.target_label(target)
 	if target.kind == "branch" then
-		return string.format("%s %s", target.repository, target.id)
+		return string.format("%s %s", target.repo_full_name, target.id)
 	end
-	return string.format("%s#%s", target.repository, target.id)
+	return string.format("%s#%s", target.repo_full_name, target.id)
 end
 
 ---@return AtlasNotesDocument[]|nil, string|nil
@@ -375,19 +376,73 @@ function M.for_pull_request(pr)
 	return load(pr_target(pr))
 end
 
----@param repository AtlasTarget The local repository, as `git.local_repository` finds it.
+---@class AtlasNotesRepository
+---@field host string
+---@field repo_full_name string
+---@field provider AtlasProviderId|nil Nil without a supported remote.
+
+---@type table<string, AtlasNotesRepository>
+local repositories = {}
+
+-- Without a supported remote, notes go to local/<repo>-<hash>, named after the main repo folder.
+-- The hash is of its .git path, so two repos with the same name stay apart and worktrees share notes.
+---@param root string|nil
+---@param on_done fun(repository: AtlasNotesRepository|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.repository(root, on_done)
+	root = root or git.default_cwd()
+	if repositories[root] then
+		on_done(repositories[root])
+		return nil
+	end
+
+	---@param repository AtlasNotesRepository
+	local function save(repository)
+		repositories[root] = repository
+		on_done(repository)
+	end
+
+	local requests = request_scope.new()
+	requests.run(function(done)
+		return git.local_repository(root, done)
+	end, function(found, err)
+		if found then
+			save(found)
+			return
+		end
+		requests.run(function(done)
+			return git.run(
+				{ "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir" },
+				{ text = true },
+				done
+			)
+		end, function(res)
+			local dir = res.code == 0 and vim.trim(res.stdout or "") or ""
+			if dir == "" then
+				on_done(nil, err)
+				return
+			end
+			local name = vim.fs.basename(dir) == ".git" and vim.fs.basename(vim.fs.dirname(dir)) or vim.fs.basename(dir)
+			name = name:gsub("%.git$", ""):gsub("[^%w_-]", "-")
+			save({ host = "local", repo_full_name = name .. "-" .. vim.fn.sha256(dir):sub(1, 8) })
+		end)
+	end)
+	return { cancel = requests.cancel }
+end
+
+---@param repository AtlasNotesRepository
 ---@param branch string
 ---@return { target: AtlasStorageTarget, items: AtlasNote[] }|nil, string|nil
 function M.for_branch(repository, branch)
 	return load(storage.target({
 		host = repository.host,
-		repository = repository.repo_full_name,
+		repo_full_name = repository.repo_full_name,
 		kind = "branch",
 		id = branch,
 	}))
 end
 
----@param repository AtlasTarget The local repository, as `git.local_repository` finds it.
+---@param repository AtlasNotesRepository
 ---@return boolean
 function M.has_branch_notes(repository)
 	local folder = vim.fs.joinpath(storage.root(), repository.host:lower(), repository.repo_full_name:lower())

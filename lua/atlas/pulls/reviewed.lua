@@ -14,7 +14,7 @@ local STALE_SECONDS = 30 * 24 * 60 * 60 -- 30 days
 local function path(pr)
 	local target, err = storage.target({
 		host = pr.link.html:match("^https?://([^/?#]+)"),
-		repository = pr.repo_full_name,
+		repo_full_name = pr.repo_full_name,
 		kind = "pr",
 		id = pr.id,
 	})

@@ -3,7 +3,7 @@ local M = {}
 ---@class AtlasStorageTarget
 ---@field ref string
 ---@field host string
----@field repository string
+---@field repo_full_name string
 ---@field kind "pr"|"branch"
 ---@field id string Pull request number or branch name.
 
@@ -18,7 +18,7 @@ function M.root()
 	return vim.fs.joinpath(vim.fn.stdpath("data"), "atlas")
 end
 
----@param value { host: string, repository: string, kind: "pr"|"branch", id: string|integer }
+---@param value { host: string, repo_full_name: string, kind: "pr"|"branch", id: string|integer }
 ---@return AtlasStorageTarget|nil, string|nil
 function M.target(value)
 	if type(value) ~= "table" then
@@ -26,10 +26,16 @@ function M.target(value)
 	end
 
 	local host = text(value.host):lower()
-	local repository = text(value.repository):lower()
+	local repo_full_name = text(value.repo_full_name):lower()
 	local id = text(value.id)
 	local valid_id = (value.kind == "pr" and id:match("^%d+$")) or (value.kind == "branch" and id ~= "")
-	if not valid_id or host == "" or repository == "" or host:find("/", 1, true) or repository:find("..", 1, true) then
+	if
+		not valid_id
+		or host == ""
+		or repo_full_name == ""
+		or host:find("/", 1, true)
+		or repo_full_name:find("..", 1, true)
+	then
 		return nil, "Invalid target"
 	end
 
@@ -37,9 +43,9 @@ function M.target(value)
 		return string.format("%%%02X", char:byte())
 	end)
 	return {
-		ref = string.format("%s/%s/%s-%s", host, repository, value.kind, folder),
+		ref = string.format("%s/%s/%s-%s", host, repo_full_name, value.kind, folder),
 		host = host,
-		repository = repository,
+		repo_full_name = repo_full_name,
 		kind = value.kind,
 		id = id,
 	},
@@ -57,7 +63,7 @@ function M.parse(ref)
 
 	return M.target({
 		host = parts[1],
-		repository = table.concat(parts, "/", 2, #parts - 1),
+		repo_full_name = table.concat(parts, "/", 2, #parts - 1),
 		kind = kind,
 		id = folder:gsub("%%(%x%x)", function(hex)
 			return string.char(tonumber(hex, 16))

@@ -1,4 +1,3 @@
-local git = require("atlas.core.git")
 local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
 
@@ -21,13 +20,13 @@ local function open(target)
 		return
 	end
 
-	git.local_repository(nil, function(repository)
+	notes.repository(nil, function(repository)
 		if not repository then
-			notify.warn("No supported Git repository found", { vim_notify = true })
+			notify.warn("No Git repository found", { vim_notify = true })
 			ui.open()
 			return
 		end
-		ui.open({ host = repository.host, repository = repository.repo_full_name })
+		ui.open(repository)
 	end)
 end
 

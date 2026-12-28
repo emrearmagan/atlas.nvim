@@ -10,7 +10,7 @@ local M = {}
 
 local requests = request_scope.new()
 
----@param repository AtlasTarget
+---@param repository AtlasNotesRepository
 ---@param branch string
 ---@param on_done fun(pr: PullRequest|nil, data: PullsReviewData|nil)
 local function fetch_comments(repository, branch, on_done)
@@ -122,7 +122,7 @@ function M.run()
 
 		requests.all({
 			repository = function(done)
-				return git.local_repository(root, done)
+				return notes.repository(root, done)
 			end,
 			branch = function(done)
 				return git.current_branch(root, done)
@@ -130,7 +130,7 @@ function M.run()
 		}, function(values, errors)
 			local repository, branch = values.repository, values.branch
 			if not repository or not branch then
-				notify.warn(errors.branch or errors.repository or "No supported Git repository found", {
+				notify.warn(errors.branch or errors.repository or "No Git repository found", {
 					vim_notify = true,
 				})
 				return
