@@ -82,7 +82,7 @@ local function target(options)
 	end
 
 	local found
-	require("atlas.core.git").local_repository(nil, function(...)
+	notes.repository(nil, function(...)
 		found = { ... }
 	end)
 	vim.wait(10000, function()

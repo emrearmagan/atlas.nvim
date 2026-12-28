@@ -103,7 +103,7 @@ local function load_notes(source, root, head, done)
 		local branch = source.branch
 		---@cast branch string
 		scope.run(function(found)
-			return git.local_repository(root, found)
+			return notes.repository(root, found)
 		end, function(repository)
 			if repository then
 				locate(notes.for_branch(repository, branch))

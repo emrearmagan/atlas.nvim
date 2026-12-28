@@ -1,4 +1,3 @@
-local context = require("atlas.buffer.context")
 local git = require("atlas.core.git")
 local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
@@ -12,10 +11,10 @@ local M = {}
 local function branch_notes(root, on_done)
 	local requests = request_scope.new()
 	requests.run(function(done)
-		return context.repository(root, done)
+		return notes.repository(root, done)
 	end, function(found)
 		if not found then
-			on_done(nil, "No supported Git repository found")
+			on_done(nil, "No Git repository found")
 			return
 		end
 
@@ -37,7 +36,7 @@ end
 function M.load(file, on_done)
 	local requests = request_scope.new()
 	requests.run(function(done)
-		return context.repository(file.root, done)
+		return notes.repository(file.root, done)
 	end, function(found)
 		if not found or not notes.has_branch_notes(found) then
 			on_done({})

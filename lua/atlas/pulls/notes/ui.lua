@@ -16,7 +16,7 @@ local namespace = vim.api.nvim_create_namespace("atlas.notes")
 ---@class AtlasNotesUIState
 ---@field buf integer|nil
 ---@field win integer|nil
----@field filter { host: string, repository: string, ref: string|nil }|nil
+---@field filter { host: string, repo_full_name: string, ref: string|nil }|nil
 ---@field documents AtlasNotesUIManagerDocument[]
 ---@field line_map table<integer, AtlasNotesUIItem>
 ---@field expanded table<string, boolean>
@@ -58,7 +58,7 @@ local function render()
 	local lines, spans, line_map = renderer.render_manager({
 		documents = state.documents,
 		width = win and vim.api.nvim_win_get_width(win) or vim.o.columns,
-		filter_label = filter and (filter.ref and notes.target_label(filter) or filter.repository) or nil,
+		filter_label = filter and (filter.ref and notes.target_label(filter) or filter.repo_full_name) or nil,
 		expanded = state.expanded,
 		action_keys = {
 			edit = key_label("ui.comments.edit"),
@@ -116,7 +116,7 @@ local function refresh()
 		documents = vim.tbl_filter(function(document)
 			local target = document.target
 			return target.host == filter.host:lower()
-				and target.repository == filter.repository:lower()
+				and target.repo_full_name == filter.repo_full_name:lower()
 				and (filter.ref == nil or target.ref == filter.ref)
 		end, documents)
 	end
@@ -298,7 +298,7 @@ local function ensure_buffer()
 	return buf
 end
 
----@param filter { host: string, repository: string, ref: string|nil }|nil Only notes of one pull request or branch, or of a whole repository without `ref`.
+---@param filter { host: string, repo_full_name: string, ref: string|nil }|nil Only notes of one pull request or branch, or of a whole repository without `ref`.
 function M.open(filter)
 	state.filter = filter
 	if filter and filter.ref then
