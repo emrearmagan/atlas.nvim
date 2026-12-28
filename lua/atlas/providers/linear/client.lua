@@ -75,6 +75,9 @@ function M.graphql(query, variables, on_done, ctx)
 		on_done(nil, "Missing or invalid Linear API key (providers.linear.token)")
 		return nil
 	end
+	if variables and next(variables) == nil then
+		variables = nil -- vim.json encodes {} as [], which Linear rejects.
+	end
 	local ok, payload = pcall(vim.json.encode, { query = query, variables = variables })
 	if not ok then
 		on_done(nil, "Linear request payload is invalid")

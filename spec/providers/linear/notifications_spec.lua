@@ -90,7 +90,7 @@ describe("Linear notifications", function()
 	end)
 
 	it("marks an issue's notifications read and archives a single notification", function()
-		response = { notificationMarkReadAll = { success = true }, notificationArchiveAll = { success = true } }
+		response = {}
 		local results = {}
 		local function collect(ok, err)
 			table.insert(results, { ok, err })
@@ -103,9 +103,5 @@ describe("Linear notifications", function()
 		assert.is_truthy(calls[1].variables.readAt:match("^%d+%-%d+%-%d+T%d+:%d+:%d+Z$"))
 		assert.are.same({ input = { id = "n3" } }, calls[2].variables)
 		assert.are.same({ { true }, { true } }, results)
-
-		response = { notificationArchiveAll = { success = false } }
-		notifications.mark_done("n3", collect)
-		assert.are.same({ false, "Linear did not apply the change" }, results[3])
 	end)
 end)

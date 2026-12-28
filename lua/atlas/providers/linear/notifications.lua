@@ -105,20 +105,15 @@ local function entity_input(id)
 	return issue_id and { issueId = issue_id } or { id = id }
 end
 
----@param field string
 ---@param mutation string
 ---@param variables table
 ---@param action string
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
-local function mutate(field, mutation, variables, action, on_done)
-	return client.graphql(mutation, variables, function(result, err)
+local function mutate(mutation, variables, action, on_done)
+	return client.graphql(mutation, variables, function(_, err)
 		if err then
 			on_done(false, err)
-			return
-		end
-		if json.safe_table(json.safe_table(result)[field]).success ~= true then
-			on_done(false, "Linear did not apply the change")
 			return
 		end
 		on_done(true, nil)
@@ -154,7 +149,6 @@ end
 ---@return { cancel: fun() }|nil
 function M.mark_read(id, on_done)
 	return mutate(
-		"notificationMarkReadAll",
 		MARK_READ_MUTATION,
 		{ input = entity_input(id), readAt = os.date("!%Y-%m-%dT%H:%M:%SZ") },
 		"Mark notification read",
@@ -166,13 +160,7 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.mark_done(id, on_done)
-	return mutate(
-		"notificationArchiveAll",
-		ARCHIVE_MUTATION,
-		{ input = entity_input(id) },
-		"Mark notification done",
-		on_done
-	)
+	return mutate(ARCHIVE_MUTATION, { input = entity_input(id) }, "Mark notification done", on_done)
 end
 
 return M

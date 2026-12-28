@@ -265,17 +265,8 @@ local function check_linear()
 		vim.health.info("Linear not configured")
 		return
 	end
-	local token = provider.token
-	if type(token) ~= "string" or token == "" then
-		vim.health.warn("Linear API key missing (providers.linear.token)")
-	-- The client refuses such a key, so every request would fail.
-	elseif token:find("[%s%c]") then
-		vim.health.error("providers.linear.token contains whitespace or control characters", {
-			"Remove them, e.g. token = vim.trim(vim.env.LINEAR_TOKEN or '')",
-		})
-	else
-		vim.health.ok("Linear API key configured")
-	end
+
+	check_credentials(provider, { "token" }, "Linear")
 	check_provider_views("linear")
 end
 

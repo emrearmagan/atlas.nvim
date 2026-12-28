@@ -64,6 +64,11 @@ describe("Linear client", function()
 		assert.is_nil(vim.json.encode(logs):find("lin_api_secret", 1, true))
 	end)
 
+	it("leaves out empty variables, which vim.json would send as an array", function()
+		client.graphql("query { teams { nodes { id } } }", {}, function() end)
+		assert.equal(vim.json.encode({ query = "query { teams { nodes { id } } }" }), calls[1].body)
+	end)
+
 	it("rejects missing and multiline API keys before starting HTTP", function()
 		for _, token in ipairs({ "", "secret\nheader" }) do
 			options.token = token
