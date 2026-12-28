@@ -187,6 +187,14 @@ _G.vim = {
 		return dst
 	end,
 
+	list_slice = function(list, first, last)
+		local out = {}
+		for i = first or 1, last or #list do
+			out[#out + 1] = list[i]
+		end
+		return out
+	end,
+
 	tbl_keys = function(t)
 		local keys = {}
 		for k in pairs(t) do

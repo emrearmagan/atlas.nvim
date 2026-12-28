@@ -193,7 +193,7 @@ function M.fetch_by_refs(refs, opts, on_done)
 	end
 	local starts = {}
 	for first = 1, #missing, MAX_PAGE do
-		local ids = { unpack(missing, first, math.min(first + MAX_PAGE - 1, #missing)) }
+		local ids = vim.list_slice(missing, first, math.min(first + MAX_PAGE - 1, #missing))
 		starts[tostring(first)] = function(done)
 			return service.graphql(
 				string.format(ISSUES_BY_KEY_QUERY, DETAIL_FIELDS),

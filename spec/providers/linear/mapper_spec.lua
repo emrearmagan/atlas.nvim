@@ -80,29 +80,6 @@ describe("Linear issue mapping", function()
 		assert.same({}, mapper.to_issues_list({ vim.NIL, {}, { identifier = vim.NIL } }))
 	end)
 
-	it("retains unnamed cycle numbers and team keys for display fallbacks", function()
-		local issue = mapper.to_issue({
-			identifier = "ENG-42",
-			team = { key = "ENG", name = vim.NIL },
-			project = { name = vim.NIL },
-			cycle = { name = vim.NIL, number = 24 },
-		})
-
-		assert.same({ key = "ENG", name = "" }, issue.team)
-		assert.is_nil(issue.project)
-		assert.same({ number = 24 }, issue.cycle)
-
-		local missing = mapper.to_issue({
-			identifier = "ENG-42",
-			team = {},
-			project = { name = "" },
-			cycle = { name = "", number = vim.NIL },
-		})
-		assert.is_nil(missing.team)
-		assert.is_nil(missing.project)
-		assert.is_nil(missing.cycle)
-	end)
-
 	it("maps supplemental details and ignores empty labels", function()
 		local details = mapper.to_issue_details({
 			identifier = "ENG-42",

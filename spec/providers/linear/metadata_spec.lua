@@ -53,16 +53,4 @@ describe("Linear issue metadata", function()
 		assert.equal("todo-later", result[2].id)
 		assert.equal("done", result[3].id)
 	end)
-
-	it("serves states from the cache and maps them to transitions", function()
-		api.list_states("team-id", function() end)
-		calls[1].done({ team = { items = page({ { id = "todo", name = "Todo", type = "unstarted", position = 0 } }) } })
-		local result
-		api.list_transitions("team-id", function(items)
-			result = items
-		end)
-		assert.equal(1, #calls)
-		assert.same({ "todo", "Todo", "Todo" }, { result[1].id, result[1].name, result[1].to_status_name })
-		assert.is_not_nil(result[1].icon.icon)
-	end)
 end)

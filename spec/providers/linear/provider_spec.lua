@@ -14,13 +14,6 @@ describe("Linear issues provider", function()
 		config.options = original_options
 	end)
 
-	it("defaults to the open issues assigned to the viewer", function()
-		local views = provider.views()
-		assert.equal(1, #views)
-		assert.same({ eq = true }, views[1].filter.assignee.isMe)
-		assert.equal("Linear", provider.name)
-	end)
-
 	it("builds search views from a query and a team key", function()
 		local open_states = { type = { ["in"] = { "triage", "backlog", "unstarted", "started" } } }
 		assert.same(

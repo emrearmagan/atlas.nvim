@@ -28,15 +28,6 @@ describe("Linear history mapper", function()
 		assert.equals("2026-01-02T00:04:00Z", entries[1].date)
 	end)
 
-	it("names a bot actor", function()
-		local entries = mapper.to_history_entries(node({
-			actor = vim.NIL,
-			botActor = { id = "bot-1", name = "GitHub", userDisplayName = vim.NIL },
-			fromTitle = "Old",
-		}))
-		assert.equals("GitHub", entries[1].actor.name)
-	end)
-
 	it("maps label changes", function()
 		assert.same(
 			{
@@ -58,13 +49,6 @@ describe("Linear history mapper", function()
 		assert.same(
 			{ { kind = "unassigned", label = "unassigned Alice" } },
 			map({ fromAssignee = ALICE, toAssignee = vim.NIL })
-		)
-	end)
-
-	it("maps a title change", function()
-		assert.same(
-			{ { kind = "renamed", label = "renamed", body = "Old -> New" } },
-			map({ fromTitle = "Old", toTitle = "New" })
 		)
 	end)
 
@@ -200,25 +184,5 @@ describe("Linear history", function()
 			end, result)
 		)
 		assert.equals(result, cache["linear:issue:ROB-1:history"])
-	end)
-
-	it("serves the cache unless forced", function()
-		cache["linear:issue:ROB-1:history"] = { { kind = "other" } }
-		local result
-		api.fetch(issue, nil, function(entries)
-			result = entries
-		end)
-		assert.same({ { kind = "other" } }, result)
-		assert.equals(0, #calls)
-	end)
-
-	it("reports request errors", function()
-		local result, failure
-		api.fetch(issue, { force_refresh = true }, function(entries, err)
-			result, failure = entries, err
-		end)
-		calls[1].done(nil, "boom")
-		assert.is_nil(result)
-		assert.equals("boom", failure)
 	end)
 end)

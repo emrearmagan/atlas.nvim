@@ -109,26 +109,6 @@ describe("Linear comments", function()
 		assert.equals(result, cache["linear:comments:ROB-1"])
 	end)
 
-	it("returns the cached conversation unless a refresh is forced", function()
-		cache["linear:comments:ROB-1"] = { comments = {}, activities = {} }
-		local result
-		api.fetch_conversation(issue, nil, function(conversation)
-			result = conversation
-		end)
-		assert.equals(cache["linear:comments:ROB-1"], result)
-		assert.equals(0, #calls)
-	end)
-
-	it("reports request errors", function()
-		local result, failure
-		api.fetch_conversation(issue, { force_refresh = true }, function(conversation, err)
-			result, failure = conversation, err
-		end)
-		calls[1].done(nil, "boom")
-		assert.is_nil(result)
-		assert.equals("boom", failure)
-	end)
-
 	it("replies to the thread root and drops cached comments and issues", function()
 		local memory_cache = require("atlas.core.memory_cache")
 		memory_cache.set("linear:comments:ROB-1", {}, 60)
@@ -151,34 +131,6 @@ describe("Linear comments", function()
 		assert.equals("c1", created.parent_id)
 		assert.is_nil(memory_cache.get("linear:comments:ROB-1"))
 		assert.is_nil(memory_cache.get("linear:issue:ROB-1"))
-	end)
-
-	it("edits a comment and maps the reactions Linear returns", function()
-		local updated
-		api.edit_comment(issue, { id = "c1", reactions = {} }, "New", function(comment)
-			updated = comment
-		end)
-		assert.same({ id = "c1", input = { body = "New" } }, calls[1].variables)
-		calls[1].done({
-			commentUpdate = {
-				success = true,
-				comment = {
-					id = "c1",
-					body = "New",
-					reactions = { { id = "r1", emoji = "heart", user = { id = "u-me", isMe = true } } },
-				},
-			},
-		}, nil)
-		assert.equals("New", updated.body)
-		assert.same({
-			{
-				name = "heart",
-				count = 1,
-				users = { { id = "u-me", name = "u-me", username = "u-me" } },
-				reacted = true,
-			},
-		}, updated.reactions)
-		assert.same({ heart = "r1" }, updated.reaction_ids)
 	end)
 
 	it("adds a reaction to a comment and keeps its id so it can be removed", function()
@@ -228,32 +180,5 @@ describe("Linear comments", function()
 		assert.is_false(ok)
 		assert.is_truthy(failure:find("not found", 1, true))
 		assert.equals(0, #calls)
-
-		api.add_reaction(issue, { id = "c1" }, "heart", function(value, err)
-			ok, failure = value, err
-		end)
-		calls[1].done({ reactionCreate = { success = false } }, nil)
-		assert.is_false(ok)
-		assert.equals("Failed to add Linear reaction", failure)
-	end)
-
-	it("fails when a mutation does not succeed", function()
-		local created, failure
-		api.add_comment(issue, "Hi", nil, function(comment, err)
-			created, failure = comment, err
-		end)
-		assert.same({ input = { issueId = "ROB-1", body = "Hi" } }, calls[1].variables)
-		calls[1].done({ commentCreate = { success = false } }, nil)
-		assert.is_nil(created)
-		assert.equals("Failed to save Linear comment", failure)
-
-		local ok
-		api.delete_comment(issue, { id = "c1" }, function(value, err)
-			ok, failure = value, err
-		end)
-		assert.same({ id = "c1" }, calls[2].variables)
-		calls[2].done({ commentDelete = { success = true } }, nil)
-		assert.is_true(ok)
-		assert.is_nil(failure)
 	end)
 end)

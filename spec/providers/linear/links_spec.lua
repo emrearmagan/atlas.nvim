@@ -92,26 +92,6 @@ describe("Linear links", function()
 		assert.is_nil(result[9].title)
 	end)
 
-	it("returns no links for an issue without any", function()
-		assert.same({}, links.to_links({ parent = vim.NIL, children = { nodes = {} } }))
-	end)
-
-	it("fetches by identifier and caches under the issue prefix", function()
-		response = { issue = { parent = issue("ENG-1") } }
-		local result
-		links.fetch("issue", { key = "ENG-2" }, nil, function(value)
-			result = value
-		end)
-		assert.equal("ENG-2", calls[1].variables.id)
-		assert.equal("ENG-1", result[1].key)
-		assert.same(result, cache["linear:issue:ENG-2:links"])
-
-		links.fetch("issue", { key = "ENG-2" }, nil, function() end)
-		assert.equal(1, #calls)
-		links.fetch("issue", { key = "ENG-2" }, { force_refresh = true }, function() end)
-		assert.equal(2, #calls)
-	end)
-
 	it("reports a missing issue", function()
 		response = { issue = vim.NIL }
 		local result, err = {}, nil

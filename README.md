@@ -430,10 +430,7 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
 
     ---@type AtlasLinearConfig
     linear = {
-      -- Personal API key: https://linear.app/settings/account/security
-      -- Read from ATLAS_LINEAR_API_KEY by default, so `linear = {}` is enough.
-      -- Set token to override it.
-      -- token = vim.env.LINEAR_TOKEN,
+      token = vim.env.LINEAR_TOKEN,
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
   },
@@ -454,6 +451,7 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
 - Azure DevOps: a [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate), or the Azure CLI when `token` is unset.
 - Jira: an [API token](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/) with your `email`, or a bearer token with `auth_method = "bearer"`.
 - Gitea / Forgejo: an API token.
+- Linear: a [personal API key](https://linear.app/settings/account/security).
 
 GitHub and GitLab can also sign in through the browser with OAuth.
 
@@ -1188,9 +1186,7 @@ issues = {
 <details>
 <summary><strong>Linear</strong></summary>
 
-Uses the shared `providers.linear` authentication. Set `ATLAS_LINEAR_API_KEY` and add `providers = { linear = {} }`, or set `providers.linear.token`, which wins over the variable. Views use Linear's [`IssueFilter`](https://linear.app/developers/filtering), and `search` adds a text search. Without views, Atlas shows your open assigned issues. `:Atlas search linear` asks for a team when you have more than one.
-
-Press `N` in the dashboard to open your Linear notifications, grouped per issue. Team metadata (states, members, labels and projects) is cached for `cache_ttl` seconds.
+Views use Linear's [`IssueFilter`](https://linear.app/developers/filtering).
 
 [Full configuration](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/linear/config.lua)
 
