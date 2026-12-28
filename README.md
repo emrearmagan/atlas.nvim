@@ -33,15 +33,13 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
   - [GitLab](#gitlab)
   - [Bitbucket](#bitbucket)
   - [Azure DevOps](#azure)
-  - [Gitea](#gitea)
-  - [Forgejo](#forgejo)
+  - [Gitea and Forgejo](#gitea)
 - [Issues](#issues)
   - [GitHub](#github-issues)
   - [GitLab](#gitlab-issues)
   - [Jira](#jira)
   - [Azure DevOps](#azure-issues)
-  - [Gitea](#gitea-issues)
-  - [Forgejo](#forgejo-issues)
+  - [Gitea and Forgejo](#gitea-issues)
   - [Linear](#linear)
 - [Customization](#customization)
 - [Commands](#commands)
@@ -779,12 +777,17 @@ pulls = {
 },
 ```
 
+<img  alt="azure-pulls" src="https://github.com/user-attachments/assets/7ec68c57-7230-40bb-81d5-a93851fbabef" />
+
+
 </details>
 
 <a id="gitea"></a>
 
 <details>
-<summary><strong>Gitea</strong></summary>
+<summary><strong>Gitea and Forgejo</strong></summary>
+
+Full configuration: [Gitea](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/pulls/providers/forge/gitea/config.lua), [Forgejo](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/pulls/providers/forge/forgejo/config.lua)
 
 ```lua
 pulls = {
@@ -809,18 +812,6 @@ pulls = {
       },
     },
   },
-},
-```
-
-</details>
-
-<a id="forgejo"></a>
-
-<details>
-<summary><strong>Forgejo</strong></summary>
-
-```lua
-pulls = {
   ---@type AtlasForgejoPullsConfig
   forgejo = {
     draft_prefix = "WIP:",
@@ -844,6 +835,11 @@ pulls = {
   },
 },
 ```
+
+<p align="center">
+  <img width="49%" alt="gitea" src="https://github.com/user-attachments/assets/630e0c30-ce59-4f78-ab32-00d82c7557bb">
+  <img width="49%" alt="forgejo" src="https://github.com/user-attachments/assets/b6aa03d8-699b-4cb2-ac31-3fc9111435c8">
+</p>
 
 </details>
 
@@ -1111,12 +1107,17 @@ issues = {
 },
 ```
 
+<img alt="azure-issues" src="https://github.com/user-attachments/assets/5c078ad6-6e13-49ed-b503-a9a0d139867b" />
+
+
 </details>
 
 <a id="gitea-issues"></a>
 
 <details>
-<summary><strong>Gitea Issues</strong></summary>
+<summary><strong>Gitea and Forgejo Issues</strong></summary>
+
+Full configuration: [Gitea](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/forge/gitea/config.lua), [Forgejo](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/forge/forgejo/config.lua)
 
 ```lua
 issues = {
@@ -1140,20 +1141,6 @@ issues = {
       },
     },
   },
-},
-```
-
-`extra_params` passes additional query parameters to Gitea's issue endpoint.
-
-</details>
-
-<a id="forgejo-issues"></a>
-
-<details>
-<summary><strong>Forgejo Issues</strong></summary>
-
-```lua
-issues = {
   ---@type AtlasForgejoIssuesConfig
   forgejo = {
     views = {
@@ -1177,7 +1164,12 @@ issues = {
 },
 ```
 
-`extra_params` passes additional query parameters to Forgejo's issue endpoint.
+`extra_params` passes additional query parameters to the issue endpoint.
+
+<p align="center">
+  <img width="49%" alt="gitea" src="https://github.com/user-attachments/assets/0bde10a1-0597-430b-8001-0b3792a89610" />
+  <img width="49%" alt="forgejo" src="https://github.com/user-attachments/assets/92737284-c89a-4fb5-ad07-bd4976e9461e" />
+</p>
 
 </details>
 

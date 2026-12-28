@@ -21,16 +21,14 @@ CONTENTS                                                       *atlas-contents*
      Bitbucket .............................. |atlas-pulls-bitbucket|
      GitLab ................................. |atlas-pulls-gitlab|
      Azure DevOps ........................... |atlas-pulls-azure|
-     Gitea .................................. |atlas-pulls-gitea|
-     Forgejo ................................ |atlas-pulls-forgejo|
+     Gitea and Forgejo ...................... |atlas-pulls-gitea|
   5. Issues ................................. |atlas-issues|
      Jira ................................... |atlas-issues-jira|
      Jira project fields .................... |atlas-issues-jira-fields|
      GitHub ................................. |atlas-issues-github|
      GitLab ................................. |atlas-issues-gitlab|
      Azure DevOps ........................... |atlas-issues-azure|
-     Gitea .................................. |atlas-issues-gitea|
-     Forgejo ................................ |atlas-issues-forgejo|
+     Gitea and Forgejo ...................... |atlas-issues-gitea|
      Linear ................................. |atlas-issues-linear|
   6. Customization .......................... |atlas-customization|
      Statusline ............................. |atlas-statusline|
@@ -672,7 +670,11 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/pulls/providers/az
 <
 
 ------------------------------------------------------------------------------
-GITEA PULLS                                              *atlas-pulls-gitea*
+GITEA AND FORGEJO PULLS              *atlas-pulls-gitea* *atlas-pulls-forgejo*
+
+Full configuration:
+https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/pulls/providers/forge/gitea/config.lua
+https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/pulls/providers/forge/forgejo/config.lua
 
 >lua
   pulls = {
@@ -699,14 +701,6 @@ GITEA PULLS                                              *atlas-pulls-gitea*
         },
       },
     },
-  }
-<
-
-------------------------------------------------------------------------------
-FORGEJO PULLS                                          *atlas-pulls-forgejo*
-
->lua
-  pulls = {
     ---@type AtlasForgejoPullsConfig
     forgejo = {
       draft_prefix = "WIP:",
@@ -965,7 +959,11 @@ https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/a
 <
 
 ------------------------------------------------------------------------------
-GITEA ISSUES                                            *atlas-issues-gitea*
+GITEA AND FORGEJO ISSUES           *atlas-issues-gitea* *atlas-issues-forgejo*
+
+Full configuration:
+https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/forge/gitea/config.lua
+https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/forge/forgejo/config.lua
 
 >lua
   issues = {
@@ -984,15 +982,6 @@ GITEA ISSUES                                            *atlas-issues-gitea*
         },
       },
     },
-  }
-<
-`extra_params` passes additional query parameters to Gitea's issue endpoint.
-
-------------------------------------------------------------------------------
-FORGEJO ISSUES                                        *atlas-issues-forgejo*
-
->lua
-  issues = {
     ---@type AtlasForgejoIssuesConfig
     forgejo = {
       views = {
@@ -1010,7 +999,7 @@ FORGEJO ISSUES                                        *atlas-issues-forgejo*
     },
   }
 <
-`extra_params` passes additional query parameters to Forgejo's issue endpoint.
+`extra_params` passes additional query parameters to the issue endpoint.
 
 ------------------------------------------------------------------------------
 LINEAR ISSUES                                            *atlas-issues-linear*
