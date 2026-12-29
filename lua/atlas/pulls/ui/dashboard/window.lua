@@ -144,25 +144,7 @@ local function configure_window()
 	if win == nil then
 		return
 	end
-	for name, value in pairs({
-		number = false,
-		relativenumber = false,
-		list = false,
-		signcolumn = "no",
-		statuscolumn = "",
-		foldcolumn = "0",
-		foldmethod = "manual",
-		foldenable = false,
-		wrap = false,
-		cursorline = true,
-		scrollbind = false,
-		cursorbind = false,
-		diff = false,
-		winbar = "",
-		winhighlight = "Normal:Normal,NormalFloat:Normal,FloatBorder:FloatBorder,CursorLine:CursorLine",
-	}) do
-		vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
-	end
+	utils.window.set_view_options(win)
 	M.statusline:attach(win)
 end
 
