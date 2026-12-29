@@ -459,6 +459,14 @@ function Renderer:toggle_layout()
 	end
 end
 
+function Renderer:toggle_overlay()
+	self.overlay = not self.overlay
+	if self.document then
+		render.draw_changes(self, self.document)
+		self.annotations = annotations.render(self, self.document)
+	end
+end
+
 function Renderer:toggle_compact()
 	self.options.compact = not self.options.compact
 	if self.document then
@@ -661,6 +669,7 @@ function Renderer.new(session, options, on_file)
 		on_file = on_file,
 		requests = requests.new(),
 		preferred_layout = options.layout == "side-by-side" and "side-by-side" or "inline",
+		overlay = true,
 		inline_hunk_lines = {},
 		annotations = {},
 		expanded_threads = {},

@@ -523,6 +523,12 @@ pulls = {
       comment = "┃", -- Lines with comments or notes.
       changed = "»", -- Lines changed by other commits.
       outdated = "~", -- Lines with outdated comments.
+      -- Changed lines.
+      hunks = {
+        line = "┃", -- Added, changed and removed lines. The color tells which.
+        removed = "▁", -- Below removed lines.
+        removed_top = "▔", -- Removed lines at the top of the file.
+      },
       -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
       added = "A",
       modified = "M",

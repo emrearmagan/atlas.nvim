@@ -430,6 +430,26 @@ function M.dynamic_for_bg(identifier)
 	return string.format("AtlasDynBgColor%02d", palette_index(identifier))
 end
 
+local NONE = "AtlasNone"
+
+-- Turns highlight groups off in one window, or back on.
+---@param win integer
+---@param groups string[]
+---@param shown boolean
+function M.show_in_window(win, groups, shown)
+	local entries = vim.tbl_filter(function(entry)
+		return not vim.endswith(entry, ":" .. NONE)
+	end, vim.split(vim.wo[win][0].winhighlight, ",", { trimempty = true }))
+
+	-- An empty group drops the color, and the last entry for a group wins.
+	if not shown then
+		for _, group in ipairs(groups) do
+			entries[#entries + 1] = group .. ":" .. NONE
+		end
+	end
+	vim.wo[win][0].winhighlight = table.concat(entries, ",")
+end
+
 function M.setup()
 	for name, target in pairs(links()) do
 		set_default(name, { link = target })

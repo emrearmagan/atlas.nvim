@@ -344,6 +344,12 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           comment = "┃", -- lines with comments or notes
           changed = "»", -- lines changed by other commits
           outdated = "~", -- lines with outdated comments
+          -- changed lines
+          hunks = {
+            line = "┃", -- added, changed and removed lines, the color tells which
+            removed = "▁", -- below removed lines
+            removed_top = "▔", -- removed lines at the top of the file
+          },
           -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
           added = "A",
           modified = "M",

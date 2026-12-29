@@ -79,10 +79,16 @@
 ---@field create (fun(ctx: AtlasWorktreeContext, done: fun(path: string|nil, err: string|nil)))|nil Requires `remove`.
 ---@field remove (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted)))|nil Requires `create`.
 
+---@class AtlasPullsDiffHunkSignsConfig
+---@field line string|nil Added, changed and removed lines. The color tells which.
+---@field removed string|nil Below removed lines.
+---@field removed_top string|nil Removed lines at the top of the file.
+
 ---@class AtlasPullsDiffSignsConfig
 ---@field comment string|nil
 ---@field changed string|nil
 ---@field outdated string|nil
+---@field hunks AtlasPullsDiffHunkSignsConfig|nil Changed lines.
 ---@field added string|nil
 ---@field modified string|nil
 ---@field deleted string|nil
@@ -271,6 +277,11 @@ local defaults = {
 				comment = "┃",
 				changed = "»",
 				outdated = "~",
+				hunks = {
+					line = "┃",
+					removed = "▁",
+					removed_top = "▔",
+				},
 				added = "A",
 				modified = "M",
 				deleted = "D",

@@ -1,3 +1,6 @@
+local highlights = require("atlas.ui.highlights")
+local signs = require("atlas.pulls.diff.ui.signs")
+
 local M = {}
 local namespace = vim.api.nvim_create_namespace("atlas.diff.inline")
 local deleted_namespace = vim.api.nvim_create_namespace("atlas.diff.deleted")
@@ -61,8 +64,6 @@ local function render_inline(renderer, document)
 
 	if file.status == "added" or file.status == "deleted" then
 		renderer.inline_hunk_lines = { 1 }
-		local group = file.status == "added" and "DiffAdd" or "DiffDelete"
-		highlight(buf, 1, vim.api.nvim_buf_line_count(buf), group)
 		return
 	end
 
@@ -71,7 +72,6 @@ local function render_inline(renderer, document)
 		local new_start, new_count = hunk.new_start, hunk.new_count
 		local target = new_count > 0 and new_start or new_start + 1
 		renderer.inline_hunk_lines[#renderer.inline_hunk_lines + 1] = math.min(target, line_count)
-		highlight(buf, new_start, new_count, "DiffAdd")
 	end
 
 	if #document.hunks > 0 then
@@ -88,6 +88,9 @@ end
 function M.deleted_lines(renderer, old_lines, hunks, cards, previews)
 	local buf = renderer.right.buf
 	vim.api.nvim_buf_clear_namespace(buf, deleted_namespace, 0, -1)
+	if not renderer.overlay then
+		return 0
+	end
 
 	local line_count = vim.api.nvim_buf_line_count(buf)
 	local width = vim.api.nvim_win_get_width(renderer.right.win) - vim.fn.getwininfo(renderer.right.win)[1].textoff
@@ -168,6 +171,43 @@ local function render_side_by_side(renderer, binary)
 	end
 end
 
+-- Marks the changes in the sign column, and colors them while the overlay is on.
+---@param renderer AtlasDiffNativeRenderer
+---@param document AtlasDiffDocument
+function M.draw_changes(renderer, document)
+	local buf, status = renderer.right.buf, document.file.status
+	vim.api.nvim_buf_clear_namespace(renderer.left.buf, namespace, 0, -1)
+	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+	if renderer.left.win then
+		-- Vim's diff mode colors side-by-side itself, so those colors get switched off instead.
+		-- DiffDelete is left alone, it only colors the filler lines.
+		local diff_groups = { "DiffAdd", "DiffChange", "DiffText" }
+		for _, pane in ipairs({ renderer.left, renderer.right }) do
+			highlights.show_in_window(pane.win, diff_groups, renderer.overlay)
+		end
+	end
+	if document.binary then
+		return
+	end
+
+	if renderer.left.win then
+		signs.render(namespace, renderer.left.buf, "LEFT", document.hunks)
+	end
+	signs.render(namespace, buf, "RIGHT", document.hunks, status)
+	if not renderer.overlay or renderer.left.win then
+		return
+	end
+
+	if status == "added" or status == "deleted" then
+		local group = status == "added" and "DiffAdd" or "DiffDelete"
+		highlight(buf, 1, vim.api.nvim_buf_line_count(buf), group)
+		return
+	end
+	for _, hunk in ipairs(document.hunks) do
+		highlight(buf, hunk.new_start, hunk.new_count, "DiffAdd")
+	end
+end
+
 ---@param renderer AtlasDiffNativeRenderer
 ---@param document AtlasDiffDocument
 function M.compact(renderer, document)
@@ -198,6 +238,7 @@ function M.render(renderer, document)
 	else
 		render_inline(renderer, document)
 	end
+	M.draw_changes(renderer, document)
 
 	M.compact(renderer, document)
 
