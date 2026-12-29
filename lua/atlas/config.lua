@@ -423,6 +423,7 @@ local defaults = {
 					toggle_review_panel = "gR",
 					toggle_detail_panel = "gD",
 					toggle_comments = "gH",
+					toggle_overlay = "go",
 					toggle_edit = "gE",
 				},
 				explorer = {

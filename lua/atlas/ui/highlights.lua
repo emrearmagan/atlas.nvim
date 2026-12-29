@@ -207,13 +207,18 @@ local function links()
 		AtlasLogDebug = "AtlasTextMuted",
 
 		-- Diff file status
-		AtlasDiffAdded = "DiagnosticOk",
-		AtlasDiffModified = "DiagnosticWarn",
-		AtlasDiffDeleted = "DiagnosticError",
+		AtlasDiffAdded = "Added",
+		AtlasDiffModified = "Changed",
+		AtlasDiffDeleted = "Removed",
 		AtlasDiffRenamed = "DiagnosticInfo",
 		AtlasDiffCopied = "DiagnosticInfo",
 		AtlasDiffTypeChanged = "DiagnosticWarn",
 		AtlasDiffConflicted = "DiagnosticError",
+
+		-- Overlay signs. The GitSign in the name puts them next to git signs in Snacks.
+		AtlasGitSignAdd = "AtlasDiffAdded",
+		AtlasGitSignChange = "AtlasDiffModified",
+		AtlasGitSignDelete = "AtlasDiffDeleted",
 
 		-- Jira
 		AtlasJiraEpic = "AtlasLogWarn",
