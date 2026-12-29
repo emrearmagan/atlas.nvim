@@ -935,6 +935,15 @@ local function fallback(session, options, err)
 	options.open_cmd = "AtlasDiff"
 end
 
+---@param renderer AtlasDiffRenderer
+local function mark_panes(renderer)
+	for _, pane in pairs({ renderer.left, renderer.right }) do
+		if pane.win then
+			vim.w[pane.win].atlas_diff = true
+		end
+	end
+end
+
 ---@param viewer AtlasDiffViewer
 ---@param file AtlasDiffFile|nil
 local function on_file(viewer, file)
@@ -947,11 +956,9 @@ local function on_file(viewer, file)
 	end
 
 	keymaps.setup(viewer)
+	mark_panes(viewer.renderer)
 	for _, pane in pairs({ viewer.renderer.left, viewer.renderer.right }) do
 		viewer.statusline:attach(pane.win)
-		if pane.win then
-			vim.w[pane.win].atlas_diff = true
-		end
 	end
 
 	if changed and viewer.id then
@@ -981,6 +988,7 @@ local function open_renderer(viewer, module)
 	end
 
 	viewer.renderer = renderer
+	mark_panes(renderer)
 end
 
 ---@param viewer AtlasDiffViewer
