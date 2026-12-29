@@ -13,10 +13,12 @@ local annotations = require("atlas.pulls.diff.codediff.annotations")
 local keymaps = require("atlas.pulls.diff.codediff.keymaps")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
+local highlights = require("atlas.ui.highlights")
 local utils = require("atlas.core.utils")
 local worktree = require("atlas.pulls.diff.worktree")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 local has_refresh, refresh = pcall(require, "codediff.ui.refresh")
+local inline_namespace = vim.api.nvim_create_namespace("codediff-inline")
 
 ---@class AtlasDiffCodeDiffRenderer: AtlasDiffRenderer
 ---@field observer integer
@@ -25,6 +27,16 @@ local has_refresh, refresh = pcall(require, "codediff.ui.refresh")
 ---@field on_done (fun(err?: string))|nil
 local Renderer = {}
 Renderer.__index = Renderer
+
+-- CodeDiff's own diff colors which are hidden, when the overlay is off.
+local highlight_groups = {
+	"CodeDiffLineInsert",
+	"CodeDiffLineDelete",
+	"CodeDiffCharInsert",
+	"CodeDiffCharDelete",
+	"CodeDiffLineMove",
+	"CodeDiffCharMove",
+}
 
 ---@param renderer AtlasDiffRenderer
 local function update_panes(renderer)
@@ -57,6 +69,11 @@ function Renderer:redraw()
 		)
 	end
 
+	for _, pane in ipairs({ self.left, self.right }) do
+		if pane.win then
+			highlights.show_in_window(pane.win, highlight_groups, self.overlay)
+		end
+	end
 	annotations.render(self, self.current_file, session)
 
 	local on_done = self.on_done
@@ -95,6 +112,25 @@ local function observe_rendering(renderer)
 				vim.schedule(function()
 					renderer:redraw()
 				end)
+			end
+		end,
+	})
+
+	-- CodeDiff draws its inline colors and removed lines into one namespace.
+	-- While the overlay is off, we clear it right after every render.
+	vim.api.nvim_create_autocmd("User", {
+		group = renderer.group,
+		pattern = "CodeDiffRender",
+		callback = function(event)
+			local buf = event.data.modified_bufnr
+			if
+				not renderer.overlay
+				and event.data.tabpage == renderer.tabpage
+				and codediff.get_current_layout(renderer.tabpage) == "inline"
+				and buf
+				and vim.api.nvim_buf_is_valid(buf)
+			then
+				vim.api.nvim_buf_clear_namespace(buf, inline_namespace, 0, -1)
 			end
 		end,
 	})
@@ -364,6 +400,7 @@ function Renderer.new(session, options, on_file)
 			on_file = on_file,
 			annotations = {},
 			expanded_threads = {},
+			overlay = true,
 			observer = vim.api.nvim_create_namespace("atlas.diff.codediff.observe." .. tabpage),
 			group = vim.api.nvim_create_augroup("AtlasDiffCodeDiff" .. tabpage, { clear = true }),
 			left = { buf = opened.original_buf, win = opened.original_win },
@@ -474,6 +511,16 @@ function Renderer:toggle_layout()
 	codediff.toggle_layout(self.tabpage)
 	update_panes(self)
 	self.on_file(self.current_file)
+end
+
+function Renderer:toggle_overlay()
+	self.overlay = not self.overlay
+	local file = self.current_file
+	-- Added and deleted files have no inline diff, only colors.
+	if file and file.status ~= "added" and file.status ~= "deleted" then
+		inline.rerender(self.tabpage)
+	end
+	self:redraw()
 end
 
 function Renderer:dispose()
