@@ -88,7 +88,7 @@ end
 function M.deleted_lines(renderer, old_lines, hunks, cards, previews)
 	local buf = renderer.right.buf
 	vim.api.nvim_buf_clear_namespace(buf, deleted_namespace, 0, -1)
-	if not renderer.overlay then
+	if not renderer.options.overlay then
 		return 0
 	end
 
@@ -183,7 +183,7 @@ function M.draw_changes(renderer, document)
 		-- DiffDelete is left alone, it only colors the filler lines.
 		local diff_groups = { "DiffAdd", "DiffChange", "DiffText" }
 		for _, pane in ipairs({ renderer.left, renderer.right }) do
-			highlights.show_in_window(pane.win, diff_groups, renderer.overlay)
+			highlights.show_in_window(pane.win, diff_groups, renderer.options.overlay)
 		end
 	end
 	if document.binary then
@@ -194,7 +194,7 @@ function M.draw_changes(renderer, document)
 		signs.render(namespace, renderer.left.buf, "LEFT", document.hunks)
 	end
 	signs.render(namespace, buf, "RIGHT", document.hunks, status)
-	if not renderer.overlay or renderer.left.win then
+	if not renderer.options.overlay or renderer.left.win then
 		return
 	end
 

@@ -133,7 +133,6 @@ function Renderer.new(session, options, on_file)
 		group = vim.api.nvim_create_augroup("AtlasDiffDiffview" .. diffview.tabpage, { clear = true }),
 		annotations = {},
 		expanded_threads = {},
-		overlay = true,
 		hunks = {},
 		split_hunks = {},
 	}, Renderer)
@@ -266,14 +265,14 @@ function Renderer:redraw()
 	local diff_groups = { "DiffAdd", "DiffChange", "DiffText" }
 	for _, pane in ipairs({ self.left, self.right }) do
 		if pane.win then
-			highlights.show_in_window(pane.win, diff_groups, self.overlay)
+			highlights.show_in_window(pane.win, diff_groups, self.options.overlay)
 		end
 	end
 	annotations.render(self)
 end
 
 function Renderer:toggle_overlay()
-	self.overlay = not self.overlay
+	self.options.overlay = not self.options.overlay
 	self:redraw()
 end
 

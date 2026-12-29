@@ -340,11 +340,11 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
         open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
         comment_display = "virtual_lines", -- or compact "virtual_text" hints
+        overlay = true, -- diff colors and removed lines
         signs = {
           comment = "┃", -- lines with comments or notes
           changed = "»", -- lines changed by other commits
           outdated = "~", -- lines with outdated comments
-          -- changed lines
           hunks = {
             line = "┃", -- added, changed and removed lines, the color tells which
             removed = "▁", -- below removed lines

@@ -101,6 +101,7 @@
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
 ---@field layout "side-by-side"|"inline"|nil
 ---@field compact boolean|nil
+---@field overlay boolean|nil Diff colors and removed lines.
 ---@field comment_display "virtual_lines"|"virtual_text"|nil
 ---@field explorer AtlasPullsDiffExplorerConfig|nil
 ---@field review_panel AtlasPullsDiffReviewPanelConfig|nil
@@ -272,6 +273,7 @@ local defaults = {
 			open_cmd = "auto",
 			layout = "inline",
 			compact = true,
+			overlay = true,
 			comment_display = "virtual_lines",
 			signs = {
 				comment = "┃",

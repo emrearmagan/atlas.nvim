@@ -43,7 +43,6 @@ local renderers = {
 ---@field right { buf: integer, win: integer }
 ---@field annotations table<integer, table<integer, AtlasDiffAnnotation[]>> Stores comment/note annotations by buffer and line.
 ---@field expanded_threads table<string, boolean>
----@field overlay boolean Shows the diff colors and deleted lines.
 ---@field show_file fun(self: AtlasDiffRenderer, file: AtlasDiffFile, on_done: fun(err?: string))
 ---@field redraw fun(self: AtlasDiffRenderer)
 ---@field clear fun(self: AtlasDiffRenderer)

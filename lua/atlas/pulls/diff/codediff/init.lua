@@ -71,7 +71,7 @@ function Renderer:redraw()
 
 	for _, pane in ipairs({ self.left, self.right }) do
 		if pane.win then
-			highlights.show_in_window(pane.win, highlight_groups, self.overlay)
+			highlights.show_in_window(pane.win, highlight_groups, self.options.overlay)
 		end
 	end
 	annotations.render(self, self.current_file, session)
@@ -124,7 +124,7 @@ local function observe_rendering(renderer)
 		callback = function(event)
 			local buf = event.data.modified_bufnr
 			if
-				not renderer.overlay
+				not renderer.options.overlay
 				and event.data.tabpage == renderer.tabpage
 				and codediff.get_current_layout(renderer.tabpage) == "inline"
 				and buf
@@ -400,7 +400,6 @@ function Renderer.new(session, options, on_file)
 			on_file = on_file,
 			annotations = {},
 			expanded_threads = {},
-			overlay = true,
 			observer = vim.api.nvim_create_namespace("atlas.diff.codediff.observe." .. tabpage),
 			group = vim.api.nvim_create_augroup("AtlasDiffCodeDiff" .. tabpage, { clear = true }),
 			left = { buf = opened.original_buf, win = opened.original_win },
@@ -514,7 +513,7 @@ function Renderer:toggle_layout()
 end
 
 function Renderer:toggle_overlay()
-	self.overlay = not self.overlay
+	self.options.overlay = not self.options.overlay
 	local file = self.current_file
 	-- Added and deleted files have no inline diff, only colors.
 	if file and file.status ~= "added" and file.status ~= "deleted" then

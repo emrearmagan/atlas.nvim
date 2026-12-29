@@ -75,7 +75,6 @@ function M.window.has_buffer(win, buf)
 	return M.window.valid(win) and vim.api.nvim_win_get_buf(win) == buf
 end
 
--- Plain options for Atlas's full-window views like dashboards and details.
 ---@param win integer
 ---@param overrides? table<string, any>
 function M.window.set_view_options(win, overrides)

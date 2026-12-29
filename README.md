@@ -519,11 +519,11 @@ pulls = {
     -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
     open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
     comment_display = "virtual_lines", -- "virtual_lines" or compact "virtual_text" hints.
+    overlay = true, -- Diff colors and removed lines.
     signs = {
       comment = "┃", -- Lines with comments or notes.
       changed = "»", -- Lines changed by other commits.
       outdated = "~", -- Lines with outdated comments.
-      -- Changed lines.
       hunks = {
         line = "┃", -- Added, changed and removed lines. The color tells which.
         removed = "▁", -- Below removed lines.

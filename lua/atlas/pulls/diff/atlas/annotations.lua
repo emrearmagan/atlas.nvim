@@ -25,7 +25,7 @@ local function place_annotations(renderer, document, items, expanded)
 				if hunk then
 					line = hunk.new_count > 0 and hunk.new_start or hunk.new_start + 1
 					-- Without the overlay there's no deleted line to show it on, so it stays on the next real line.
-					if renderer.overlay then
+					if renderer.options.overlay then
 						removed = true
 						deleted[item.end_line] = deleted[item.end_line] or {}
 						table.insert(deleted[item.end_line], item)
