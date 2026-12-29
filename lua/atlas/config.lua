@@ -49,6 +49,7 @@
 ---@field grouped boolean|nil
 ---@field hidden boolean|nil
 ---@field commits AtlasPullsDiffCommitsConfig|nil
+---@field position "left"|"right"|nil
 ---@field width integer|nil
 ---@field initial_focus "explorer"|"diff"|nil
 ---@field preview boolean|nil
@@ -284,6 +285,7 @@ local defaults = {
 					hidden = true,
 					height = 35,
 				},
+				position = "left",
 				width = 40,
 				initial_focus = "explorer",
 				preview = false,
