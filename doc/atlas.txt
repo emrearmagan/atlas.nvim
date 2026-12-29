@@ -101,6 +101,10 @@ up and what's missing.
       statusline = { ... },
       -- "auto", "default", "snacks", or "fzf-lua".
       picker = "auto",
+      -- Extra options for the snacks or fzf-lua picker. A table is merged
+      -- into Atlas's options; a function receives them and returns the
+      -- options to use. e.g. { snacks = { layout = { preset = "ivy" } } }
+      picker_opts = {},
     },
 
     buffer = {

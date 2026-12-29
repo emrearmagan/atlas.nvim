@@ -189,6 +189,7 @@
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
 ---@field picker AtlasPickerName|nil
+---@field picker_opts { snacks: table|fun(opts: table, request: AtlasPickerRequest): table|nil, ["fzf-lua"]: table|fun(opts: table, request: AtlasPickerRequest): table|nil }|nil Extra options merged into what Atlas passes to the picker backend
 
 ---@class AtlasBufferConfig
 ---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
@@ -214,6 +215,7 @@ local defaults = {
 			show_hints = false,
 		},
 		picker = "auto",
+		picker_opts = {},
 	},
 	buffer = {
 		listed = false,

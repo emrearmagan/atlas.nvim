@@ -56,6 +56,22 @@ function M.format_item(request, item)
 	return text, { { text, formatting } }
 end
 
+--- Applies `ui.picker_opts[name]` to the options Atlas passes to a picker backend.
+---@param name "snacks"|"fzf-lua"
+---@param opts table
+---@param request AtlasPickerRequest
+---@return table
+function M.backend_opts(name, opts, request)
+	local custom = (config.options.ui.picker_opts or {})[name]
+	if type(custom) == "function" then
+		return custom(opts, request) or opts
+	end
+	if type(custom) == "table" then
+		return vim.tbl_deep_extend("force", opts, custom)
+	end
+	return opts
+end
+
 ---@param win integer
 ---@return integer
 function M.preview_width(win)

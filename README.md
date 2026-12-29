@@ -359,6 +359,10 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
     statusline = { ... },
     -- "auto", "default", "snacks", or "fzf-lua".
     picker = "auto",
+    -- Extra options for the snacks or fzf-lua picker. A table is merged into
+    -- Atlas's options; a function receives them and returns the options to use.
+    -- e.g. { snacks = { layout = { preset = "ivy" } } }
+    picker_opts = {},
   },
 
   buffer = {
