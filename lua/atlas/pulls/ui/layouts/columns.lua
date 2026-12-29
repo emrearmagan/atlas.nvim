@@ -46,12 +46,22 @@ M.github = {
 	},
 	{
 		key = "ci",
-		name = icons.get("tasks"),
+		name = icons.get("pipeline"),
 		min_width = 1,
 		can_grow = false,
 		---@param pr GitHubPullRequest
 		value = function(pr)
 			return utils.status_icon(github_checks[(pr.check_status or ""):upper()])
+		end,
+	},
+	{
+		key = "merge",
+		name = icons.get("merge", "actions"),
+		min_width = 1,
+		can_grow = false,
+		---@param pr GitHubPullRequest
+		value = function(pr)
+			return utils.status_icon((presentation.github_merge_status(pr)))
 		end,
 	},
 	{ key = "author", name = icons.get("user") .. " Author", min_width = 10, can_grow = false, value = utils.author },
@@ -66,7 +76,6 @@ M.github = {
 			return utils.diff_stats(pr.lines_added or 0, pr.lines_removed or 0)
 		end,
 	},
-	{ key = "created", name = icons.get("created"), min_width = 4, can_grow = false, value = utils.created },
 	{ key = "updated", name = icons.get("updated"), min_width = 4, can_grow = false, value = utils.updated },
 }
 
@@ -81,6 +90,7 @@ M.gitlab = {
 		end,
 	},
 	{ key = "conversation", name = icons.get("comment"), min_width = 2, can_grow = false, value = utils.comments },
+	{ key = "review", name = icons.get("success"), min_width = 1, can_grow = false, value = utils.review },
 	{
 		key = "ci",
 		name = icons.get("pipeline"),
@@ -88,15 +98,20 @@ M.gitlab = {
 		can_grow = false,
 		---@param pr GitLabPullRequest
 		value = function(pr)
-			local status = presentation.gitlab_merge_status(pr)
-			if status then
-				return icons.get(status, "status")
-			end
-			return "", "AtlasTextMuted"
+			return utils.status_icon(presentation.gitlab_pipeline_status(pr))
+		end,
+	},
+	{
+		key = "merge",
+		name = icons.get("merge", "actions"),
+		min_width = 1,
+		can_grow = false,
+		---@param pr GitLabPullRequest
+		value = function(pr)
+			return utils.status_icon(presentation.gitlab_merge_status(pr))
 		end,
 	},
 	{ key = "author", name = icons.get("user") .. " Author", min_width = 10, can_grow = false, value = utils.author },
-	{ key = "created", name = icons.get("created"), min_width = 4, can_grow = false, value = utils.created },
 	{ key = "updated", name = icons.get("updated"), min_width = 4, can_grow = false, value = utils.updated },
 }
 
@@ -132,26 +147,7 @@ M.bitbucket = {
 		end,
 	},
 	{ key = "author", name = icons.get("user") .. " Author", min_width = 10, can_grow = false, value = utils.author },
-	{
-		key = "review",
-		name = icons.get("success"),
-		min_width = 1,
-		can_grow = false,
-		value = function(pr)
-			local status
-			for _, reviewer in ipairs(pr.reviewers or {}) do
-				if reviewer.decision == "changes_requested" then
-					status = "failed"
-					break
-				elseif reviewer.decision == "approved" then
-					-- The list response does not include the required approval count.
-					status = "successful"
-				end
-			end
-			return utils.status_icon(status)
-		end,
-	},
-	{ key = "created", name = icons.get("created"), min_width = 4, can_grow = false, value = utils.created },
+	{ key = "review", name = icons.get("success"), min_width = 1, can_grow = false, value = utils.review },
 	{ key = "updated", name = icons.get("updated"), min_width = 4, can_grow = false, value = utils.updated },
 }
 
@@ -176,25 +172,7 @@ M.azure = {
 			return merge, merge_hl or "AtlasTextMuted"
 		end,
 	},
-	{
-		key = "review",
-		name = icons.get("success"),
-		min_width = 1,
-		can_grow = false,
-		value = function(pr)
-			local status
-			for _, reviewer in ipairs(pr.reviewers or {}) do
-				if reviewer.decision == "changes_requested" then
-					status = "failed"
-					break
-				elseif reviewer.decision == "approved" then
-					status = "successful"
-				end
-			end
-			local review, review_hl = utils.status_icon(status)
-			return review, review_hl or "AtlasTextMuted"
-		end,
-	},
+	{ key = "review", name = icons.get("success"), min_width = 1, can_grow = false, value = utils.review },
 	{ key = "author", name = icons.get("user") .. " Author", min_width = 10, can_grow = false, value = utils.author },
 	{ key = "created", name = icons.get("created"), min_width = 4, can_grow = false, value = utils.created },
 }
@@ -211,7 +189,6 @@ M.default = {
 	},
 	{ key = "conversation", name = icons.get("conversation"), min_width = 2, can_grow = false, value = utils.comments },
 	{ key = "author", name = icons.get("user") .. " Author", min_width = 10, can_grow = false, value = utils.author },
-	{ key = "created", name = icons.get("created"), min_width = 4, can_grow = false, value = utils.created },
 	{ key = "updated", name = icons.get("updated"), min_width = 4, can_grow = false, value = utils.updated },
 }
 

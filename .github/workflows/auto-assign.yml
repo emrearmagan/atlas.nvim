@@ -25,6 +25,12 @@ jobs:
             const maintainer = "emrearmagan"
             const { owner, repo } = context.repo
             const issueNumber = context.issue.number
+            const pullRequest = context.payload.pull_request
+
+            if (pullRequest?.draft) {
+              core.info("Skipping a draft pull request")
+              return
+            }
 
             await github.rest.issues.addAssignees({
               owner,
@@ -33,14 +39,7 @@ jobs:
               assignees: [maintainer],
             })
 
-            const pullRequest = context.payload.pull_request
-
             if (!pullRequest) {
-              return
-            }
-
-            if (pullRequest.draft) {
-              core.info("Skipping review request for a draft pull request")
               return
             }
 

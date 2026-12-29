@@ -2,6 +2,7 @@ local M = {}
 
 -- Lots of views can throw a curl party so here is that
 local MAX_CONCURRENT_REQUESTS = 10
+local MAX_REDIRECTS = 3
 local running = 0
 local queue = {}
 
@@ -36,17 +37,26 @@ local function curl_config_value(value)
 	return '"' .. escaped .. '"'
 end
 
+---@param url string
+---@return string
+local function origin(url)
+	return (url:match("^%a[%w+.-]*://[^/?#]+") or ""):lower()
+end
+
+---@class AtlasCurlOptions
+---@field follow? boolean
+---@field response_headers? boolean
+---@field output? string
+---@field file? { path: string, field?: string } Sent as the body, or as a multipart field when `field` is set
+
 ---@param method string
 ---@param url string
 ---@param headers table<string, string>
 ---@param data? string
+---@param opts AtlasCurlOptions
 ---@param callback fun(body?: string, status?: integer|nil, err?: string, headers?: table<string, string>)
----@param follow_redirects? boolean
----@param with_headers? boolean
----@param output? string
----@param file? { path: string, field?: string } Sent as the body, or as a multipart field when `field` is set
 ---@return { job_id: integer, cancel: fun() }
-local function curl_fetch(method, url, headers, data, callback, follow_redirects, with_headers, output, file)
+local function curl_fetch(method, url, headers, data, opts, callback)
 	local config = {
 		"silent",
 		"show-error",
@@ -55,35 +65,36 @@ local function curl_fetch(method, url, headers, data, callback, follow_redirects
 		"max-time = 60",
 		"request = " .. curl_config_value(method),
 	}
-	if follow_redirects then
-		table.insert(config, "location")
-	end
-
-	for key, value in pairs(headers or {}) do
-		table.insert(config, "header = " .. curl_config_value(string.format("%s: %s", key, value)))
-	end
-
 	if data then
 		table.insert(config, "data-raw = " .. curl_config_value(data))
 	end
 
-	if file and file.field then
-		table.insert(config, "form = " .. curl_config_value(file.field .. "=@" .. file.path))
-	elseif file then
-		table.insert(config, "data-binary = " .. curl_config_value("@" .. file.path))
+	if opts.file and opts.file.field then
+		table.insert(config, "form = " .. curl_config_value(opts.file.field .. "=@" .. opts.file.path))
+	elseif opts.file then
+		table.insert(config, "data-binary = " .. curl_config_value("@" .. opts.file.path))
 	end
 
-	if output then
-		table.insert(config, "output = " .. curl_config_value(output))
+	if opts.output then
+		table.insert(config, "output = " .. curl_config_value(opts.output))
 	end
 
-	local write_out = "__ATLAS_HTTP_CODE:%{http_code}"
-	if with_headers then
+	local write_out = "__ATLAS_HTTP_CODE:%{http_code} %{redirect_url}"
+	if opts.response_headers then
 		write_out = write_out .. "\n__ATLAS_HTTP_HEADERS:%{header_json}"
 	end
 	table.insert(config, "write-out = " .. curl_config_value(write_out))
-	table.insert(config, "url = " .. curl_config_value(url))
-	local config_input = table.concat(config, "\n") .. "\n"
+
+	local current_url, current_headers, redirects = url, headers or {}, 0
+	local function config_input()
+		local lines = vim.list_extend({}, config)
+		for key, value in pairs(current_headers) do
+			table.insert(lines, "header = " .. curl_config_value(string.format("%s: %s", key, value)))
+		end
+		table.insert(lines, "url = " .. curl_config_value(current_url))
+		return table.concat(lines, "\n") .. "\n"
+	end
+
 	local args = { "curl", "--config", "-" }
 
 	local out = {}
@@ -91,6 +102,7 @@ local function curl_fetch(method, url, headers, data, callback, follow_redirects
 	local cancelled = false
 	local input_error
 	local handle = { job_id = -1 }
+	local start
 
 	local job_opts = {
 		stdout_buffered = true,
@@ -144,17 +156,33 @@ local function curl_fetch(method, url, headers, data, callback, follow_redirects
 
 				local body = raw
 				local http_status = nil
-				local marker_start, _, status_str = raw:find("__ATLAS_HTTP_CODE:(%d+)%s*$")
+				local marker_start, _, status_str, redirect = raw:find("__ATLAS_HTTP_CODE:(%d+) ?(%S*)%s*$")
 				if marker_start ~= nil then
 					body = raw:sub(1, marker_start - 1)
 					http_status = tonumber(status_str)
+				end
+
+				-- curl's --location would send PRIVATE-TOKEN to any host, so we follow redirects ourselves.
+				if opts.follow and redirect and redirect ~= "" then
+					if redirects == MAX_REDIRECTS then
+						callback(nil, http_status, "Too many redirects")
+						return
+					end
+					redirects = redirects + 1
+					current_url = redirect
+					-- Headers only go back to the original host. Another host or a switch to plain http gets none.
+					current_headers = origin(redirect) == origin(url) and headers or {}
+					out, err_out = {}, {}
+					table.insert(queue, start)
+					drain()
+					return
 				end
 
 				callback(body, http_status, nil, response_headers)
 			end)
 		end,
 	}
-	local function start()
+	function start()
 		if cancelled then
 			return
 		end
@@ -173,7 +201,7 @@ local function curl_fetch(method, url, headers, data, callback, follow_redirects
 			end)
 		else
 			local sent, err = pcall(function()
-				assert(vim.fn.chansend(job_id, config_input) > 0, "Failed to send curl configuration")
+				assert(vim.fn.chansend(job_id, config_input()) > 0, "Failed to send curl configuration")
 				vim.fn.chanclose(job_id, "stdin")
 			end)
 			if not sent then
@@ -208,7 +236,9 @@ end
 ---@param opts? { response_headers?: boolean, file?: { path: string, field?: string } }
 ---@return { job_id: integer, cancel: fun() }
 function M.curl_request(method, url, headers, data, callback, opts)
-	return curl_fetch(method, url, headers, data, function(body, http_status, err, response_headers)
+	opts = opts or {}
+	local fetch_opts = { follow = method == "GET", response_headers = opts.response_headers, file = opts.file }
+	return curl_fetch(method, url, headers, data, fetch_opts, function(body, http_status, err, response_headers)
 		if err ~= nil then
 			callback(nil, err, http_status)
 			return
@@ -253,7 +283,7 @@ function M.curl_request(method, url, headers, data, callback, opts)
 		end
 
 		callback(result, nil, http_status, response_headers)
-	end, method == "GET", opts and opts.response_headers, nil, opts and opts.file)
+	end)
 end
 
 ---@param method string
@@ -263,7 +293,7 @@ end
 ---@param callback fun(result?: string, err?: string, status?: integer)
 ---@return { job_id: integer, cancel: fun() }
 function M.curl_text_request(method, url, headers, data, callback)
-	return curl_fetch(method, url, headers, data, function(body, http_status, err)
+	return curl_fetch(method, url, headers, data, { follow = method == "GET" }, function(body, http_status, err)
 		if err ~= nil then
 			callback(nil, err, http_status)
 			return
@@ -275,7 +305,7 @@ function M.curl_text_request(method, url, headers, data, callback)
 		end
 
 		callback(body or "", nil, http_status)
-	end, true)
+	end)
 end
 
 ---@param url string
@@ -284,7 +314,7 @@ end
 ---@return { job_id: integer, cancel: fun() }
 function M.download(url, headers, callback)
 	local path = vim.fn.tempname()
-	return curl_fetch("GET", url, headers, nil, function(_, http_status, err)
+	return curl_fetch("GET", url, headers, nil, { follow = true, output = path }, function(_, http_status, err)
 		local file = io.open(path, "rb")
 		local content = file and file:read("*a")
 		if file then
@@ -301,7 +331,7 @@ function M.download(url, headers, callback)
 		else
 			callback(content)
 		end
-	end, true, false, path)
+	end)
 end
 
 ---@param url string
@@ -309,9 +339,10 @@ end
 ---@param callback fun(location?: string, err?: string)
 ---@return { job_id: integer, cancel: fun() }
 function M.redirect_location(url, headers, callback)
-	return curl_fetch("GET", url, headers, nil, function(_, _, err, response_headers)
+	local opts = { response_headers = true, output = "/dev/null" }
+	return curl_fetch("GET", url, headers, nil, opts, function(_, _, err, response_headers)
 		callback(response_headers and response_headers.location, err)
-	end, false, true, "/dev/null")
+	end)
 end
 
 return M

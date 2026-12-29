@@ -93,6 +93,43 @@ local gitlab_merge_states = {
 	not_open = "stopped",
 }
 
+local gitlab_pipelines = {
+	SUCCESS = "successful",
+	FAILED = "failed",
+	RUNNING = "inprogress",
+	PREPARING = "inprogress",
+	CANCELING = "inprogress",
+	CREATED = "pending",
+	PENDING = "pending",
+	SCHEDULED = "pending",
+	WAITING_FOR_RESOURCE = "pending",
+	WAITING_FOR_CALLBACK = "pending",
+	MANUAL = "manual",
+	CANCELED = "canceled",
+	SKIPPED = "skipped",
+}
+
+local github_merge_states = {
+	CLEAN = { "successful", "Ready to merge" },
+	HAS_HOOKS = { "successful", "Ready to merge" },
+	UNSTABLE = { "warning", "Checks not passing" },
+	BEHIND = { "warning", "Behind the base branch" },
+	BLOCKED = { "failed", "Blocked" },
+	DIRTY = { "failed", "Merge conflicts" },
+}
+
+---@param pr GitHubPullRequest
+---@return string|nil status, string|nil label
+function M.github_merge_status(pr)
+	if pr.state == "draft" then
+		return "stopped", "Draft"
+	end
+	local status = pr.state == "open" and github_merge_states[pr.merge_state]
+	if status then
+		return status[1], status[2]
+	end
+end
+
 ---@param pr GitLabPullRequest
 ---@return string|nil
 function M.gitlab_merge_status(pr)
@@ -100,6 +137,12 @@ function M.gitlab_merge_status(pr)
 	if status ~= "" then
 		return gitlab_merge_states[status] or "inprogress"
 	end
+end
+
+---@param pr GitLabPullRequest
+---@return string|nil
+function M.gitlab_pipeline_status(pr)
+	return gitlab_pipelines[(pr.pipeline_status or ""):upper()]
 end
 
 return M

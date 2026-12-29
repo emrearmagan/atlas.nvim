@@ -102,7 +102,7 @@ function M.run(kind)
 
 		requests.new().all({
 			repository = function(done)
-				return git.local_repository(nil, done)
+				return notes.repository(nil, done)
 			end,
 			branch = function(done)
 				return git.current_branch(git.default_cwd(), done)

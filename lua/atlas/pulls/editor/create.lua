@@ -108,7 +108,7 @@ local function refresh_description(state, editor)
 	form.render_meta(editor)
 
 	state.description_request = state.requests.run(function(done)
-		return description.build(state.repo_root, state.repo_slug, base_ref(state), state.head, state.repository, done)
+		return description.build(state.repo_root, state.repository, base_ref(state), state.head, done)
 	end, function(content, err)
 		state.loading = false
 		form.render_meta(editor)
@@ -546,10 +546,9 @@ function M.open()
 					scope.run(function(done)
 						return description.build(
 							root,
-							repository.repo_full_name,
+							repository,
 							base_remote.name .. "/" .. default_base,
 							values.head,
-							repository,
 							done
 						)
 					end, function(loaded, content_err)

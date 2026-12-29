@@ -5,7 +5,7 @@ describe("core.storage", function()
 		it("normalizes the pull request identity", function()
 			local target = storage.target({
 				host = "GitHub.com",
-				repository = "Owner/Repo",
+				repo_full_name = "Owner/Repo",
 				kind = "pr",
 				id = 2,
 			})
@@ -13,7 +13,7 @@ describe("core.storage", function()
 			assert.are.same({
 				ref = "github.com/owner/repo/pr-2",
 				host = "github.com",
-				repository = "owner/repo",
+				repo_full_name = "owner/repo",
 				kind = "pr",
 				id = "2",
 			}, target)
@@ -22,7 +22,7 @@ describe("core.storage", function()
 		it("keeps a branch in one folder", function()
 			local target = storage.target({
 				host = "github.com",
-				repository = "owner/repo",
+				repo_full_name = "owner/repo",
 				kind = "branch",
 				id = "feat/login",
 			})
@@ -30,7 +30,7 @@ describe("core.storage", function()
 			assert.are.same({
 				ref = "github.com/owner/repo/branch-feat%2Flogin",
 				host = "github.com",
-				repository = "owner/repo",
+				repo_full_name = "owner/repo",
 				kind = "branch",
 				id = "feat/login",
 			}, target)
@@ -38,9 +38,9 @@ describe("core.storage", function()
 
 		it("rejects targets that would leave the storage folder", function()
 			for _, value in ipairs({
-				{ host = "github.com", repository = "owner/../repo", kind = "pr", id = "2" },
-				{ host = "github.com", repository = "owner/repo", kind = "pr", id = "../2" },
-				{ host = "example.com/x", repository = "owner/repo", kind = "pr", id = "2" },
+				{ host = "github.com", repo_full_name = "owner/../repo", kind = "pr", id = "2" },
+				{ host = "github.com", repo_full_name = "owner/repo", kind = "pr", id = "../2" },
+				{ host = "example.com/x", repo_full_name = "owner/repo", kind = "pr", id = "2" },
 			}) do
 				local target, err = storage.target(value)
 				assert.is_nil(target)

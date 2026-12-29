@@ -188,13 +188,12 @@ function M.fetch_by_refs(refs, opts, on_done)
 	scope.all(starts, function(results, errors)
 		local pulls = {}
 		for index = 1, #refs do
-			if errors[index] then
-				on_done({}, errors[index])
-				return
+			if results[index] then
+				table.insert(pulls, mapper.to_pull_request(results[index]))
 			end
-			table.insert(pulls, mapper.to_pull_request(results[index]))
 		end
-		on_done(pulls, nil)
+		local _, err = next(errors)
+		on_done(pulls, err)
 	end)
 	return scope
 end
