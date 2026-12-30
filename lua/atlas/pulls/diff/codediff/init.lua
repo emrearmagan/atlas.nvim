@@ -48,6 +48,15 @@ local function update_panes(renderer)
 	renderer.left.buf = renderer.left.win and vim.api.nvim_win_get_buf(renderer.left.win) or renderer.right.buf
 end
 
+---@param renderer AtlasDiffRenderer
+local function show_colors(renderer)
+	for _, pane in ipairs({ renderer.left, renderer.right }) do
+		if pane.win then
+			highlights.show_in_window(pane.win, highlight_groups, renderer.options.overlay)
+		end
+	end
+end
+
 function Renderer:redraw()
 	local session = lifecycle.get_session(self.tabpage)
 	if self.loading_buf or not self.current_file or not session or not session.stored_diff_result then
@@ -69,11 +78,7 @@ function Renderer:redraw()
 		)
 	end
 
-	for _, pane in ipairs({ self.left, self.right }) do
-		if pane.win then
-			highlights.show_in_window(pane.win, highlight_groups, self.options.overlay)
-		end
-	end
+	show_colors(self)
 	annotations.render(self, self.current_file, session)
 
 	local on_done = self.on_done
@@ -514,6 +519,10 @@ end
 
 function Renderer:toggle_overlay()
 	self.options.overlay = not self.options.overlay
+	if self.options.overlay then
+		show_colors(self)
+		vim.cmd.redraw()
+	end
 	local file = self.current_file
 	-- Added and deleted files have no inline diff, only colors.
 	if file and file.status ~= "added" and file.status ~= "deleted" then
