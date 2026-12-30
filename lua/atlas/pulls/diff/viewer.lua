@@ -823,11 +823,15 @@ end
 
 ---@param id AtlasReviewActionId
 ---@param context AtlasDiffActionContext|nil
-function Viewer:run_action(id, context)
+---@param on_done fun()|nil
+function Viewer:run_action(id, context, on_done)
 	context = context or { session = self.session }
 	context.viewer = self
 	actions.dispatch(id, context, function()
 		update_review(self)
+		if on_done then
+			on_done()
+		end
 	end)
 end
 
@@ -868,6 +872,29 @@ function Viewer:add_comment(pending, suggestion)
 		if file then
 			self:run_action("add_comment", { session = self.session, file = file, pending = pending })
 		end
+		return
+	end
+
+	local root = self.session:head_worktree()
+	local line = vim.api.nvim_win_get_cursor(0)[1]
+	if suggestion and root and file and edits.edit_at(self.session, file.path, line) then
+		diff_worktree.save(root)
+		self:reload_files(function()
+			local at = { path = file.path, line = line }
+			edits.suggestions(self.session, at, function(items)
+				if not items[1] then
+					return
+				end
+				self:run_action("add_comment", {
+					session = self.session,
+					selection = items[1].selection,
+					pending = pending,
+					suggestion = suggestion,
+				}, function()
+					edits.discard_edit(self.session, at)
+				end)
+			end)
+		end)
 		return
 	end
 

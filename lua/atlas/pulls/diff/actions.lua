@@ -131,7 +131,8 @@ local function comment_draft(context, provider)
 
 	if context.suggestion then
 		local lines = vim.list_slice(selection.source_lines, selection.first, selection.last)
-		draft.initial_text = "\n" .. suggestions.format(lines, provider, #lines - 1)
+		local to = assert(selection.inline.to)
+		draft.initial_text = "\n" .. suggestions.format(lines, provider, to - (selection.inline.start_to or to))
 		draft.kind = "suggestion"
 	end
 

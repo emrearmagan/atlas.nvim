@@ -69,7 +69,7 @@ end
 -- line, so added lines also take the line above, or the one below at the top of the file.
 ---@param hunk DiffHunk From the PR head to the worktree.
 ---@param lines string[] The file in the worktree.
----@return { first: integer, last: integer, lines: string[] }
+---@return { first: integer, last: integer, new_first: integer, new_last: integer, lines: string[] }
 function M.from_edit(hunk, lines)
 	local first, last = hunk.old_start, hunk.old_start + hunk.old_count - 1
 	local new_first, new_last = hunk.new_start, hunk.new_start + hunk.new_count - 1
@@ -78,7 +78,13 @@ function M.from_edit(hunk, lines)
 	elseif hunk.old_count == 0 then
 		first, last, new_last = 1, 1, new_last + 1
 	end
-	return { first = first, last = last, lines = vim.list_slice(lines, new_first, new_last) }
+	return {
+		first = first,
+		last = last,
+		new_first = new_first,
+		new_last = new_last,
+		lines = vim.list_slice(lines, new_first, new_last),
+	}
 end
 
 ---@param lines string[]

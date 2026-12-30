@@ -198,21 +198,50 @@ function M.commit(session, on_done)
 	end)
 end
 
--- Adds each hunk of your edits as a pending suggestion on the PR lines it replaces, then calls back with the files
--- to discard. Stops at the first error and only gives back the files that got all their suggestions in.
 ---@param session AtlasDiffSessionInternal
----@param on_done fun(files: AtlasDiffFile[])
-function M.suggest(session, on_done)
-	local root, pr, data, provider = session:head_worktree(), session.source.pr, session.review, session.provider
-	if not root or not pr or not data or not provider then
+---@param path string
+---@param line integer
+---@return DiffHunk|nil
+function M.edit_at(session, path, line)
+	local hunks = session:head_worktree() and session.hunks and session.hunks.head[path] or {}
+	for _, hunk in ipairs(hunks) do
+		if hunk.new_start <= line and line < hunk.new_start + hunk.new_count then
+			return hunk
+		end
+	end
+end
+
+---@param session AtlasDiffSessionInternal
+---@param at { path: string, line: integer }
+function M.discard_edit(session, at)
+	local root, hunk = session:head_worktree(), M.edit_at(session, at.path, at.line)
+	if not root or not hunk then
 		return
 	end
-	if #session.edits == 0 then
-		notify.info("No edits yet")
+
+	session.requests.run(function(done)
+		return diff.read(root, session.full_range.head_revision, at.path, done)
+	end, function(content, err)
+		local buf = content and diff_worktree.file_buffer(root, at.path)
+		if not content or not buf then
+			notify.error("Unable to discard the edit\n\n" .. tostring(err))
+			return
+		end
+		local lines = vim.split(content, "\n", { plain = true })
+		local old = vim.list_slice(lines, hunk.old_start, hunk.old_start + hunk.old_count - 1)
+		vim.api.nvim_buf_set_lines(buf, hunk.new_start - 1, hunk.new_start - 1 + hunk.new_count, false, old)
+		diff_worktree.save(root)
+	end)
+end
+
+---@param session AtlasDiffSessionInternal
+---@param at { path: string, line: integer }|nil Only the edit at this line.
+---@param on_done fun(comments: { body: string, selection: AtlasDiffSelection }[], files: AtlasDiffFile[])
+function M.suggestions(session, at, on_done)
+	local root, pr, full = session:head_worktree(), session.source.pr, session.full_range
+	if not root or not pr then
 		return
 	end
-	local add = assert(provider.capabilities.comments.add_comment)
-	local full = session.full_range
 
 	session.requests.run(function(done)
 		return diff.hunks(full.root, full.base_revision, full.head_revision, done)
@@ -229,6 +258,10 @@ function M.suggest(session, on_done)
 				return item.path == file.path
 			end)
 			local hunks = session.hunks and session.hunks.head[file.path]
+			if at then
+				local hunk = file.path == at.path and M.edit_at(session, at.path, at.line)
+				hunks = hunk and { hunk } or nil
+			end
 			if pr_file and hunks and file.status == "modified" then
 				local lines = vim.fn.readfile(vim.fs.joinpath(root, file.path))
 				-- GitLab wants the base line too when the line is unchanged in the PR.
@@ -239,23 +272,50 @@ function M.suggest(session, on_done)
 				for _, hunk in ipairs(hunks) do
 					local suggestion = suggestions.from_edit(hunk, lines)
 					local first, last = suggestion.first, suggestion.last
+					local inline = {
+						path = file.path,
+						old_path = pr_file.old_path,
+						from = base_line(last),
+						to = last,
+						start_from = first ~= last and base_line(first) or nil,
+						start_to = first ~= last and first or nil,
+						commit_hash = full.head_revision,
+					}
 					comments[#comments + 1] = {
-						file = file,
 						body = suggestions.format(suggestion.lines, pr.provider, last - first),
-						inline = {
-							path = file.path,
-							old_path = pr_file.old_path,
-							from = base_line(last),
-							to = last,
-							start_from = first ~= last and base_line(first) or nil,
-							start_to = first ~= last and first or nil,
-							commit_hash = full.head_revision,
+						selection = {
+							file = file,
+							side = "RIGHT",
+							first = suggestion.new_first,
+							last = suggestion.new_last,
+							source_lines = lines,
+							inline = inline,
 						},
 					}
 				end
 				files[#files + 1] = file
 			end
 		end
+		on_done(comments, files)
+	end)
+end
+
+-- Adds each hunk of your edits as a pending suggestion on the PR lines it replaces, then calls back with the files
+-- to discard. Stops at the first error and only gives back the files that got all their suggestions in.
+---@param session AtlasDiffSessionInternal
+---@param on_done fun(files: AtlasDiffFile[])
+function M.suggest(session, on_done)
+	local pr, data, provider = session.source.pr, session.review, session.provider
+	if not pr or not data or not provider then
+		return
+	end
+	if #session.edits == 0 then
+		notify.info("No edits yet")
+		return
+	end
+	local add = assert(provider.capabilities.comments.add_comment)
+
+	M.suggestions(session, nil, function(comments, files)
 		if #files < #session.edits then
 			notify.warn("Some edits couldn't be suggested")
 		end
@@ -275,7 +335,12 @@ function M.suggest(session, on_done)
 			end
 
 			session.requests.run(function(done)
-				return add(pr, comment.body, { inline = comment.inline, pending = true, review = data.review }, done)
+				return add(
+					pr,
+					comment.body,
+					{ inline = comment.selection.inline, pending = true, review = data.review },
+					done
+				)
 			end, function(_, add_err)
 				if add_err then
 					notify.error("Unable to add suggestions\n\n" .. add_err)
@@ -284,8 +349,9 @@ function M.suggest(session, on_done)
 				end
 				data.review.pending = true
 				local next_comment = comments[index + 1]
-				if not next_comment or next_comment.file ~= comment.file then
-					posted[#posted + 1] = comment.file
+				local file = comment.selection.file
+				if not next_comment or next_comment.selection.file ~= file then
+					posted[#posted + 1] = file
 				end
 				post(index + 1)
 			end)
