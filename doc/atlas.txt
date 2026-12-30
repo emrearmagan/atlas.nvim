@@ -1218,6 +1218,7 @@ These `User` events fire after setup or cleanup completes:
           edit             = "e",
           react            = "gr",
           toggle_resolved  = "x",
+          apply_suggestion = "ga",
           upvote           = "gu", -- GitHub discussions only.
         },
         toggle_panel            = "p",

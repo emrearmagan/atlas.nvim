@@ -6,6 +6,7 @@ local actions = require("atlas.pulls.diff.actions")
 local atlas = require("atlas.pulls.diff.atlas")
 local edits = require("atlas.pulls.diff.edits")
 local keymaps = require("atlas.pulls.diff.keymaps")
+local suggestions = require("atlas.pulls.diff.suggestions")
 local annotations = require("atlas.pulls.diff.ui.annotations")
 local commits = require("atlas.pulls.diff.ui.commits")
 local diff_statusline = require("atlas.pulls.diff.ui.statusline")
@@ -285,6 +286,7 @@ function Viewer:show_details()
 		{
 			provider = self.session.provider,
 			pr = self.session.source.pr,
+			editable = self.session:head_worktree() ~= nil,
 		},
 		file.path,
 		items,
@@ -561,6 +563,21 @@ function Viewer:discard_changes()
 		self.session:discard_changes(files, function()
 			show_next_file(self, rows, files)
 		end)
+	end)
+end
+
+---@param list AtlasDiffSuggestion[]
+function Viewer:apply_suggestions(list)
+	local root = self.session:head_worktree()
+	if not root then
+		return
+	end
+
+	diff_worktree.save(root)
+	self:reload_files(function()
+		local hunks = self.session.hunks
+		suggestions.apply(root, hunks and hunks.head or {}, list)
+		self:reload_files()
 	end)
 end
 

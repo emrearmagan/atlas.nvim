@@ -355,6 +355,7 @@ local defaults = {
 				edit = "e",
 				react = "gr",
 				toggle_resolved = "x",
+				apply_suggestion = "ga",
 				upvote = "gu",
 			},
 			toggle_panel = "p",

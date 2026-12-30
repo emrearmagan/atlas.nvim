@@ -176,6 +176,12 @@ local function comment_item(comment, opts, is_root)
 				hl_group = "AtlasTextMuted",
 			})
 		end
+		if opts.action_keys.apply_suggestion and not is_deleted then
+			table.insert(footer_items, {
+				text = opts.action_keys.apply_suggestion .. " apply",
+				hl_group = "AtlasTextMuted",
+			})
+		end
 		local toggle_key = opts.action_keys.toggle_resolved
 		if toggle_key and not is_deleted then
 			local label = is_resolved and "reopen" or (comment.is_task and "complete" or "resolve")
@@ -324,6 +330,7 @@ end
 ---@field edit? string
 ---@field delete? string
 ---@field toggle_resolved? string
+---@field apply_suggestion? string
 
 ---@class AtlasCommentThreadRenderOptions
 ---@field expanded? fun(root: PullsComment): boolean

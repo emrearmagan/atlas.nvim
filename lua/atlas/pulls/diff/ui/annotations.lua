@@ -5,6 +5,7 @@ local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
 local review_actions = require("atlas.pulls.actions.review")
 local statusline = require("atlas.ui.statusline")
+local suggestions = require("atlas.pulls.diff.suggestions")
 local thread_ui = require("atlas.pulls.ui.components.comment_threads")
 local utils = require("atlas.ui.shared.utils")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
@@ -444,7 +445,7 @@ function M.close(owner)
 end
 
 ---@param owner integer
----@param opts { provider: PullsProvider|nil, pr: PullRequest|nil }
+---@param opts { provider: PullsProvider|nil, pr: PullRequest|nil, editable: boolean|nil }
 ---@param path string
 ---@param items AtlasDiffAnnotation[]
 ---@param on_action fun(action: AtlasReviewActionId, target: {comment?: PullsComment, note?: AtlasNote, pending?: boolean}, on_submit: fun())
@@ -468,6 +469,7 @@ function M.open(owner, opts, path, items, on_action)
 		delete = "ui.delete",
 		react = can_react and "ui.comments.react" or nil,
 		toggle_resolved = "ui.comments.toggle_resolved",
+		apply_suggestion = opts.editable and "ui.comments.apply_suggestion" or nil,
 		preview = "ui.show_details",
 	}
 	local keys, labels = {}, {}
@@ -488,9 +490,14 @@ function M.open(owner, opts, path, items, on_action)
 
 		local content, spans, entries
 		if item.thread then
+			local action_keys = labels
+			if not suggestions.parse(item.thread.comment) then
+				action_keys = vim.deepcopy(labels)
+				action_keys.apply_suggestion = nil
+			end
 			content, spans, entries = thread_ui.render({ item.thread }, width, {
 				padding_x = 1,
-				action_keys = labels,
+				action_keys = action_keys,
 				location = comment_location,
 			})
 		else
@@ -593,6 +600,7 @@ function M.open(owner, opts, path, items, on_action)
 	map(keys.delete, action("delete_comment"))
 	map(keys.react, action("react"))
 	map(keys.toggle_resolved, action("toggle_resolved"))
+	map(keys.apply_suggestion, action("apply_suggestion"))
 	map(keys.preview, function()
 		local pr = opts.pr
 		if provider and pr then

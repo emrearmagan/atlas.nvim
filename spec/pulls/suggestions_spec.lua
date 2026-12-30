@@ -77,4 +77,52 @@ describe("pulls.diff.suggestions", function()
 			assert.is_nil(suggestions.parse(comment(body, nil, { state = "RESOLVED" })))
 		end)
 	end)
+
+	describe("apply_lines", function()
+		local head = { "a", "b", "c", "d" }
+
+		---@param first integer
+		---@param last integer
+		---@param lines string[]
+		---@return AtlasDiffSuggestion
+		local function suggestion(first, last, lines)
+			return { comment = comment(""), path = "lua/a.lua", first = first, last = last, lines = lines }
+		end
+
+		it("applies bottom up so the line numbers stay right", function()
+			local lines, applied = suggestions.apply_lines(vim.deepcopy(head), {}, {
+				suggestion(1, 1, { "a1", "a2" }),
+				suggestion(3, 4, { "cd" }),
+			})
+			assert.are.same({ "a1", "a2", "b", "cd" }, lines)
+			assert.are.equal(2, applied)
+		end)
+
+		it("moves a suggestion below lines that were added", function()
+			local hunks = { { old_start = 0, old_count = 0, new_start = 1, new_count = 1 } }
+			local lines, applied = suggestions.apply_lines(
+				{ "new", "a", "b", "c", "d" },
+				hunks,
+				{ suggestion(2, 2, { "B" }) }
+			)
+			assert.are.same({ "new", "a", "B", "c", "d" }, lines)
+			assert.are.equal(1, applied)
+		end)
+
+		it("skips a suggestion when its lines changed", function()
+			local hunks = { { old_start = 2, old_count = 1, new_start = 2, new_count = 1 } }
+			local lines, applied = suggestions.apply_lines({ "a", "x", "c", "d" }, hunks, { suggestion(2, 2, { "B" }) })
+			assert.are.same({ "a", "x", "c", "d" }, lines)
+			assert.are.equal(0, applied)
+		end)
+
+		it("skips overlapping suggestions", function()
+			local lines, applied = suggestions.apply_lines(vim.deepcopy(head), {}, {
+				suggestion(2, 3, { "bc" }),
+				suggestion(3, 3, { "C" }),
+			})
+			assert.are.same({ "a", "b", "C", "d" }, lines)
+			assert.are.equal(1, applied)
+		end)
+	end)
 end)
