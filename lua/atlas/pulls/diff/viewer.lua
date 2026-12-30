@@ -580,7 +580,10 @@ function Viewer:commit_changes()
 	end)
 end
 
-function Viewer:suggest_changes()
+-- One edit after another, closing the editor stops.
+---@param at { path: string, line: integer }|nil Only the edit at this line.
+---@param pending boolean
+function Viewer:suggest_changes(at, pending)
 	local root = self.session.worktree_root
 	if not root then
 		return
@@ -592,13 +595,21 @@ function Viewer:suggest_changes()
 
 	diff_worktree.save(root)
 	self:reload_files(function()
-		local rows = self.explorer.rows
-		edits.suggest(self.session, function(files)
-			self.session:discard_changes(files, function()
-				self.session:reload_review(function()
-					update_review(self)
-					if #files > 0 then
-						show_next_file(self, rows, files)
+		edits.suggestions(self.session, at, function(items)
+			local item = items[1]
+			if not item then
+				notify.info(#self.session.edits > 0 and "Some edits couldn't be suggested" or "No edits to suggest")
+				return
+			end
+			self:run_action("add_comment", {
+				session = self.session,
+				selection = item.selection,
+				pending = pending,
+				suggestion = true,
+			}, function()
+				edits.discard_edit(self.session, item, function()
+					if not at then
+						self:suggest_changes(nil, pending)
 					end
 				end)
 			end)
@@ -875,26 +886,9 @@ function Viewer:add_comment(pending, suggestion)
 		return
 	end
 
-	local root = self.session:head_worktree()
 	local line = vim.api.nvim_win_get_cursor(0)[1]
-	if suggestion and root and file and edits.edit_at(self.session, file.path, line) then
-		diff_worktree.save(root)
-		self:reload_files(function()
-			local at = { path = file.path, line = line }
-			edits.suggestions(self.session, at, function(items)
-				if not items[1] then
-					return
-				end
-				self:run_action("add_comment", {
-					session = self.session,
-					selection = items[1].selection,
-					pending = pending,
-					suggestion = suggestion,
-				}, function()
-					edits.discard_edit(self.session, at)
-				end)
-			end)
-		end)
+	if suggestion and file and edits.edit_at(self.session, file.path, line) then
+		self:suggest_changes({ path = file.path, line = line }, pending)
 		return
 	end
 

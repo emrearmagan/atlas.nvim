@@ -177,7 +177,7 @@ function M.setup(viewer)
 		end)
 		if pending_reviews then
 			add(review_items, "pulls.review.worktree.suggest_changes", 5, function()
-				viewer:suggest_changes()
+				viewer:suggest_changes(nil, true)
 			end)
 		end
 	end

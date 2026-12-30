@@ -212,17 +212,18 @@ function M.edit_at(session, path, line)
 end
 
 ---@param session AtlasDiffSessionInternal
----@param at { path: string, line: integer }
-function M.discard_edit(session, at)
-	local root, hunk = session:head_worktree(), M.edit_at(session, at.path, at.line)
-	if not root or not hunk then
+---@param edit { hunk: DiffHunk, selection: AtlasDiffSelection }
+---@param on_done fun()
+function M.discard_edit(session, edit, on_done)
+	local root, path, hunk = session:head_worktree(), edit.selection.file.path, edit.hunk
+	if not root then
 		return
 	end
 
 	session.requests.run(function(done)
-		return diff.read(root, session.full_range.head_revision, at.path, done)
+		return diff.read(root, session.full_range.head_revision, path, done)
 	end, function(content, err)
-		local buf = content and diff_worktree.file_buffer(root, at.path)
+		local buf = content and diff_worktree.file_buffer(root, path)
 		if not content or not buf then
 			notify.error("Unable to discard the edit\n\n" .. tostring(err))
 			return
@@ -231,15 +232,16 @@ function M.discard_edit(session, at)
 		local old = vim.list_slice(lines, hunk.old_start, hunk.old_start + hunk.old_count - 1)
 		vim.api.nvim_buf_set_lines(buf, hunk.new_start - 1, hunk.new_start - 1 + hunk.new_count, false, old)
 		diff_worktree.save(root)
+		on_done()
 	end)
 end
 
 ---@param session AtlasDiffSessionInternal
 ---@param at { path: string, line: integer }|nil Only the edit at this line.
----@param on_done fun(comments: { body: string, selection: AtlasDiffSelection }[], files: AtlasDiffFile[])
+---@param on_done fun(edits: { hunk: DiffHunk, selection: AtlasDiffSelection }[])
 function M.suggestions(session, at, on_done)
-	local root, pr, full = session:head_worktree(), session.source.pr, session.full_range
-	if not root or not pr then
+	local root, full = session:head_worktree(), session.full_range
+	if not root or not session.source.pr then
 		return
 	end
 
@@ -251,7 +253,7 @@ function M.suggestions(session, at, on_done)
 			return
 		end
 
-		local comments, files = {}, {}
+		local items = {}
 		for _, file in ipairs(session.edits) do
 			local pr_file = vim.iter(session.files):find(function(item)
 				---@cast item AtlasDiffFile
@@ -281,8 +283,8 @@ function M.suggestions(session, at, on_done)
 						start_to = first ~= last and first or nil,
 						commit_hash = full.head_revision,
 					}
-					comments[#comments + 1] = {
-						body = suggestions.format(suggestion.lines, pr.provider, last - first),
+					items[#items + 1] = {
+						hunk = hunk,
 						selection = {
 							file = file,
 							side = "RIGHT",
@@ -293,71 +295,9 @@ function M.suggestions(session, at, on_done)
 						},
 					}
 				end
-				files[#files + 1] = file
 			end
 		end
-		on_done(comments, files)
-	end)
-end
-
--- Adds each hunk of your edits as a pending suggestion on the PR lines it replaces, then calls back with the files
--- to discard. Stops at the first error and only gives back the files that got all their suggestions in.
----@param session AtlasDiffSessionInternal
----@param on_done fun(files: AtlasDiffFile[])
-function M.suggest(session, on_done)
-	local pr, data, provider = session.source.pr, session.review, session.provider
-	if not pr or not data or not provider then
-		return
-	end
-	if #session.edits == 0 then
-		notify.info("No edits yet")
-		return
-	end
-	local add = assert(provider.capabilities.comments.add_comment)
-
-	M.suggestions(session, nil, function(comments, files)
-		if #files < #session.edits then
-			notify.warn("Some edits couldn't be suggested")
-		end
-		if #comments == 0 then
-			return
-		end
-
-		-- One at a time, so the first one starts the pending review and the rest join it.
-		-- NOTE: Some providers can add comments in one go when creating the review, maybe add a batch capability for that ?
-		local posted = {}
-		local function post(index)
-			local comment = comments[index]
-			if not comment then
-				notify.success("Pending suggestions added")
-				on_done(files)
-				return
-			end
-
-			session.requests.run(function(done)
-				return add(
-					pr,
-					comment.body,
-					{ inline = comment.selection.inline, pending = true, review = data.review },
-					done
-				)
-			end, function(_, add_err)
-				if add_err then
-					notify.error("Unable to add suggestions\n\n" .. add_err)
-					on_done(posted)
-					return
-				end
-				data.review.pending = true
-				local next_comment = comments[index + 1]
-				local file = comment.selection.file
-				if not next_comment or next_comment.selection.file ~= file then
-					posted[#posted + 1] = file
-				end
-				post(index + 1)
-			end)
-		end
-		notify.loading("Adding suggestions...")
-		post(1)
+		on_done(items)
 	end)
 end
 
