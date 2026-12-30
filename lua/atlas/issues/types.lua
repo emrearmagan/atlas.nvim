@@ -6,7 +6,7 @@
 ---@field key string
 ---@field title string|nil
 
----@alias IssueStatusCategory "todo"|"in_progress"|"done"
+---@alias IssueStatusCategory "todo"|"in_progress"|"done"|"cancelled"|"triage"
 
 ---@class Issue : IssueRef
 ---@field title string

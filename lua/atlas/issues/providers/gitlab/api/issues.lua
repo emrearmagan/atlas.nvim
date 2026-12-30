@@ -17,6 +17,22 @@ query($path: ID!, $iid: String!) {
 }
 ]]
 
+local ISSUE_STATUS_GQL = [[
+query ($path: ID!, $iid: String!) {
+  project(fullPath: $path) {
+    workItems(iid: $iid, types: ISSUE) {
+      nodes { 
+        features {
+          status {
+            ... on WorkItemWidgetStatus { status { id name category color } }
+          }
+        }
+      }
+    }
+  }
+}
+]]
+
 local ISSUE_ASSIGNEES_GQL = [[
 query($path: ID!, $iid: String!) {
   project(fullPath: $path) {
@@ -460,6 +476,42 @@ function M.fetch_issue_labels(key, on_done)
 		on_done(labels, nil)
 	end, {
 		action = "Fetch issue labels",
+		path = path,
+		iid = iid,
+	})
+end
+
+---@param key string
+---@param on_done fun(status: IssueStatus|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.fetch_issue_status(key, on_done)
+	local path, iid = normalizer.parse_key(key)
+	if path == "" or iid == nil then
+		on_done(nil, "Invalid issue key: " .. tostring(key))
+		return nil
+	end
+
+	return service.graphql(ISSUE_STATUS_GQL, { path = path, iid = tostring(iid) }, function(data, err)
+		if err then
+			on_done(nil, err)
+			return
+		end
+		local project = json.safe_table(data).project
+		local issue = json.nilify(json.safe_table(project).issue)
+		if issue == nil then
+			on_done(nil, "Issue not found")
+			return
+		end
+		local status = {}
+		for _, raw in ipairs(json.safe_table(json.safe_table(issue.status).nodes)) do
+			local name = json.safe_str(raw.name)
+			if name then
+				table.insert(status, { name = name, color = json.safe_str(raw.color) })
+			end
+		end
+		on_done(status, nil)
+	end, {
+		action = "Fetch issue status",
 		path = path,
 		iid = iid,
 	})
