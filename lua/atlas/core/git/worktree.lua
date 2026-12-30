@@ -499,9 +499,10 @@ end
 -- Create (or reuse) a detached worktree at `ctx.head_sha`. The caller must have fetched the ref first.
 ---@param ctx AtlasWorktreeContext
 ---@param cfg AtlasPullsWorktreeConfig|nil
----@param on_done fun(dir: string|nil, err: string|nil)
+---@param force boolean|nil Replace a stale worktree even if it has edits.
+---@param on_done fun(dir: string|nil, err: string|"stale"|nil) "stale": it still has your edits from an older commit.
 ---@return { cancel: fun() }
-function M.ensure(ctx, cfg, on_done)
+function M.ensure(ctx, cfg, force, on_done)
 	local scope = requests.new()
 	local repo_root = trim(ctx.repo_root)
 	local head_sha = trim(ctx.head_sha)
@@ -631,8 +632,8 @@ function M.ensure(ctx, cfg, on_done)
 				succeed()
 				return
 			end
-			if M.is_dirty(dir, cfg) then
-				on_done(nil, dir .. " still has your edits from an older commit")
+			if not force and M.is_dirty(dir, cfg) then
+				on_done(nil, "stale")
 				return
 			end
 			recreate()
@@ -675,9 +676,10 @@ end
 ---@param head_sha string
 ---@param pr PullRequest|nil
 ---@param cfg AtlasPullsWorktreeConfig|nil
----@param on_done fun(dir: string|nil, err: string|nil)
+---@param force boolean|nil
+---@param on_done fun(dir: string|nil, err: string|"stale"|nil)
 ---@return { cancel: fun() }|nil
-function M.open(repo_root, head_sha, pr, cfg, on_done)
+function M.open(repo_root, head_sha, pr, cfg, force, on_done)
 	local ctx, claim_err = M.claim(repo_root, head_sha, pr, cfg)
 	if not ctx then
 		on_done(nil, claim_err)
@@ -693,7 +695,7 @@ function M.open(repo_root, head_sha, pr, cfg, on_done)
 		end
 	end
 
-	local handle = M.ensure(ctx, cfg, function(dir, err)
+	local handle = M.ensure(ctx, cfg, force, function(dir, err)
 		if not dir then
 			give_up()
 		end

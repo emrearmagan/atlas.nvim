@@ -12,14 +12,15 @@ local M = {}
 
 ---@param range AtlasDiffRange
 ---@param pr PullRequest|nil
----@param on_done fun(root: string|nil)
+---@param force boolean|nil
+---@param on_done fun(root: string|nil, err: string|"stale"|nil)
 ---@return { cancel: fun() }|nil
-function M.open(range, pr, on_done)
-	return worktree.open(range.root, range.head_revision, pr, config.options.pulls.worktree, function(dir, err)
-		if not dir then
+function M.open(range, pr, force, on_done)
+	return worktree.open(range.root, range.head_revision, pr, config.options.pulls.worktree, force, function(dir, err)
+		if not dir and err ~= "stale" then
 			notify.warn("LSP worktree unavailable: " .. err)
 		end
-		on_done(dir)
+		on_done(dir, err)
 	end)
 end
 

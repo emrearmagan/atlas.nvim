@@ -4,6 +4,7 @@ local git = require("atlas.core.git")
 local logger = require("atlas.core.logger")
 local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
+local prompt = require("atlas.ui.prompt")
 local providers = require("atlas.providers")
 local request_scope = require("atlas.core.requests")
 local reviewed_store = require("atlas.pulls.reviewed")
@@ -315,15 +316,35 @@ function Session.new(source, root, base, head, opts, on_done)
 				return
 			end
 
-			opts.on_progress("Preparing worktree...")
-			session.requests.run(function(opened)
-				return diff_worktree.open(result.range, pr, opened)
-			end, function(path)
+			---@param path string|nil
+			local function show(path)
 				session.worktree_root = path
 				set_shown(session, result.files, function()
 					done(true)
 				end)
-			end)
+			end
+
+			---@param force boolean|nil
+			local function open_worktree(force)
+				session.requests.run(function(opened)
+					return diff_worktree.open(result.range, pr, force, opened)
+				end, function(path, worktree_err)
+					if worktree_err ~= "stale" then
+						show(path)
+						return
+					end
+
+					-- NOTE: probably nicer to bring the edits along to the new head instead of discarding them.
+					prompt.confirm("Discard your edits from an older commit?", function()
+						open_worktree(true)
+					end, function()
+						done(nil, "Your worktree has edits from an older commit")
+					end)
+				end)
+			end
+
+			opts.on_progress("Preparing worktree...")
+			open_worktree()
 		end)
 		return nil
 	end

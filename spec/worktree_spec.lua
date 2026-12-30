@@ -282,6 +282,7 @@ describe("worktree", function()
 						dir = dir,
 					},
 					nil,
+					nil,
 					function(value, ensure_err)
 						result, err = value, ensure_err
 					end
@@ -310,6 +311,7 @@ describe("worktree", function()
 					head_sha = "abcdef0123456789abcdef0123456789abcdef01",
 					dir = reviews,
 				},
+				nil,
 				nil,
 				function(dir, ensure_err)
 					result, err = dir, ensure_err
@@ -341,6 +343,7 @@ describe("worktree", function()
 					dir = dir,
 				},
 				nil,
+				nil,
 				function(created)
 					result = created
 				end
@@ -363,17 +366,22 @@ describe("worktree", function()
 			local result
 			local hooked = false
 
-			worktree.ensure({
-				repo_root = "/home/dev/code/repo.nvim",
-				head_sha = "abcdef0123456789abcdef0123456789abcdef01",
-				dir = dir,
-			}, {
-				on_create = function()
-					hooked = true
-				end,
-			}, function(created)
-				result = created
-			end)
+			worktree.ensure(
+				{
+					repo_root = "/home/dev/code/repo.nvim",
+					head_sha = "abcdef0123456789abcdef0123456789abcdef01",
+					dir = dir,
+				},
+				{
+					on_create = function()
+						hooked = true
+					end,
+				},
+				nil,
+				function(created)
+					result = created
+				end
+			)
 
 			assert.equal(dir, result)
 			assert.equal(1, vim.fn.isdirectory(dir))
@@ -393,19 +401,24 @@ describe("worktree", function()
 			local result
 			local hook_ctx
 
-			worktree.ensure({
-				repo_root = "/home/dev/code/repo.nvim",
-				head_sha = "abcdef0123456789abcdef0123456789abcdef01",
-				pr = { repo_full_name = "owner/repo", id = 7 },
-				dir = dir,
-			}, {
-				on_create = function(ctx, done)
-					hook_ctx = ctx
-					done()
-				end,
-			}, function(created)
-				result = created
-			end)
+			worktree.ensure(
+				{
+					repo_root = "/home/dev/code/repo.nvim",
+					head_sha = "abcdef0123456789abcdef0123456789abcdef01",
+					pr = { repo_full_name = "owner/repo", id = 7 },
+					dir = dir,
+				},
+				{
+					on_create = function(ctx, done)
+						hook_ctx = ctx
+						done()
+					end,
+				},
+				nil,
+				function(created)
+					result = created
+				end
+			)
 			vim.wait(0)
 
 			assert.equal(dir, result)
@@ -436,15 +449,45 @@ describe("worktree", function()
 					dir = dir,
 				},
 				nil,
+				nil,
 				function(path, err)
 					result, message = path, err
 				end
 			)
 
 			assert.is_nil(result)
-			assert.matches("your edits", message)
+			assert.equal("stale", message)
 			assert.is_false(ran(calls.calls, "remove"))
 			assert.is_false(ran(calls.calls, "add"))
+		end)
+
+		it("ensure replaces a worktree with edits at a different head when asked", function()
+			local dir = reviews
+			local calls = fake_git({
+				["worktree list"] = { code = 0, stdout = "worktree " .. dir .. "\ndetached\n\n" },
+				["rev-parse"] = { code = 0, stdout = "0123456789abcdef0123456789abcdef01234567\n" },
+				["worktree remove"] = { code = 0 },
+				["worktree add"] = { code = 0 },
+			})
+			status = { code = 0, stdout = " M lua/init.lua\n" }
+			local result
+
+			worktree.ensure(
+				{
+					repo_root = "/home/dev/code/repo.nvim",
+					head_sha = "abcdef0123456789abcdef0123456789abcdef01",
+					dir = dir,
+				},
+				nil,
+				true,
+				function(path)
+					result = path
+				end
+			)
+
+			assert.equal(dir, result)
+			assert.is_true(ran(calls.calls, "remove"))
+			assert.is_true(ran(calls.calls, "add"))
 		end)
 
 		it("counts changes and unreadable status as dirty, but not the links it added", function()
@@ -498,6 +541,7 @@ describe("worktree", function()
 					"abcdef0123456789abcdef0123456789abcdef01",
 					{ repo_full_name = "owner/repo" },
 					nil,
+					nil,
 					function(dir, err)
 						result, message = dir, err
 					end
@@ -533,7 +577,7 @@ describe("worktree", function()
 				local ctx = assert(worktree.claim(root, head, nil, cfg))
 				local name = ctx.dir
 				local result
-				worktree.ensure(ctx, cfg, function(dir)
+				worktree.ensure(ctx, cfg, nil, function(dir)
 					result = dir
 				end)
 				finish_create(created .. "/")
@@ -553,7 +597,7 @@ describe("worktree", function()
 				local ctx = assert(worktree.claim(root, head, nil, cfg))
 				local name = ctx.dir
 				local completed = false
-				local handle = worktree.ensure(ctx, cfg, function()
+				local handle = worktree.ensure(ctx, cfg, nil, function()
 					completed = true
 				end)
 
@@ -573,7 +617,7 @@ describe("worktree", function()
 				local ctx = assert(worktree.claim(root, head, nil, cfg))
 				local name = ctx.dir
 				local result, message
-				worktree.ensure(ctx, cfg, function(dir, err)
+				worktree.ensure(ctx, cfg, nil, function(dir, err)
 					result, message = dir, err
 				end)
 				finish_create(nil, "branch already exists\n")
@@ -617,6 +661,7 @@ describe("worktree", function()
 						head_sha = "abcdef0123456789abcdef0123456789abcdef01",
 						dir = CACHE .. "/repo/pr-1",
 					},
+					nil,
 					nil,
 					function()
 						completed = true
