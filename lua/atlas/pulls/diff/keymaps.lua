@@ -124,7 +124,6 @@ function M.setup(viewer)
 	end
 
 	local review_items = {}
-	local comment_items = {}
 	if session.source.kind == "pr" then
 		add(review_items, "pulls.review.open_actions", 1, function()
 			viewer:run_action("open_actions")
@@ -140,16 +139,16 @@ function M.setup(viewer)
 				viewer:run_action("submit_review")
 			end)
 		end
-		add(comment_items, "pulls.review.prev_thread", 90, function()
+		add(navigation_items, "pulls.review.prev_thread", 90, function()
 			viewer:navigate_annotation(-1, "comment")
 		end)
-		add(comment_items, "pulls.review.next_thread", 91, function()
+		add(navigation_items, "pulls.review.next_thread", 91, function()
 			viewer:navigate_annotation(1, "comment")
 		end)
-		add(comment_items, "pulls.review.prev_unresolved", 94, function()
+		add(navigation_items, "pulls.review.prev_unresolved", 94, function()
 			viewer:navigate_annotation(-1, "unresolved")
 		end)
-		add(comment_items, "pulls.review.next_unresolved", 95, function()
+		add(navigation_items, "pulls.review.next_unresolved", 95, function()
 			viewer:navigate_annotation(1, "unresolved")
 		end)
 	end
@@ -164,10 +163,10 @@ function M.setup(viewer)
 		end, nil, "Toggle staged")
 	end
 	if session.notes then
-		add(comment_items, "pulls.review.prev_note", 92, function()
+		add(navigation_items, "pulls.review.prev_note", 92, function()
 			viewer:navigate_annotation(-1, "note")
 		end)
-		add(comment_items, "pulls.review.next_note", 93, function()
+		add(navigation_items, "pulls.review.next_note", 93, function()
 			viewer:navigate_annotation(1, "note")
 		end)
 	end
@@ -222,7 +221,7 @@ function M.setup(viewer)
 	end
 
 	-- File comments use the explorer selection; diff comments use the selected lines.
-	local explorer_comment_items = vim.list_extend({}, comment_items)
+	local explorer_comment_items = {}
 	if session.source.kind == "pr" then
 		if pending_reviews then
 			add(explorer_comment_items, "pulls.review.add_comment", 30, function()
@@ -239,7 +238,7 @@ function M.setup(viewer)
 		end, nil, "Add file note")
 	end
 
-	local diff_comment_items = vim.list_extend({}, comment_items)
+	local diff_comment_items = {}
 	add(diff_comment_items, "pulls.review.open_thread", 35, function()
 		viewer:show_details()
 	end)
@@ -304,7 +303,7 @@ function M.setup(viewer)
 
 	viewer.renderer:setup_keymaps(viewer, groups(shared_items, review_items, diff_comment_items))
 	register(viewer.explorer.buf, groups(explorer_items, explorer_review_items, explorer_comment_items))
-	register(viewer.commits.buf, groups(commits_items, review_items, comment_items))
+	register(viewer.commits.buf, groups(commits_items, review_items, {}))
 end
 
 ---@param viewer AtlasDiffViewer

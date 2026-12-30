@@ -455,7 +455,7 @@ local defaults = {
 					cycle_filter = "f",
 				},
 				worktree = {
-					commit_changes = "<localleader>gp",
+					commit_changes = "<localleader>gP",
 					suggest_changes = "<localleader>gS",
 					discard_changes = "X",
 				},
