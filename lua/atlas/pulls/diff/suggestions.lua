@@ -15,12 +15,13 @@ local M = {}
 -- Returns the lines fenced as a suggestion for a review comment.
 ---@param lines string[]
 ---@param provider string
+---@param above integer How many lines above the commented one it replaces.
 ---@return string
-function M.format(lines, provider)
+function M.format(lines, provider, above)
 	local fence = "suggestion"
 	if provider == "gitlab" then
 		-- GitLab comments sit on the last line, so reach up to the first.
-		fence = string.format("suggestion:-%d+0", #lines - 1)
+		fence = string.format("suggestion:-%d+0", above)
 	end
 	return string.format("```%s\n%s\n```", fence, table.concat(lines, "\n"))
 end
@@ -61,6 +62,22 @@ function M.list(session)
 		end
 	end
 	return suggestions
+end
+
+-- Turns one hunk of your edits into a suggestion on the PR head lines it replaces. A suggestion needs at least one
+-- line, so added lines also take the line above, or the one below at the top of the file.
+---@param hunk DiffHunk From the PR head to the worktree.
+---@param lines string[] The file in the worktree.
+---@return { first: integer, last: integer, lines: string[] }
+function M.from_edit(hunk, lines)
+	local first, last = hunk.old_start, hunk.old_start + hunk.old_count - 1
+	local new_first, new_last = hunk.new_start, hunk.new_start + hunk.new_count - 1
+	if hunk.old_count == 0 and first > 0 then
+		last, new_first = first, new_first - 1
+	elseif hunk.old_count == 0 then
+		first, last, new_last = 1, 1, new_last + 1
+	end
+	return { first = first, last = last, lines = vim.list_slice(lines, new_first, new_last) }
 end
 
 ---@param lines string[]

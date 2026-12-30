@@ -78,6 +78,7 @@ local config = require("atlas.config")
 
 ---@class AtlasPullsReviewWorktreeKeymaps
 ---@field commit_changes? AtlasKeymapValue
+---@field suggest_changes? AtlasKeymapValue
 
 ---@class AtlasPullsReviewAtlasKeymaps
 ---@field next_file? AtlasKeymapValue
@@ -268,6 +269,7 @@ local config = require("atlas.config")
 ---| "pulls.review.explorer.find_file"
 ---| "pulls.review.panel.cycle_filter"
 ---| "pulls.review.worktree.commit_changes"
+---| "pulls.review.worktree.suggest_changes"
 ---| "pulls.review.atlas.next_file"
 ---| "pulls.review.atlas.prev_file"
 ---| "pulls.review.atlas.toggle_explorer"
@@ -442,6 +444,7 @@ local descriptions = {
 			},
 			worktree = {
 				commit_changes = { desc = "Commit and push changes", label = "push" },
+				suggest_changes = { desc = "Add your edits as pending suggestions", label = "suggest" },
 			},
 			atlas = {
 				next_file = { desc = "Next file", label = "next file" },

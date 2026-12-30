@@ -112,6 +112,7 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 - Submit, approve, request changes, or merge.
 - Edit the pull request's files right in the review.
 - Apply review suggestions, one from the comment popup or several at once from the actions menu.
+- Turn your edits in the review into pending suggestions.
 
 > [!NOTE]
 > **Alternative viewers:** [CodeDiff](https://github.com/esmuellert/codediff.nvim) requires **v3.0.0 or newer**. [Diffview](https://github.com/sindrets/diffview.nvim) and [Diffview-plus](https://github.com/dlyongemallo/diffview-plus.nvim) are also supported. These viewers can display Atlas comment, task, and note overlays, but their integrations rely on plugin internals and may break after upstream changes.
@@ -1429,6 +1430,7 @@ keymaps = {
       },
       worktree = {
         commit_changes = "<leader>gP",
+        suggest_changes = "<leader>gS",
       },
       -- Built-in navigation; external viewers use their own keys.
       atlas = {

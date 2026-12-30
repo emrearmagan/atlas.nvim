@@ -17,14 +17,14 @@ describe("pulls.diff.suggestions", function()
 		it("fences the lines as a suggestion", function()
 			assert.are.equal(
 				"```suggestion\nlocal a = 1\nlocal b = 2\n```",
-				suggestions.format({ "local a = 1", "local b = 2" }, "github")
+				suggestions.format({ "local a = 1", "local b = 2" }, "github", 1)
 			)
 		end)
 
-		it("reaches up to the first line on GitLab", function()
+		it("reaches up to the first replaced line on GitLab", function()
 			assert.are.equal(
-				"```suggestion:-1+0\nlocal a = 1\nlocal b = 2\n```",
-				suggestions.format({ "local a = 1", "local b = 2" }, "gitlab")
+				"```suggestion:-2+0\nlocal a = 1\nlocal b = 2\n```",
+				suggestions.format({ "local a = 1", "local b = 2" }, "gitlab", 2)
 			)
 		end)
 	end)
@@ -123,6 +123,32 @@ describe("pulls.diff.suggestions", function()
 			})
 			assert.are.same({ "a", "b", "C", "d" }, lines)
 			assert.are.equal(1, applied)
+		end)
+	end)
+
+	describe("from_edit", function()
+		local function hunk(old_start, old_count, new_start, new_count)
+			return { old_start = old_start, old_count = old_count, new_start = new_start, new_count = new_count }
+		end
+
+		it("replaces the changed lines", function()
+			local suggestion = suggestions.from_edit(hunk(2, 1, 2, 2), { "a", "B1", "B2", "c" })
+			assert.are.same({ first = 2, last = 2, lines = { "B1", "B2" } }, suggestion)
+		end)
+
+		it("takes the line above added lines", function()
+			local suggestion = suggestions.from_edit(hunk(2, 0, 3, 1), { "a", "b", "new", "c" })
+			assert.are.same({ first = 2, last = 2, lines = { "b", "new" } }, suggestion)
+		end)
+
+		it("takes the line below lines added at the top", function()
+			local suggestion = suggestions.from_edit(hunk(0, 0, 1, 1), { "new", "a", "b" })
+			assert.are.same({ first = 1, last = 1, lines = { "new", "a" } }, suggestion)
+		end)
+
+		it("suggests nothing for deleted lines", function()
+			local suggestion = suggestions.from_edit(hunk(2, 2, 1, 0), { "a", "d" })
+			assert.are.same({ first = 2, last = 3, lines = {} }, suggestion)
 		end)
 	end)
 end)

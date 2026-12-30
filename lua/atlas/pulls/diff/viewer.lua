@@ -599,6 +599,32 @@ function Viewer:commit_changes()
 	end)
 end
 
+function Viewer:suggest_changes()
+	local root = self.session.worktree_root
+	if not root then
+		return
+	end
+	if self.session:shown_commits() then
+		notify.info("No edits yet")
+		return
+	end
+
+	diff_worktree.save(root)
+	self:reload_files(function()
+		local rows = self.explorer.rows
+		edits.suggest(self.session, function(files)
+			self.session:discard_changes(files, function()
+				self.session:reload_review(function()
+					update_review(self)
+					if #files > 0 then
+						show_next_file(self, rows, files)
+					end
+				end)
+			end)
+		end)
+	end)
+end
+
 function Viewer:find_file()
 	local root = self.session.range.root
 	picker.select_with_preview({

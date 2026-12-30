@@ -449,6 +449,7 @@ local defaults = {
 				},
 				worktree = {
 					commit_changes = "<leader>gP",
+					suggest_changes = "<leader>gS",
 				},
 				-- Built-in navigation; external viewers use their own keys.
 				atlas = {

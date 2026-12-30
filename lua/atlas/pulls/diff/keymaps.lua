@@ -183,6 +183,11 @@ function M.setup(viewer)
 		add(review_items, "pulls.review.worktree.commit_changes", 4, function()
 			viewer:commit_changes()
 		end)
+		if pending_reviews then
+			add(review_items, "pulls.review.worktree.suggest_changes", 5, function()
+				viewer:suggest_changes()
+			end)
+		end
 	end
 
 	local commits_items = vim.list_extend({}, shared_items)
