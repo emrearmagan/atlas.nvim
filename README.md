@@ -152,7 +152,7 @@ My dotfiles include a [Pi extension that wraps this script](https://github.com/e
 
 Use your configured language servers for hover and go-to-definition on the new side of AtlasDiff or CodeDiff.
 
-The diff uses a temporary worktree as the working directory of its tab, removed when the diff closes. Configure it under `pulls.worktree`, for example to reuse your dependencies and generate code for each review:
+The diff uses a worktree as the working directory of its tab, removed when the diff closes unless you keep your edits. Configure it under `pulls.worktree`, for example to reuse your dependencies and generate code for each review:
 
 ```lua
 pulls = {

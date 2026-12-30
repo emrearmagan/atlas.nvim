@@ -446,7 +446,7 @@ hover and go-to-definition on the new side of AtlasDiff or CodeDiff. This is off
 by default.
 
 The diff uses a detached worktree at the head revision, removed when the diff
-closes. The default directory is
+closes unless you keep your edits. The default directory is
 `stdpath("cache")/atlas/worktrees/<repo>/pr-<id>`, or
 `stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request. The
 diff tab uses the worktree as its working directory, so tools such as task

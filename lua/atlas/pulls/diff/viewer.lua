@@ -861,6 +861,7 @@ end
 function Viewer:add_comment(pending, suggestion)
 	local file = current_file(self)
 	if file and file.edited then
+		notify.info("Can't comment on your edits")
 		return
 	end
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
@@ -889,6 +890,7 @@ end
 function Viewer:add_note()
 	local file = current_file(self)
 	if file and file.edited then
+		notify.info("Can't add notes to your edits")
 		return
 	end
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then

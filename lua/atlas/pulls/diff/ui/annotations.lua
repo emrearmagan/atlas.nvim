@@ -170,7 +170,7 @@ function M.selection(renderer, file, side, lines, position)
 		start_from, from = session:pr_range(file.old_path or file.path, "LEFT", start and start.from, stop.from)
 	end
 	if (side == "RIGHT" and not to) or (side == "LEFT" and not from) then
-		return nil, "These lines can't be found in the pull request"
+		return nil, "Lines not in the PR"
 	end
 
 	return {
