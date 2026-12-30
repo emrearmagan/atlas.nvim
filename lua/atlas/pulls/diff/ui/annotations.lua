@@ -49,7 +49,7 @@ local function place(session, file, item)
 	end
 
 	local path = item.side == "LEFT" and file.old_path or file.path
-	local start_line, end_line = session:map_range(path, item.side, item.start_line, line)
+	local start_line, end_line = session:screen_range(path, item.side, item.start_line, line)
 	if not end_line then
 		return false
 	end

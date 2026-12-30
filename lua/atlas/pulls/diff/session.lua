@@ -518,7 +518,7 @@ function Session:reload_files(on_done)
 end
 
 ---@param on_done fun(ok: boolean)
-function Session:reload(on_done)
+function Session:reload_review(on_done)
 	local source = self.source
 	local range = self.full_range
 	local starts = source.kind == "pr" and review_starts(self) or {}
@@ -591,7 +591,7 @@ end
 ---@param end_line integer
 ---@return integer|nil start_line Lines in the shown commits, nil when another commit changed the range.
 ---@return integer|nil end_line
-function Session:map_range(path, side, start_line, end_line)
+function Session:screen_range(path, side, start_line, end_line)
 	if not self.hunks then
 		return start_line, end_line
 	end
@@ -655,13 +655,18 @@ function Session:outdated_lines(path)
 	for _, hunk in ipairs(self.outdated_hunks[path] or {}) do
 		local first = hunk.new_count == 0 and math.max(hunk.new_start, 1) or hunk.new_start
 		for line = first, first + math.max(hunk.new_count, 1) - 1 do
-			local _, shown = self:map_range(path, "RIGHT", nil, line)
+			local _, shown = self:screen_range(path, "RIGHT", nil, line)
 			if shown then
 				lines[#lines + 1] = shown
 			end
 		end
 	end
 	return lines
+end
+
+---@return string
+function Session:root()
+	return self.worktree_root or self.range.root
 end
 
 ---@return string|nil

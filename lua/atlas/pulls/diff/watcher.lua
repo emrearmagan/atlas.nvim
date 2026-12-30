@@ -49,7 +49,7 @@ function Watcher.new(viewer)
 	end
 
 	-- node_modules and build output change all the time, so only reload when a path git cares about changed.
-	local root = viewer.session.worktree_root or viewer.session.range.root
+	local root = viewer.session:root()
 	local paths = {}
 	local function check_paths()
 		local batch = vim.tbl_keys(paths)

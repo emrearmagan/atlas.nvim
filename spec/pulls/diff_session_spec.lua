@@ -20,13 +20,13 @@ end
 describe("diff session lines", function()
 	it("moves comments along with your edits, also on lines you changed", function()
 		local edited = session(true)
-		assert.same({ 7, 7 }, { edited:map_range(PATH, "RIGHT", 5, 5) })
-		assert.same({ 12, 12 }, { edited:map_range(PATH, "RIGHT", 10, 10) })
-		assert.same({ 3, 3 }, { edited:map_range(PATH, "LEFT", 3, 3) })
+		assert.same({ 7, 7 }, { edited:screen_range(PATH, "RIGHT", 5, 5) })
+		assert.same({ 12, 12 }, { edited:screen_range(PATH, "RIGHT", 10, 10) })
+		assert.same({ 3, 3 }, { edited:screen_range(PATH, "LEFT", 3, 3) })
 	end)
 
 	it("hides comments on lines other commits change", function()
-		assert.same({}, { session(nil):map_range(PATH, "RIGHT", 10, 10) })
+		assert.same({}, { session(nil):screen_range(PATH, "RIGHT", 10, 10) })
 	end)
 
 	it("finds PR lines for new comments, but not on lines you added", function()

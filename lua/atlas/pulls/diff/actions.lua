@@ -494,7 +494,7 @@ M.refresh_review = {
 	icon = icons.get("retry", "actions"),
 	run = function(context, on_done)
 		notify.loading("Refreshing review...")
-		context.session:reload(function(ok)
+		context.session:reload_review(function(ok)
 			if ok then
 				notify.success("Review refreshed", { timeout = 1200 })
 			end
@@ -638,7 +638,7 @@ local function finish(session, on_done, result, err)
 		on_done(result, nil)
 		return
 	end
-	session:reload(function()
+	session:reload_review(function()
 		on_done(result, nil)
 	end)
 end

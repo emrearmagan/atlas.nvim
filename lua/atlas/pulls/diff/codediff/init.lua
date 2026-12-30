@@ -218,7 +218,7 @@ function Renderer:show_file(file, on_done)
 	annotation_ui.close(self.tabpage)
 	annotations.clear(self)
 
-	local root = self.session.worktree_root or self.session.range.root
+	local root = self.session:root()
 	local original_revision, modified_revision = revisions(self.session, file)
 	local head_worktree = self.session:head_worktree()
 	local head_buf
@@ -380,7 +380,7 @@ end
 function Renderer.new(session, options, on_file)
 	local codediff_options = {
 		panel = { name = "explorer" },
-		git_root = session.worktree_root or session.range.root,
+		git_root = session:root(),
 		original = path.empty(),
 		modified = path.empty(),
 		original_revision = session.range.base_revision,

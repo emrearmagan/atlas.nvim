@@ -119,7 +119,7 @@ local function open_command(session, command)
 		vim.wo.statuscolumn = vim.go.statuscolumn
 		vim.wo.winbar = vim.go.winbar
 
-		vim.cmd.tcd(vim.fn.fnameescape(session.worktree_root or session.range.root))
+		vim.cmd.tcd(vim.fn.fnameescape(session:root()))
 		local range = session.range
 		vim.api.nvim_cmd({
 			cmd = command,
@@ -1023,7 +1023,7 @@ local function setup(viewer, initial)
 	local explorer_options = options.explorer
 	---@cast explorer_options AtlasPullsDiffExplorerConfig
 
-	vim.cmd.tcd(vim.fn.fnameescape(session.worktree_root or session.range.root))
+	vim.cmd.tcd(vim.fn.fnameescape(session:root()))
 
 	local commits_options = explorer_options.commits
 	---@cast commits_options AtlasPullsDiffCommitsConfig
