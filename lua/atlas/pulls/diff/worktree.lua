@@ -110,7 +110,7 @@ end
 ---@param root string
 ---@param discard boolean|nil
 function M.close(repo_root, root, discard)
-	if not discard then
+	if not discard and M.has_edits(root) then
 		worktree.release(root)
 		return
 	end

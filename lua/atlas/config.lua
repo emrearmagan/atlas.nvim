@@ -558,7 +558,6 @@ function M.setup(opts)
 		["pulls.review.view.toggle_review_panel"] = "pulls.review.panel.toggle_panel",
 		["pulls.review.view.toggle_detail_panel"] = "pulls.review.toggle_detail_panel",
 		["pulls.review.view.toggle_comments"] = "pulls.review.toggle_comments",
-		["pulls.review.view.toggle_overlay"] = "pulls.review.toggle_overlay",
 		["pulls.review.view.external_help"] = "pulls.review.external_help",
 		["pulls.review.atlas.discard_changes"] = "pulls.review.worktree.discard_changes",
 		["pulls.review.atlas.toggle_explorer"] = "pulls.review.explorer.toggle_explorer",

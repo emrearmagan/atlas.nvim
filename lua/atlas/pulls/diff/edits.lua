@@ -199,7 +199,7 @@ function M.commit(session, on_done)
 end
 
 -- Adds each hunk of your edits as a pending suggestion on the PR lines it replaces, then calls back with the files
--- to discard. Stops at the first error and keeps all your edits.
+-- to discard. Stops at the first error and only gives back the files that got all their suggestions in.
 ---@param session AtlasDiffSessionInternal
 ---@param on_done fun(files: AtlasDiffFile[])
 function M.suggest(session, on_done)
@@ -240,6 +240,7 @@ function M.suggest(session, on_done)
 					local suggestion = suggestions.from_edit(hunk, lines)
 					local first, last = suggestion.first, suggestion.last
 					comments[#comments + 1] = {
+						file = file,
 						body = suggestions.format(suggestion.lines, pr.provider, last - first),
 						inline = {
 							path = file.path,
@@ -264,6 +265,7 @@ function M.suggest(session, on_done)
 
 		-- One at a time, so the first one starts the pending review and the rest join it.
 		-- NOTE: Some providers can add comments in one go when creating the review, maybe add a batch capability for that ?
+		local posted = {}
 		local function post(index)
 			local comment = comments[index]
 			if not comment then
@@ -277,10 +279,14 @@ function M.suggest(session, on_done)
 			end, function(_, add_err)
 				if add_err then
 					notify.error("Unable to add suggestions\n\n" .. add_err)
-					on_done({})
+					on_done(posted)
 					return
 				end
 				data.review.pending = true
+				local next_comment = comments[index + 1]
+				if not next_comment or next_comment.file ~= comment.file then
+					posted[#posted + 1] = comment.file
+				end
 				post(index + 1)
 			end)
 		end
