@@ -145,18 +145,45 @@ local function start_loading(message, context, on_done)
 	return view, requests, fail, on_prepared
 end
 
+---@param provider PullsProvider
+---@param ref { provider: AtlasProviderId, repo_full_name: string, id: string|number }
+---@param head string|nil Wait until the PR is at this commit.
+---@param on_done fun(pr: PullRequest|nil, err: string|nil)
+---@return { cancel: fun() }
+local function fetch_pr(provider, ref, head, on_done)
+	local scope = request_scope.new()
+	local tries = 0
+	local function fetch()
+		tries = tries + 1
+		scope.run(function(done)
+			return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = true }, done)
+		end, function(pulls, err)
+			local pr = pulls and pulls[1]
+			if pr and head and not vim.startswith(head, pr.source.commit_hash) and tries < 10 then
+				vim.defer_fn(fetch, 1000)
+				return
+			end
+			on_done(pr, err)
+		end)
+	end
+	fetch()
+	return scope
+end
+
 -- Accepts a PR reference: provider ID, repository name and PR ID.
 ---@param ref { provider: AtlasProviderId, repo_full_name: string, id: string|number }
 ---@param opts? {
 --- root?: string,
 --- path?: string, -- File to show first, relative to the repository.
 --- line?: integer, -- Line to put the cursor on in that file.
+--- head?: string, -- Wait until the PR is at this commit, e.g. right after a push.
 ---}
 ---@param on_done (fun(err: string|nil))|nil
 function M.open_pr(ref, opts, on_done)
 	opts = opts or {}
 	local cwd = opts.root or git.default_cwd()
-	local view, requests, fail, on_prepared = start_loading("Loading pull request...", {
+	local loading_message = opts.head and "Waiting for the PR to update..." or "Loading pull request..."
+	local view, requests, fail, on_prepared = start_loading(loading_message, {
 		kind = "pr",
 		provider = ref.provider,
 		repo = ref.repo_full_name,
@@ -178,9 +205,8 @@ function M.open_pr(ref, opts, on_done)
 	---@cast provider PullsProvider
 
 	requests.run(function(done)
-		return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = true }, done)
-	end, function(pulls, err)
-		local pr = pulls and pulls[1]
+		return fetch_pr(provider, ref, opts.head, done)
+	end, function(pr, err)
 		if not pr then
 			fail("Unable to load pull request", err)
 			return
@@ -343,12 +369,13 @@ function M.open_worktree(opts, on_done)
 end
 
 ---@param session AtlasDiffSession
-function M.reopen(session)
+---@param head string|nil Wait until the PR is at this commit.
+function M.reopen(session, head)
 	local source = session.source
 	local root = session.range.root
 	if source.kind == "pr" then
 		local pr = source.pr
-		M.open_pr(pr, { root = root })
+		M.open_pr(pr, { root = root, head = head })
 		return
 	end
 	if source.kind == "worktree" then

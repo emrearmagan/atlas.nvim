@@ -1,6 +1,5 @@
 local checkout = require("atlas.core.git.checkout")
 local config = require("atlas.config")
-local console = require("atlas.ui.console")
 local diff_worktree = require("atlas.pulls.diff.worktree")
 local git = require("atlas.core.git")
 local keymaps = require("atlas.core.keymaps")
@@ -50,7 +49,7 @@ local function push(root, pr, message, on_done)
 			end)
 			return
 		end
-		git.run(args, { cwd = root, text = true, console = true }, function(result)
+		git.run(args, { cwd = root, text = true }, function(result)
 			if result.code ~= 0 then
 				notify.error(string.format("git %s failed\n\n%s", args[1], vim.trim(result.stderr)))
 				if args[1] == "push" then
@@ -66,43 +65,8 @@ local function push(root, pr, message, on_done)
 		end)
 	end
 
-	console.clear()
 	notify.info("Pushing to " .. branch .. "...")
 	run(1)
-end
-
----@param session AtlasDiffSessionInternal
----@param pr PullRequest
----@param sha string
----@param on_done fun()
-local function wait_for_head(session, pr, sha, on_done)
-	local provider = session.provider
-	if not provider then
-		on_done()
-		return
-	end
-
-	local output = console.start("Waiting for the PR to update")
-	console.open(false)
-	local tries = 0
-	local function check()
-		tries = tries + 1
-		session.requests.run(function(done)
-			return provider.capabilities.core.fetch_by_refs({ pr }, { force_refresh = true }, done)
-		end, function(pulls)
-			local head = pulls and pulls[1] and pulls[1].source.commit_hash or ""
-			if head ~= "" and vim.startswith(sha, head) then
-				on_done()
-			elseif tries >= 10 then
-				notify.warn("PR not updated yet, reload later")
-				on_done()
-			else
-				output:write(string.format("Not updated yet (%d/10)\r\n", tries))
-				vim.defer_fn(check, 1000)
-			end
-		end)
-	end
-	check()
 end
 
 ---@param session AtlasDiffSessionInternal
@@ -209,7 +173,7 @@ local function open_editor(session, title, hint, draft, on_submit)
 end
 
 ---@param session AtlasDiffSessionInternal
----@param on_done fun()
+---@param on_done fun(sha: string)
 function M.commit(session, on_done)
 	local root, source = session.worktree_root, session.source
 	if not root or source.kind ~= "pr" then
@@ -230,7 +194,7 @@ function M.commit(session, on_done)
 				return
 			end
 			drafts[draft] = nil
-			wait_for_head(session, pr, sha, on_done)
+			on_done(sha)
 		end)
 	end)
 end

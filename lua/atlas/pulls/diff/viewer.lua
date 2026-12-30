@@ -566,8 +566,8 @@ function Viewer:commit_changes()
 
 	diff_worktree.save(root)
 	self:reload_files(function()
-		edits.commit(self.session, function()
-			self:reload()
+		edits.commit(self.session, function(sha)
+			self:reload(sha)
 		end)
 	end)
 end
@@ -781,8 +781,9 @@ local function setup_autocmds(viewer)
 	})
 end
 
-function Viewer:reload()
-	require("atlas.pulls.diff").reopen(self.session)
+---@param head string|nil Wait until the PR is at this commit.
+function Viewer:reload(head)
+	require("atlas.pulls.diff").reopen(self.session, head)
 	self:close("refresh")
 end
 
