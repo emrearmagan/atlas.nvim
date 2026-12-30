@@ -1,4 +1,3 @@
-local config = require("atlas.config")
 local diff = require("atlas.core.git.diff")
 local diff_worktree = require("atlas.pulls.diff.worktree")
 local git = require("atlas.core.git")
@@ -8,7 +7,6 @@ local notify = require("atlas.core.notify")
 local providers = require("atlas.providers")
 local request_scope = require("atlas.core.requests")
 local reviewed_store = require("atlas.pulls.reviewed")
-local worktree = require("atlas.core.git.worktree")
 
 ---@class AtlasDiffPullRequestSource
 ---@field kind "pr"
@@ -24,8 +22,6 @@ local worktree = require("atlas.core.git.worktree")
 ---@field kind "worktree"
 ---@field base string|nil Nil splits the changes into staged and unstaged files.
 ---@field branch string|nil The checked out branch, nil on a detached HEAD.
----@field edit AtlasDiffSession|nil The review this edits, see `atlas.pulls.diff.edit`.
----@field pr PullRequest|nil The pull request in edit mode.
 
 ---@alias AtlasDiffSource AtlasDiffPullRequestSource|AtlasDiffRefsSource|AtlasDiffWorktreeSource
 
@@ -42,7 +38,7 @@ local worktree = require("atlas.core.git.worktree")
 ---@class AtlasDiffSessionInternal: AtlasDiffSession
 --- This is the range that was initially opened like a pr or branch. It mainly just used to determine if the user is viewing a single commit or the full range and come back here
 ---@field full_range AtlasDiffRange
---- What the commits before (base) and after (head) the shown ones changed, or your edits (head) in edit mode.
+--- What the commits before (base) and after (head) the shown ones changed.
 --- nil while all commits are shown.
 --- THis is used to find where comments and notes are in the shown commits.
 ---@field hunks { base: table<string, DiffHunk[]>, head: table<string, DiffHunk[]> }|nil
@@ -171,13 +167,26 @@ end
 ---@param on_done fun(result: { range: AtlasDiffRange, files: AtlasDiffFile[], hunks?: { base: table<string, DiffHunk[]>, head: table<string, DiffHunk[]> } }|nil, err: string|nil)
 ---@return { cancel: fun() }
 local function load_files(source, root, base, head, on_done)
-	if source.edit then
-		return require("atlas.pulls.diff.edit").load(root, base, on_done)
-	end
 	if source.kind == "worktree" and not source.base then
 		return diff.load_status(root, base, on_done)
 	end
 	return diff.load(root, base, head, on_done)
+end
+
+---@param session AtlasDiffSessionInternal
+---@param files AtlasDiffFile[]
+---@param on_done fun(files: AtlasDiffFile[])
+local function with_edits(session, files, on_done)
+	local root = session:head_worktree()
+	if not root then
+		on_done(files)
+		return
+	end
+	session.requests.run(function(done)
+		return diff_worktree.edits(root, done)
+	end, function(edits)
+		on_done(vim.list_extend(files, edits or {}))
+	end)
 end
 
 -- Without a head, your branch's commits are the ones not on the base or the default branch yet. No origin/HEAD means no commits.
@@ -213,7 +222,6 @@ function Session.new(source, root, base, head, opts, on_done)
 		closed = false,
 	}, Session)
 	local pr = source.kind == "pr" and source.pr or nil
-	local edited_review = source.edit
 	local starts = {}
 
 	if pr then
@@ -230,27 +238,15 @@ function Session.new(source, root, base, head, opts, on_done)
 		if provider.shared.users then
 			starts.current_user = provider.shared.users.fetch_user
 		end
-	elseif edited_review then
-		starts.review = function(done)
-			done(edited_review.review)
-		end
-		starts.current_user = function(done)
-			done(edited_review.current_user)
-		end
 	elseif source.kind == "refs" then
 		-- Marks only live while the diff is open.
 		session.review_context = { reviewed_files = {}, outdated_files = {} }
 	end
-	if not edited_review then
-		starts.notes = function(done)
-			return load_notes(source, root, head, done)
-		end
+	starts.notes = function(done)
+		return load_notes(source, root, head, done)
 	end
-
-	if head or not edited_review then
-		starts.commits = function(done)
-			return load_commits(source, root, base, head, done)
-		end
+	starts.commits = function(done)
+		return load_commits(source, root, base, head, done)
 	end
 	starts.diff = function(done)
 		session.requests.run(function(loaded)
@@ -271,18 +267,14 @@ function Session.new(source, root, base, head, opts, on_done)
 			end
 
 			opts.on_progress("Preparing worktree...")
-			local range = result.range
-			local options = config.options.pulls.worktree
 			session.requests.run(function(opened)
-				return worktree.open(range.root, range.head_revision, pr, options, function(dir, open_err)
-					if not dir then
-						notify.warn("LSP worktree unavailable: " .. open_err)
-					end
-					opened(dir)
-				end)
+				return diff_worktree.open(result.range, pr, opened)
 			end, function(path)
 				session.worktree_root = path
-				done(true)
+				with_edits(session, session.files, function(files)
+					session.files = files
+					done(true)
+				end)
 			end)
 		end)
 		return nil
@@ -317,7 +309,8 @@ function Session.new(source, root, base, head, opts, on_done)
 	}
 end
 
-function Session:close()
+---@param discard boolean|nil
+function Session:close(discard)
 	if self.closed then
 		return
 	end
@@ -326,7 +319,7 @@ function Session:close()
 	self.requests.cancel()
 
 	if self.worktree_root then
-		diff_worktree.discard(self.range.root, self.worktree_root)
+		diff_worktree.close(self.range.root, self.worktree_root, discard)
 	end
 end
 
@@ -445,9 +438,11 @@ function Session:reload_files(on_done)
 				return
 			end
 
-			self.files = loaded.files
 			self.hunks = loaded.hunks
-			on_done()
+			with_edits(self, loaded.files, function(files)
+				self.files = files
+				on_done()
+			end)
 		end)
 	end
 
@@ -461,12 +456,10 @@ function Session:reload_files(on_done)
 		base = function(done)
 			return git.resolve_commit(range.root, source.base or "HEAD", done)
 		end,
-	}
-	if not source.edit then
-		starts.commits = function(done)
+		commits = function(done)
 			return load_commits(source, range.root, range.base_revision, range.head_revision, done)
-		end
-	end
+		end,
+	}
 
 	self.requests.all(starts, function(values, errors)
 		local base = values.base
@@ -485,10 +478,8 @@ function Session:reload(on_done)
 	local source = self.source
 	local range = self.full_range
 	local starts = source.kind == "pr" and review_starts(self) or {}
-	if not source.edit then
-		starts.notes = function(done)
-			return load_notes(source, range.root, range.head_revision, done)
-		end
+	starts.notes = function(done)
+		return load_notes(source, range.root, range.head_revision, done)
 	end
 	self.requests.all(starts, function(values, errors)
 		apply_review(self, values)
@@ -560,8 +551,8 @@ function Session:shown_commits()
 end
 
 -- Comments and notes are stored on PR lines. When only some commits are shown, this finds where
--- those lines are in them, or nil if another commit changed them. In edit mode they follow your
--- edits instead. With all commits shown you just get the same lines back.
+-- those lines are in them, or nil if another commit changed them. With all commits shown you just
+-- get the same lines back.
 ---@param path string
 ---@param side "LEFT"|"RIGHT" LEFT lines are at the PR base, RIGHT lines at the PR head.
 ---@param start_line integer|nil nil for a single line.
@@ -574,11 +565,6 @@ function Session:map_range(path, side, start_line, end_line)
 	end
 
 	local hunks = (side == "LEFT" and self.hunks.base or self.hunks.head)[path] or {}
-	if self.source.edit then
-		-- Keep comments on edited lines instead of hiding them
-		return start_line and diff.map_line(hunks, "LEFT", start_line), (diff.map_line(hunks, "LEFT", end_line))
-	end
-
 	local first, last = diff.map_range(hunks, "LEFT", start_line or end_line, end_line)
 	return start_line and first, last
 end
@@ -602,7 +588,7 @@ function Session:pr_range(path, side, start_line, end_line)
 	return start_line and first, last
 end
 
--- Lines in the shown commits that other commits change, or the lines you edited in edit mode.
+-- Lines in the shown commits that other commits change.
 -- Empty while all commits are shown.
 ---@param path string
 ---@param side "LEFT"|"RIGHT"

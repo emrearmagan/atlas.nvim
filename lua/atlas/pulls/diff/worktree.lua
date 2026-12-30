@@ -1,18 +1,35 @@
 -- Some helper functions for when lsp is enabled
+local config = require("atlas.config")
+local git_diff = require("atlas.core.git.diff")
+local notify = require("atlas.core.notify")
 local utils = require("atlas.core.utils")
 local worktree = require("atlas.core.git.worktree")
 
 local M = {}
 
+---@class AtlasDiffFile
+---@field edited boolean|nil
+
+---@param range AtlasDiffRange
+---@param pr PullRequest|nil
+---@param on_done fun(root: string|nil)
+---@return { cancel: fun() }|nil
+function M.open(range, pr, on_done)
+	return worktree.open(range.root, range.head_revision, pr, config.options.pulls.worktree, function(dir, err)
+		if not dir then
+			notify.warn("LSP worktree unavailable: " .. err)
+		end
+		on_done(dir)
+	end)
+end
+
 ---@param buf integer
-function M.protect(buf)
+function M.setup_buffer(buf)
 	-- Keep the filename and buftype so the user's LSP can attach.
 	vim.b[buf].atlas_diff = true
 	vim.bo[buf].buflisted = false
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
-	vim.bo[buf].readonly = true
-	vim.bo[buf].modifiable = false
 end
 
 ---@param root string
@@ -38,20 +55,63 @@ end
 ---@return integer|nil
 function M.load(root, path)
 	local buf = M.file_buffer(root, path)
-	if not buf or vim.bo[buf].modified then
-		return
+	if buf then
+		M.setup_buffer(buf)
 	end
-
-	M.protect(buf)
 	return buf
 end
 
--- Clear file buffers before removing their checkout.
+---@param root string
+---@return integer[]
+function M.unsaved_buffers(root)
+	return vim.tbl_filter(function(buf)
+		return vim.api.nvim_buf_is_loaded(buf)
+			and vim.bo[buf].modified
+			and utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) ~= nil
+	end, vim.api.nvim_list_bufs())
+end
+
+---@param root string
+---@return boolean
+function M.has_edits(root)
+	return #M.unsaved_buffers(root) > 0 or worktree.is_dirty(root, config.options.pulls.worktree)
+end
+
+---@param root string
+---@param on_done fun(files: AtlasDiffFile[]|nil, err: string|nil)
+---@return { cancel: fun() }
+function M.edits(root, on_done)
+	local links = {}
+	for _, entry in ipairs(config.options.pulls.worktree.link or {}) do
+		links[(vim.trim(entry):gsub("/+$", ""))] = true
+	end
+	return git_diff.load(root, "HEAD", nil, function(result, err)
+		if not result then
+			on_done(nil, err)
+			return
+		end
+		local files = vim.tbl_filter(function(file)
+			return not links[file.path]
+		end, result.files)
+		for _, file in ipairs(files) do
+			file.edited = true
+		end
+		on_done(files)
+	end)
+end
+
 ---@param repo_root string
 ---@param root string
-function M.discard(repo_root, root)
+---@param discard boolean|nil
+function M.close(repo_root, root, discard)
+	if not discard then
+		worktree.release(root)
+		return
+	end
+
+	-- Clear file buffers before removing their checkout.
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-		if not vim.bo[buf].modified and utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) then
+		if utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) then
 			vim.api.nvim_buf_delete(buf, { force = true })
 		end
 	end

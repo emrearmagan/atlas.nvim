@@ -78,7 +78,7 @@ function M.setup(renderer, viewer, groups)
 	local shared = vim.tbl_extend("force", navigation, {
 		[diffview_actions.close] = function()
 			if not help.is_open() then
-				viewer:close("user_close")
+				viewer:quit()
 			end
 		end,
 	})

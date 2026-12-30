@@ -355,7 +355,6 @@ local defaults = {
 				edit = "e",
 				react = "gr",
 				toggle_resolved = "x",
-				apply_suggestion = "ga",
 				upvote = "gu",
 			},
 			toggle_panel = "p",
@@ -437,7 +436,6 @@ local defaults = {
 					toggle_detail_panel = "gD",
 					toggle_comments = "gH",
 					toggle_overlay = "go",
-					toggle_edit = "gE",
 				},
 				explorer = {
 					toggle_commits = "gC",

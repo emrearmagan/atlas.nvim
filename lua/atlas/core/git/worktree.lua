@@ -206,11 +206,6 @@ local function is_claimed(dir)
 	return claims[dir] ~= nil
 end
 
----@param name string
-local function release(name)
-	claims[name] = nil
-end
-
 ---@param dir string
 ---@return string|nil name
 local function claim_name(dir)
@@ -369,6 +364,29 @@ local function remove(repo_root, dir, on_done)
 	return scope
 end
 
+---@param dir string
+---@param cfg AtlasPullsWorktreeConfig|nil
+---@return boolean
+function M.is_dirty(dir, cfg)
+	if not directory_exists(dir) then
+		return false
+	end
+	local args = { "-C", dir, "status", "--porcelain", "--", "." }
+	for _, entry in ipairs(cfg and cfg.link or {}) do
+		table.insert(args, ":(exclude)" .. trim(entry))
+	end
+	local res = core_git.run_sync(args, { timeout = 2000 })
+	return not res or res.code ~= 0 or trim(res.stdout) ~= ""
+end
+
+---@param dir string
+function M.release(dir)
+	local name = claim_name(dir)
+	if name then
+		claims[name] = nil
+	end
+end
+
 -- Give up a worktree. The claim is held until the directory is actually gone, so a session that
 -- reopens the same commit meanwhile gets its own directory instead of racing the removal.
 ---@param repo_root string
@@ -383,7 +401,7 @@ function M.discard(repo_root, dir)
 	local claim = claims[name]
 	if not claim.remove then
 		return remove(repo_root, dir, function()
-			release(name)
+			M.release(dir)
 		end)
 	end
 
@@ -394,19 +412,23 @@ function M.discard(repo_root, dir)
 			if type(result) == "table" and result.code ~= 0 then
 				notify.warn(command_error(result, "worktree.remove failed"))
 			end
-			release(name)
+			M.release(dir)
 		end)
 	)
 	if not ok then
 		notify.warn("worktree.remove raised an error: " .. tostring(err))
-		release(name)
+		M.release(dir)
 	end
 end
 
 -- Best-effort cleanup: detached Git processes can finish after Neovim exits.
-function M.shutdown()
+---@param cfg AtlasPullsWorktreeConfig|nil
+function M.shutdown(cfg)
 	for _, claim in pairs(claims) do
 		pcall(function()
+			if M.is_dirty(claim.ctx.dir, cfg) then
+				return
+			end
 			if claim.remove then
 				claim.remove(vim.deepcopy(claim.ctx), function() end)
 				return
@@ -443,7 +465,8 @@ local function is_stale(dir, now)
 	return not is_claimed(dir) and stat ~= nil and now - stat.mtime.sec > STALE_SECONDS
 end
 
-function M.prune()
+---@param cfg AtlasPullsWorktreeConfig|nil
+function M.prune(cfg)
 	local root = cache_root()
 	if not directory_exists(root) then
 		return
@@ -456,14 +479,15 @@ function M.prune()
 			for name, child_kind in vim.fs.dir(repo_dir) do
 				local dir = join(repo_dir, name)
 				if child_kind == "directory" and is_stale(dir, now) then
-					logger.loginfo("worktree.prune removing stale worktree", { dir = dir })
 					local repository = git_dir(dir)
-					if repository and directory_exists(repository) then
+					if not repository or not directory_exists(repository) then
+						logger.loginfo("worktree.prune removing stale worktree", { dir = dir })
+						delete_owned(dir, "stale worktree without a repository")
+					elseif not M.is_dirty(dir, cfg) then
+						logger.loginfo("worktree.prune removing stale worktree", { dir = dir })
 						remove(repository, dir, function()
 							vim.fn.delete(repo_dir, "d")
 						end)
-					else
-						delete_owned(dir, "stale worktree without a repository")
 					end
 				end
 			end
@@ -607,6 +631,10 @@ function M.ensure(ctx, cfg, on_done)
 				succeed()
 				return
 			end
+			if M.is_dirty(dir, cfg) then
+				on_done(nil, dir .. " still has your edits from an older commit")
+				return
+			end
 			recreate()
 		end)
 	end
@@ -643,7 +671,6 @@ function M.ensure(ctx, cfg, on_done)
 	return scope
 end
 
--- Claims and checks out a worktree at `head_sha`. A failed or cancelled setup removes what it left.
 ---@param repo_root string
 ---@param head_sha string
 ---@param pr PullRequest|nil
@@ -657,16 +684,25 @@ function M.open(repo_root, head_sha, pr, cfg, on_done)
 		return nil
 	end
 
+	local edited = M.is_dirty(ctx.dir, cfg)
+	local function give_up()
+		if edited then
+			M.release(ctx.dir)
+		else
+			M.discard(repo_root, ctx.dir)
+		end
+	end
+
 	local handle = M.ensure(ctx, cfg, function(dir, err)
 		if not dir then
-			M.discard(repo_root, ctx.dir)
+			give_up()
 		end
 		on_done(dir, err)
 	end)
 	return {
 		cancel = function()
 			handle.cancel()
-			M.discard(repo_root, ctx.dir)
+			give_up()
 		end,
 	}
 end

@@ -17,7 +17,6 @@ local utils = require("atlas.ui.shared.utils")
 ---@field reviewed_files table<string, boolean>|nil
 ---@field outdated_files table<string, string|true>|nil
 ---@field annotated_paths table<string, { comments?: boolean, notes?: boolean }>
----@field editing boolean|nil Edit mode, see `atlas.pulls.diff.edit`.
 ---@field selected AtlasDiffFile|nil
 ---@field cursor_row integer|nil
 ---@field on_select fun(file: AtlasDiffFile, focus?: boolean)
@@ -115,11 +114,8 @@ local function section_of(state, file)
 	if file.staged then
 		return "staged"
 	end
-	if state.editing then
-		---@cast file AtlasDiffEditFile
-		if file.edited then
-			return "edited"
-		end
+	if file.edited then
+		return "edited"
 	end
 	if state.reviewed_files and state.reviewed_files[file.path] then
 		return "reviewed"
@@ -235,8 +231,9 @@ local function file_chunks(state, file, prefix, available)
 	end
 
 	local chunks = { { prefix, "AtlasTextMuted" } }
-	local annotation = state.annotated_paths[file.path]
-	local previous_annotation = state.annotated_paths[file.old_path]
+	local annotated = file.edited and {} or state.annotated_paths
+	local annotation = annotated[file.path]
+	local previous_annotation = annotated[file.old_path]
 	if annotation and annotation.comments or previous_annotation and previous_annotation.comments then
 		local glyph = icons.get("comment")
 		chunks[#chunks + 1] = { glyph .. " ", "AtlasLogInfo" }
@@ -252,12 +249,8 @@ local function file_chunks(state, file, prefix, available)
 		remaining = remaining - vim.fn.strdisplaywidth(chunk[1])
 	end
 
-	local marked = state.outdated_files and state.outdated_files[file.path]
-	if state.editing then
-		---@cast file AtlasDiffEditFile
-		marked = file.changed
-	end
-	local label_hl = marked and "AtlasLogWarn" or "Normal"
+	local marked = not file.edited and state.outdated_files and state.outdated_files[file.path]
+	local label_hl = (marked or file.edited) and "AtlasLogWarn" or "Normal"
 	local mark = marked and " ~" or ""
 	remaining = remaining - #mark
 
@@ -672,7 +665,6 @@ end
 --- review_context?: PullsReviewContext,
 --- review_data?: PullsReviewData,
 --- notes?: AtlasNote[],
---- editing?: boolean,
 --- on_select: fun(file: AtlasDiffFile, focus?: boolean),
 ---}
 ---@return AtlasDiffExplorer
@@ -694,7 +686,6 @@ function Explorer.new(opts)
 		reviewed_files = opts.review_context and opts.review_context.reviewed_files,
 		outdated_files = opts.review_context and opts.review_context.outdated_files,
 		annotated_paths = annotations,
-		editing = opts.editing,
 		on_select = opts.on_select,
 		group = vim.api.nvim_create_augroup("AtlasDiffExplorer" .. buf, { clear = true }),
 	}, Explorer)

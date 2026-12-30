@@ -110,8 +110,7 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 - Comment, react, suggest changes, manage threads, or leave notes.
 - Track tasks, checklists, and reviewed files.
 - Submit, approve, request changes, or merge.
-- Edit the pull request's files in a separate worktree, then commit and push them to its branch.
-- Apply review suggestions, one from the comment popup or several at once from the actions menu.
+- Edit the pull request's files right in the review.
 
 > [!NOTE]
 > **Alternative viewers:** [CodeDiff](https://github.com/esmuellert/codediff.nvim) requires **v3.0.0 or newer**. [Diffview](https://github.com/sindrets/diffview.nvim) and [Diffview-plus](https://github.com/dlyongemallo/diffview-plus.nvim) are also supported. These viewers can display Atlas comment, task, and note overlays, but their integrations rely on plugin internals and may break after upstream changes.
@@ -505,7 +504,7 @@ pulls = {
     },
   },
 
-  -- Worktrees used by `diff.lsp` and edit mode.
+  -- Worktrees used by `diff.lsp`.
   -- ctx is { dir, repo_root, head_sha, pr }.
   worktree = {
     dir = nil, -- Absolute path or fun(ctx): string|nil. Defaults to the Neovim cache.
@@ -1320,7 +1319,6 @@ keymaps = {
       edit = "e",
       react = "gr",
       toggle_resolved = "x",
-      apply_suggestion = "ga",
       upvote = "gu", -- GitHub discussions only.
     },
     toggle_panel = "p",
@@ -1417,7 +1415,6 @@ keymaps = {
         toggle_detail_panel = "gD",
         toggle_comments = "gH",
         toggle_overlay = "go",
-        toggle_edit = "gE",
       },
       explorer = {
         toggle_commits = "gC",

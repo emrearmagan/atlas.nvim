@@ -28,7 +28,6 @@ local shared_actions = {
 	"pulls.review.view.toggle_detail_panel",
 	"pulls.review.view.toggle_comments",
 	"pulls.review.view.toggle_overlay",
-	"pulls.review.view.toggle_edit",
 	"pulls.review.explorer.toggle_commits",
 	"pulls.review.explorer.next_unreviewed_file",
 	"pulls.review.explorer.prev_unreviewed_file",
@@ -84,7 +83,6 @@ end
 function M.setup(viewer)
 	local session = viewer.session
 	local staging = session.source.kind == "worktree" and not session.source.base
-	local editing = session.source.edit ~= nil
 	local provider = session.provider
 	local reviews = provider and provider.capabilities.reviews
 	local pending_reviews = reviews and reviews.submit_review ~= nil
@@ -125,17 +123,6 @@ function M.setup(viewer)
 	if renderer.toggle_overlay then
 		add(shared_items, "pulls.review.view.toggle_overlay", 46, function()
 			renderer:toggle_overlay()
-		end)
-	end
-
-	local edit_items = {}
-	if editing then
-		add(edit_items, "pulls.review.view.toggle_edit", 1, function()
-			require("atlas.pulls.diff.edit").commit(viewer)
-		end, nil, "Commit and push")
-	elseif session.source.kind == "pr" then
-		add(shared_items, "pulls.review.view.toggle_edit", 48, function()
-			require("atlas.pulls.diff.edit").start(viewer)
 		end)
 	end
 
@@ -206,11 +193,7 @@ function M.setup(viewer)
 		if help.is_open() then
 			return
 		end
-		if editing then
-			require("atlas.pulls.diff.edit").close(viewer)
-		else
-			viewer:close("user_close")
-		end
+		viewer:quit()
 	end)
 
 	local explorer_items = vim.list_extend({}, shared_items)
@@ -311,7 +294,6 @@ function M.setup(viewer)
 	---@return AtlasDiffKeymapGroup[]
 	local function groups(items, review, comments)
 		return {
-			{ name = "Edit", items = edit_items, index = 0 },
 			{ name = "Navigation", items = navigation_items, index = 1 },
 			{ name = "General", items = items, index = 2 },
 			{ name = "Review", items = review, index = 3 },

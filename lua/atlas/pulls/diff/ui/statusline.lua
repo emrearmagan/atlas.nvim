@@ -128,13 +128,15 @@ function M.layout(viewer)
 		return components.hints(ctx.buf, diff_keymaps.hints(viewer, ctx.buf))
 	end
 
-	local function editing()
-		if session.source.edit then
-			return { text = "Editing", hl_group = "AtlasFooterWarning" }
+	local function edited()
+		for _, file in ipairs(session.files) do
+			if file.edited then
+				return { text = "Edited", hl_group = "AtlasFooterWarning" }
+			end
 		end
 	end
 
-	return { title, editing, progress, hints, "%=", lsp, comments, notes, pending, components.help }
+	return { title, edited, progress, hints, "%=", lsp, comments, notes, pending, components.help }
 end
 
 return M

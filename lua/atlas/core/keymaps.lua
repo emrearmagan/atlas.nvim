@@ -45,7 +45,6 @@ local config = require("atlas.config")
 ---@field edit? AtlasKeymapValue
 ---@field react? AtlasKeymapValue
 ---@field toggle_resolved? AtlasKeymapValue
----@field apply_suggestion? AtlasKeymapValue
 ---@field upvote? AtlasKeymapValue
 
 ---@class AtlasUINotificationKeymaps
@@ -66,7 +65,6 @@ local config = require("atlas.config")
 ---@field toggle_detail_panel? AtlasKeymapValue
 ---@field toggle_comments? AtlasKeymapValue
 ---@field toggle_overlay? AtlasKeymapValue
----@field toggle_edit? AtlasKeymapValue
 
 ---@class AtlasPullsReviewExplorerKeymaps
 ---@field toggle_commits? AtlasKeymapValue
@@ -211,7 +209,6 @@ local config = require("atlas.config")
 ---| "ui.comments.edit"
 ---| "ui.comments.react"
 ---| "ui.comments.toggle_resolved"
----| "ui.comments.apply_suggestion"
 ---| "ui.comments.upvote"
 ---| "ui.toggle_panel"
 ---| "ui.cycle_layout"
@@ -259,7 +256,6 @@ local config = require("atlas.config")
 ---| "pulls.review.view.toggle_detail_panel"
 ---| "pulls.review.view.toggle_comments"
 ---| "pulls.review.view.toggle_overlay"
----| "pulls.review.view.toggle_edit"
 ---| "pulls.review.explorer.toggle_commits"
 ---| "pulls.review.explorer.next_unreviewed_file"
 ---| "pulls.review.explorer.prev_unreviewed_file"
@@ -345,7 +341,6 @@ local descriptions = {
 			edit = { desc = "Edit comment", label = "edit" },
 			react = { desc = "Add reaction", label = "react" },
 			toggle_resolved = { desc = "Toggle resolved", label = "resolve" },
-			apply_suggestion = { desc = "Apply suggestion", label = "apply" },
 			upvote = { desc = "Toggle upvote", label = "upvote" },
 		},
 		toggle_panel = { desc = "Toggle detail panel", label = "panel" },
@@ -427,7 +422,6 @@ local descriptions = {
 				toggle_detail_panel = { desc = "Toggle PR details", label = "details" },
 				toggle_comments = { desc = "Toggle comment display", label = "comments" },
 				toggle_overlay = { desc = "Toggle diff overlay", label = "overlay" },
-				toggle_edit = { desc = "Edit the pull request", label = "edit" },
 			},
 			explorer = {
 				toggle_commits = { desc = "Toggle commits", label = "commits" },

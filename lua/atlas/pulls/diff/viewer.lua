@@ -12,6 +12,7 @@ local explorer = require("atlas.pulls.diff.ui.explorer")
 local review_panel = require("atlas.pulls.diff.ui.review_panel")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 local watcher = require("atlas.pulls.diff.watcher")
+local diff_worktree = require("atlas.pulls.diff.worktree")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
@@ -142,8 +143,22 @@ local function open_command(session, command)
 	return true
 end
 
+function Viewer:quit()
+	local root = self.session.worktree_root
+	if not root or not diff_worktree.has_edits(root) then
+		self:close("user_close", true)
+		return
+	end
+	prompt.confirm("Discard your edits?", function()
+		self:close("user_close", true)
+	end, function()
+		self:close("user_close")
+	end)
+end
+
 ---@param reason string|nil
-function Viewer:close(reason)
+---@param discard boolean|nil
+function Viewer:close(reason, discard)
 	if self.session.closed then
 		return
 	end
@@ -173,7 +188,7 @@ function Viewer:close(reason)
 		self.explorer:dispose()
 	end
 
-	self.session:close()
+	self.session:close(discard)
 
 	if not self.id then
 		return
@@ -375,17 +390,9 @@ local function reloaded_file(viewer, file)
 	if not file then
 		return nil
 	end
-	local editing = viewer.session.source.edit
 	return vim.iter(viewer.session.files):find(function(item)
-		if item.path ~= file.path or item.staged ~= file.staged then
-			return false
-		end
-		if editing then
-			---@cast item AtlasDiffEditFile
-			---@cast file AtlasDiffEditFile
-			return item.edited == file.edited
-		end
-		return true
+		---@cast item AtlasDiffFile
+		return item.path == file.path and item.staged == file.staged and item.edited == file.edited
 	end)
 end
 
@@ -785,8 +792,11 @@ end
 ---@param pending boolean
 ---@param suggestion boolean|nil
 function Viewer:add_comment(pending, suggestion)
+	local file = current_file(self)
+	if file and file.edited then
+		return
+	end
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
-		local file = self.explorer:current_file()
 		if file then
 			self:run_action("add_comment", { session = self.session, file = file, pending = pending })
 		end
@@ -810,8 +820,11 @@ function Viewer:add_comment(pending, suggestion)
 end
 
 function Viewer:add_note()
+	local file = current_file(self)
+	if file and file.edited then
+		return
+	end
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
-		local file = self.explorer:current_file()
 		if file then
 			self:run_action("add_note", { session = self.session, file = file })
 		end
@@ -1036,7 +1049,6 @@ local function setup(viewer, initial)
 		review_context = session.review_context,
 		review_data = session.review,
 		notes = session.notes and session.notes.items,
-		editing = session.source.edit ~= nil,
 		on_select = function(file, focus)
 			select_file(viewer, file, focus)
 		end,
@@ -1051,7 +1063,7 @@ local function setup(viewer, initial)
 	resize(viewer)
 
 	setup_autocmds(viewer)
-	if session.source.kind == "worktree" then
+	if session.source.kind == "worktree" or session.worktree_root then
 		viewer.watcher = watcher.new(viewer)
 	end
 	keymaps.setup(viewer)
