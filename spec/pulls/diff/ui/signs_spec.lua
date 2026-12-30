@@ -28,7 +28,7 @@ describe("pulls.diff.ui.signs", function()
 	end
 
 	it("marks added, changed and removed lines on the right", function()
-		signs.render(ns, buf, "RIGHT", hunks)
+		signs.hunks(ns, buf, "RIGHT", hunks)
 
 		assert.are.same({
 			"▔ AtlasGitSignDelete",
@@ -39,7 +39,7 @@ describe("pulls.diff.ui.signs", function()
 	end)
 
 	it("marks removed and changed lines on the left", function()
-		signs.render(ns, buf, "LEFT", hunks)
+		signs.hunks(ns, buf, "LEFT", hunks)
 
 		assert.are.same({
 			"┃ AtlasGitSignDelete",
@@ -51,7 +51,7 @@ describe("pulls.diff.ui.signs", function()
 
 	for status, group in pairs({ added = "AtlasGitSignAdd", deleted = "AtlasGitSignDelete" }) do
 		it("marks every line of a " .. status .. " file", function()
-			signs.render(ns, buf, "RIGHT", {}, status)
+			signs.hunks(ns, buf, "RIGHT", {}, status)
 
 			local expected = {}
 			for line = 1, 4 do

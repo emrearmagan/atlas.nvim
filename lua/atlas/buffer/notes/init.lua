@@ -42,7 +42,7 @@ local function draw(buf, items, target)
 		table.insert(boxes[line], item)
 	end
 
-	annotation_ui.draw_signs(namespace, buf, signs)
+	require("atlas.pulls.diff.ui.signs").annotations(namespace, buf, signs)
 	for line, entries in pairs(boxes) do
 		vim.api.nvim_buf_set_extmark(buf, namespace, math.max(line - 1, 0), 0, {
 			virt_lines = vim.api.nvim_win_call(win, function()

@@ -1,6 +1,5 @@
 local box = require("atlas.ui.components.box")
 local border = require("atlas.ui.border")
-local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
@@ -23,68 +22,6 @@ local popup
 ---@field thread AtlasCommentThreadNode|nil
 ---@field note AtlasNote|nil
 ---@field outdated boolean|nil
-
----@param ns integer
----@param buf integer
----@param lookup table<integer, AtlasDiffAnnotation[]>
-function M.draw_signs(ns, buf, lookup)
-	local lines = {}
-	for line, items in pairs(lookup) do
-		lines[line] = true
-		for _, item in ipairs(items) do
-			if item.start_line and item.end_line == line then
-				for range_line = item.start_line, line - 1 do
-					lines[range_line] = true
-				end
-			end
-		end
-	end
-
-	for line in pairs(lines) do
-		vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-			sign_text = config.options.pulls.diff.signs.comment,
-			sign_hl_group = "AtlasLogInfo",
-			number_hl_group = "CursorLineNr",
-			priority = 1100,
-		})
-	end
-end
-
--- Dim sign on lines that other commits or your edits change. Comments and notes on lines other commits change are
--- hidden here.
----@param ns integer
----@param buf integer
----@param session AtlasDiffSessionInternal
----@param file AtlasDiffFile
----@param side "LEFT"|"RIGHT"
-function M.draw_changed_lines(ns, buf, session, file, side)
-	if file.edited then
-		return
-	end
-	local path = side == "LEFT" and file.old_path or file.path
-	local count = vim.api.nvim_buf_line_count(buf)
-	for _, line in ipairs(session:changed_lines(path, side)) do
-		if line <= count then
-			vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-				sign_text = config.options.pulls.diff.signs.changed,
-				sign_hl_group = "AtlasTextMuted",
-				priority = 1000,
-			})
-		end
-	end
-
-	if side == "RIGHT" then
-		for _, line in ipairs(session:outdated_lines(path)) do
-			if line <= count then
-				vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-					sign_text = config.options.pulls.diff.signs.outdated,
-					sign_hl_group = "AtlasLogWarn",
-					priority = 1000,
-				})
-			end
-		end
-	end
-end
 
 ---@param expanded_threads table<string, boolean>|nil
 ---@return AtlasCommentThreadRenderOptions
