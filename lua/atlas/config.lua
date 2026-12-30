@@ -446,6 +446,9 @@ local defaults = {
 				panel = {
 					cycle_filter = "f",
 				},
+				worktree = {
+					commit_changes = "<leader>gP",
+				},
 				-- Built-in navigation; external viewers use their own keys.
 				atlas = {
 					next_file = { "]f", "<Tab>" },

@@ -179,6 +179,11 @@ function M.setup(viewer)
 			viewer:run_action("refresh_review")
 		end)
 	end
+	if session.source.kind == "pr" and session.worktree_root then
+		add(review_items, "pulls.review.worktree.commit_changes", 4, function()
+			viewer:commit_changes()
+		end)
+	end
 
 	local commits_items = vim.list_extend({}, shared_items)
 	add(commits_items, "ui.help", 100, help.toggle)

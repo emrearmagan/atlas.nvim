@@ -72,6 +72,15 @@ function M.unsaved_buffers(root)
 end
 
 ---@param root string
+function M.save(root)
+	for _, buf in ipairs(M.unsaved_buffers(root)) do
+		vim.api.nvim_buf_call(buf, function()
+			vim.cmd("silent write")
+		end)
+	end
+end
+
+---@param root string
 ---@return boolean
 function M.has_edits(root)
 	return #M.unsaved_buffers(root) > 0 or worktree.is_dirty(root, config.options.pulls.worktree)

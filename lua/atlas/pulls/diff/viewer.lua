@@ -4,6 +4,7 @@ local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 local actions = require("atlas.pulls.diff.actions")
 local atlas = require("atlas.pulls.diff.atlas")
+local edits = require("atlas.pulls.diff.edits")
 local keymaps = require("atlas.pulls.diff.keymaps")
 local annotations = require("atlas.pulls.diff.ui.annotations")
 local commits = require("atlas.pulls.diff.ui.commits")
@@ -402,7 +403,8 @@ local function reloaded_file(viewer, file)
 	end)
 end
 
-function Viewer:reload_files()
+---@param on_done (fun())|nil
+function Viewer:reload_files(on_done)
 	-- A shown commit doesn't change.
 	if self.session:shown_commits() then
 		return
@@ -433,6 +435,9 @@ function Viewer:reload_files()
 				end
 			end
 		end)
+		if on_done then
+			on_done()
+		end
 	end)
 end
 
@@ -545,6 +550,24 @@ function Viewer:discard_changes()
 		local rows = self.explorer.rows
 		self.session:discard_changes(files, function()
 			show_next_file(self, rows, files)
+		end)
+	end)
+end
+
+function Viewer:commit_changes()
+	local root = self.session.worktree_root
+	if not root then
+		return
+	end
+	if self.session:shown_commits() then
+		notify.info("No edits yet")
+		return
+	end
+
+	diff_worktree.save(root)
+	self:reload_files(function()
+		edits.commit(self.session, function()
+			self:reload()
 		end)
 	end)
 end

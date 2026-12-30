@@ -75,6 +75,9 @@ local config = require("atlas.config")
 ---@class AtlasPullsReviewPanelKeymaps
 ---@field cycle_filter? AtlasKeymapValue
 
+---@class AtlasPullsReviewWorktreeKeymaps
+---@field commit_changes? AtlasKeymapValue
+
 ---@class AtlasPullsReviewAtlasKeymaps
 ---@field next_file? AtlasKeymapValue
 ---@field prev_file? AtlasKeymapValue
@@ -113,6 +116,7 @@ local config = require("atlas.config")
 ---@field view? AtlasPullsReviewViewKeymaps
 ---@field explorer? AtlasPullsReviewExplorerKeymaps
 ---@field panel? AtlasPullsReviewPanelKeymaps
+---@field worktree? AtlasPullsReviewWorktreeKeymaps
 ---@field atlas? AtlasPullsReviewAtlasKeymaps
 
 ---@class AtlasPullsFilterKeymaps
@@ -261,6 +265,7 @@ local config = require("atlas.config")
 ---| "pulls.review.explorer.prev_unreviewed_file"
 ---| "pulls.review.explorer.find_file"
 ---| "pulls.review.panel.cycle_filter"
+---| "pulls.review.worktree.commit_changes"
 ---| "pulls.review.atlas.next_file"
 ---| "pulls.review.atlas.prev_file"
 ---| "pulls.review.atlas.toggle_explorer"
@@ -431,6 +436,9 @@ local descriptions = {
 			},
 			panel = {
 				cycle_filter = { desc = "Cycle filter", label = "filter" },
+			},
+			worktree = {
+				commit_changes = { desc = "Commit and push changes", label = "push" },
 			},
 			atlas = {
 				next_file = { desc = "Next file", label = "next file" },
