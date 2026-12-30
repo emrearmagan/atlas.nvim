@@ -71,7 +71,7 @@ function M.setup(renderer, viewer, groups)
 	local view_keys = codediff_keys.keymaps_for("view")
 	local explorer_keys = codediff_keys.keymaps_for("explorer")
 	local help_items = {}
-	local external_help = resolver.resolve("pulls.review.view.external_help")
+	local external_help = resolver.resolve("pulls.review.external_help")
 	if external_help then
 		add(help_items, external_help.key, external_help.desc, function()
 			codediff_help.toggle(renderer.tabpage)

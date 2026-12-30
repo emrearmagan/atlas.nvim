@@ -277,7 +277,7 @@ function Viewer:show_details()
 	local file = self.renderer.current_file
 	local items = annotations.at_cursor(self.renderer)
 	if not file or not items then
-		vim.lsp.buf.hover()
+		notify.warn("No comments on this line")
 		return
 	end
 
@@ -302,25 +302,6 @@ function Viewer:show_details()
 			self:run_action(action, context)
 		end
 	)
-end
-
----@param action "delete_comment"|"toggle_resolved"
-function Viewer:run_annotation_action(action)
-	local items = annotations.at_cursor(self.renderer)
-	if not items or #items == 0 then
-		return
-	end
-	if #items > 1 then
-		self:show_details()
-		return
-	end
-
-	local item = items[1]
-	self:run_action(action, {
-		session = self.session,
-		note = item.note,
-		comment = item.thread and item.thread.comment,
-	})
 end
 
 ---@param direction 1|-1

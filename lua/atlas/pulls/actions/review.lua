@@ -98,7 +98,7 @@ end
 ---@return AtlasEditorAction|nil
 local function comment_template_action()
 	local templates = config.options.pulls.comment_templates.items
-	local keymap = keymaps.resolve("pulls.review.comment_templates")
+	local keymap = keymaps.resolve("editor.templates")
 	if #templates == 0 or not keymap then
 		return nil
 	end

@@ -88,7 +88,7 @@ function M.setup(buf, refresh)
 	if tasks and tasks.add_task then
 		utils.insert_if(
 			items,
-			from_action("pulls.review.add_task", {
+			from_action("ui.comments.add_task", {
 				index = 22,
 				opts = { nowait = true, silent = true },
 				callback = function()
@@ -181,7 +181,7 @@ function M.setup(buf, refresh)
 	)
 	utils.insert_if(
 		items,
-		from_action("pulls.review.atlas.next_hunk", {
+		from_action("pulls.review.next_hunk", {
 			index = 11,
 			opts = { nowait = true, silent = true },
 			callback = function()
@@ -191,7 +191,7 @@ function M.setup(buf, refresh)
 	)
 	utils.insert_if(
 		items,
-		from_action("pulls.review.atlas.prev_hunk", {
+		from_action("pulls.review.prev_hunk", {
 			index = 10,
 			opts = { nowait = true, silent = true },
 			callback = function()

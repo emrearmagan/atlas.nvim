@@ -6,28 +6,27 @@ local M = {}
 local shared_actions = {
 	"ui.help",
 	"ui.close",
-	"ui.open_actions",
+	"pulls.review.open_actions",
 	"ui.open_in_browser",
-	"ui.refresh",
 	"pulls.review.toggle_file_reviewed",
-	"pulls.review.next_comment",
-	"pulls.review.prev_comment",
+	"pulls.review.next_thread",
+	"pulls.review.prev_thread",
 	"pulls.review.next_unresolved",
 	"pulls.review.prev_unresolved",
 	"pulls.review.next_note",
 	"pulls.review.prev_note",
-	"pulls.review.next_commit",
-	"pulls.review.prev_commit",
+	"pulls.review.explorer.next_commit",
+	"pulls.review.explorer.prev_commit",
 	"pulls.review.add_comment",
 	"pulls.review.submit_comment",
 	"pulls.review.approve",
 	"pulls.review.request_changes",
 	"pulls.review.submit_review",
-	"pulls.review.view.external_help",
-	"pulls.review.view.toggle_review_panel",
-	"pulls.review.view.toggle_detail_panel",
-	"pulls.review.view.toggle_comments",
-	"pulls.review.view.toggle_overlay",
+	"pulls.review.external_help",
+	"pulls.review.panel.toggle_panel",
+	"pulls.review.toggle_detail_panel",
+	"pulls.review.toggle_comments",
+	"pulls.review.toggle_overlay",
 	"pulls.review.explorer.toggle_commits",
 	"pulls.review.explorer.next_unreviewed_file",
 	"pulls.review.explorer.prev_unreviewed_file",
@@ -36,14 +35,12 @@ local shared_actions = {
 
 M.action_ids = {
 	view = vim.list_extend({
-		"ui.delete",
-		"pulls.review.show_details",
+		"pulls.review.open_thread",
 		"pulls.review.add_suggestion",
 		"pulls.review.submit_suggestion",
 		"pulls.review.add_note",
-		"ui.comments.toggle_resolved",
 	}, shared_actions),
-	explorer = vim.list_extend({ "ui.copy_id", "ui.copy_url", "pulls.review.add_note" }, shared_actions),
+	explorer = vim.list_extend({ "ui.copy_id", "ui.copy_url", "ui.refresh", "pulls.review.add_note" }, shared_actions),
 }
 
 ---@class AtlasDiffKeymapGroup
@@ -97,10 +94,10 @@ function M.setup(viewer)
 	add(navigation_items, "pulls.review.explorer.find_file", 30, function()
 		viewer:find_file()
 	end)
-	add(navigation_items, "pulls.review.prev_commit", 46, function()
+	add(navigation_items, "pulls.review.explorer.prev_commit", 46, function()
 		viewer:step_commit(-1)
 	end)
-	add(navigation_items, "pulls.review.next_commit", 47, function()
+	add(navigation_items, "pulls.review.explorer.next_commit", 47, function()
 		viewer:step_commit(1)
 	end)
 
@@ -109,19 +106,19 @@ function M.setup(viewer)
 		viewer:toggle_commits()
 	end)
 	if session.source.kind == "pr" then
-		add(shared_items, "pulls.review.view.toggle_review_panel", 43, function()
+		add(shared_items, "pulls.review.panel.toggle_panel", 43, function()
 			viewer:toggle_review_panel()
 		end)
 	end
-	add(shared_items, "pulls.review.view.toggle_detail_panel", 44, function()
+	add(shared_items, "pulls.review.toggle_detail_panel", 44, function()
 		viewer:run_action("toggle_detail_panel")
 	end)
-	add(shared_items, "pulls.review.view.toggle_comments", 45, function()
+	add(shared_items, "pulls.review.toggle_comments", 45, function()
 		viewer:toggle_comments()
 	end)
 	local renderer = viewer.renderer
 	if renderer.toggle_overlay then
-		add(shared_items, "pulls.review.view.toggle_overlay", 46, function()
+		add(shared_items, "pulls.review.toggle_overlay", 46, function()
 			renderer:toggle_overlay()
 		end)
 	end
@@ -129,7 +126,7 @@ function M.setup(viewer)
 	local review_items = {}
 	local comment_items = {}
 	if session.source.kind == "pr" then
-		add(review_items, "ui.open_actions", 1, function()
+		add(review_items, "pulls.review.open_actions", 1, function()
 			viewer:run_action("open_actions")
 		end)
 		add(review_items, "pulls.review.approve", 60, function()
@@ -143,10 +140,10 @@ function M.setup(viewer)
 				viewer:run_action("submit_review")
 			end)
 		end
-		add(comment_items, "pulls.review.prev_comment", 90, function()
+		add(comment_items, "pulls.review.prev_thread", 90, function()
 			viewer:navigate_annotation(-1, "comment")
 		end)
-		add(comment_items, "pulls.review.next_comment", 91, function()
+		add(comment_items, "pulls.review.next_thread", 91, function()
 			viewer:navigate_annotation(1, "comment")
 		end)
 		add(comment_items, "pulls.review.prev_unresolved", 94, function()
@@ -174,11 +171,6 @@ function M.setup(viewer)
 			viewer:navigate_annotation(1, "note")
 		end)
 	end
-	if session.source.kind == "pr" then
-		add(review_items, "ui.refresh", 80, function()
-			viewer:run_action("refresh_review")
-		end)
-	end
 	if session.source.kind == "pr" and session.worktree_root then
 		add(review_items, "pulls.review.worktree.commit_changes", 4, function()
 			viewer:commit_changes()
@@ -194,6 +186,9 @@ function M.setup(viewer)
 	add(commits_items, "ui.help", 100, help.toggle)
 
 	if session.source.kind == "pr" then
+		add(commits_items, "ui.refresh", 80, function()
+			viewer:run_action("refresh_review")
+		end)
 		add(shared_items, "ui.open_in_browser", 90, function()
 			viewer:open_in_browser()
 		end)
@@ -214,11 +209,14 @@ function M.setup(viewer)
 		add(explorer_items, "ui.copy_url", 91, function()
 			viewer:run_action("copy_url")
 		end)
+		add(explorer_items, "ui.refresh", 80, function()
+			viewer:run_action("refresh_review")
+		end)
 	end
 
 	local explorer_review_items = vim.list_extend({}, review_items)
 	if staging or session.worktree_root then
-		add(explorer_review_items, "pulls.review.atlas.discard_changes", 3, function()
+		add(explorer_review_items, "pulls.review.worktree.discard_changes", 3, function()
 			viewer:discard_changes()
 		end)
 	end
@@ -242,7 +240,7 @@ function M.setup(viewer)
 	end
 
 	local diff_comment_items = vim.list_extend({}, comment_items)
-	add(diff_comment_items, "pulls.review.show_details", 35, function()
+	add(diff_comment_items, "pulls.review.open_thread", 35, function()
 		viewer:show_details()
 	end)
 	if session.source.kind == "pr" then
@@ -268,19 +266,11 @@ function M.setup(viewer)
 			viewer:add_note()
 		end, { "n", "x" })
 	end
-	if session.source.kind == "pr" then
-		add(diff_comment_items, "ui.comments.toggle_resolved", 40, function()
-			viewer:run_annotation_action("toggle_resolved")
-		end)
-		add(diff_comment_items, "ui.delete", 41, function()
-			viewer:run_annotation_action("delete_comment")
-		end)
-	end
 
 	add(commits_items, { "ui.select", "pulls.open_diff" }, 1, function()
 		viewer:show_commits(viewer.commits:selection())
 	end, { "n", "x" })
-	add(commits_items, "pulls.review.show_details", 2, function()
+	add(commits_items, "ui.show_details", 2, function()
 		viewer.commits:show_details()
 	end)
 	add(commits_items, "ui.copy_id", 3, function()
@@ -321,6 +311,7 @@ end
 ---@param buf integer
 ---@return AtlasKeymapActionId[]
 function M.hints(viewer, buf)
+	local details = buf == viewer.explorer.buf and "ui.show_details" or "pulls.review.open_thread"
 	if vim.bo[buf].filetype == "atlas-ui.review-thread" then
 		return {
 			"ui.comments.reply",
@@ -330,14 +321,14 @@ function M.hints(viewer, buf)
 	elseif buf == viewer.commits.buf then
 		return {
 			"pulls.open_diff",
-			"pulls.review.show_details",
+			"ui.show_details",
 		}
 	elseif viewer.session.source.kind == "worktree" and not viewer.session.source.base then
-		return { "pulls.review.show_details" }
+		return { details }
 	end
 
 	return {
-		"pulls.review.show_details",
+		details,
 		"pulls.review.add_comment",
 		"pulls.review.submit_comment",
 		"pulls.review.toggle_file_reviewed",

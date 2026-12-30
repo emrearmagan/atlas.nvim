@@ -29,7 +29,7 @@ end
 local function open_body_editor(value, key, on_save)
 	local note_type = value.type or "note"
 	local actions = {}
-	local note_type_keymap = keymaps.resolve("pulls.review.note_type")
+	local note_type_keymap = keymaps.resolve("editor.note_type")
 	if note_type_keymap then
 		actions[1] = {
 			key = note_type_keymap.key[1],

@@ -464,7 +464,7 @@ function M.open(owner, opts, path, items, on_action)
 	local action_ids = {
 		close = "ui.close",
 		reply = opts.pr and "ui.comments.reply" or nil,
-		add_task = can_add_task and "pulls.review.add_task" or nil,
+		add_task = can_add_task and "ui.comments.add_task" or nil,
 		edit = "ui.comments.edit",
 		delete = "ui.delete",
 		react = can_react and "ui.comments.react" or nil,

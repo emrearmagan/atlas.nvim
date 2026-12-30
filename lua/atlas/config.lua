@@ -356,6 +356,7 @@ local defaults = {
 				react = "gr",
 				toggle_resolved = "x",
 				apply_suggestion = "ga",
+				add_task = "<leader>t",
 				upvote = "gu",
 			},
 			toggle_panel = "p",
@@ -410,60 +411,53 @@ local defaults = {
 				toggle_config = "gC",
 			},
 			review = {
-				show_details = "K", -- File/commit details.
-				toggle_file_reviewed = "-",
-				next_comment = "]c",
-				prev_comment = "[c",
+				open_actions = "<localleader>a",
+				open_thread = "<CR>",
+				add_comment = "<localleader>c",
+				submit_comment = "<localleader>C",
+				add_suggestion = "<localleader>s",
+				submit_suggestion = "<localleader>S",
+				add_note = "<localleader>n",
+				next_thread = "]t",
+				prev_thread = "[t",
 				next_unresolved = "]x",
 				prev_unresolved = "[x",
 				next_note = "]n",
 				prev_note = "[n",
-				next_commit = "]r",
-				prev_commit = "[r",
-				add_comment = "c",
-				submit_comment = "C",
-				add_suggestion = "s",
-				submit_suggestion = "S",
-				add_note = "<leader>n",
-				note_type = "!",
-				approve = "<leader>ga",
-				request_changes = "<leader>gr",
-				submit_review = "<leader>gs",
-				add_task = "<leader>t",
-				comment_templates = "gT",
-				view = {
-					external_help = "gA", -- External diff viewer help.
-					toggle_review_panel = "gR",
-					toggle_detail_panel = "gD",
-					toggle_comments = "gH",
-					toggle_overlay = "go",
-				},
+				next_hunk = "]c", -- Only AtlasDiff, others use their own
+				prev_hunk = "[c", -- Only AtlasDiff, others use their own
+				toggle_file_reviewed = "-",
+				approve = "<localleader>ga",
+				request_changes = "<localleader>gr",
+				submit_review = "<localleader>gs",
+				toggle_detail_panel = "gK",
+				toggle_comments = "gH",
+				toggle_overlay = "go",
+				external_help = "gA", -- External diff viewer help.
+				toggle_layout = "t", -- Only AtlasDiff, others use their own
+				toggle_compact = "gc", -- Only AtlasDiff, others use their own
+				open_file = "gf", -- Only AtlasDiff, others use their own
 				explorer = {
-					toggle_commits = "gC",
+					toggle_explorer = "<leader>b", -- Only AtlasDiff, others use their own
+					focus_explorer = "<leader>e", -- Only AtlasDiff, others use their own
+					toggle_view_mode = "i", -- Only AtlasDiff, others use their own
+					find_file = "<localleader>f",
+					next_file = { "]f", "<Tab>" }, -- Only AtlasDiff, others use their own
+					prev_file = { "[f", "<S-Tab>" }, -- Only AtlasDiff, others use their own
 					next_unreviewed_file = "]u",
 					prev_unreviewed_file = "[u",
-					find_file = "<leader>f",
+					toggle_commits = "gC",
+					next_commit = "]r",
+					prev_commit = "[r",
 				},
 				panel = {
+					toggle_panel = "gR",
 					cycle_filter = "f",
 				},
 				worktree = {
-					commit_changes = "<leader>gP",
-					suggest_changes = "<leader>gS",
-				},
-				-- Built-in navigation; external viewers use their own keys.
-				atlas = {
-					next_file = { "]f", "<Tab>" },
-					prev_file = { "[f", "<S-Tab>" },
-					toggle_explorer = "<leader>b",
-					focus_explorer = "<leader>e",
-					open_file = "gf",
+					commit_changes = "<localleader>gp",
+					suggest_changes = "<localleader>gS",
 					discard_changes = "X",
-					toggle_view_mode = "i",
-					next_hunk = "]h",
-					prev_hunk = "[h",
-					toggle_layout = "t",
-					toggle_compact = "gc",
 				},
 			},
 			filters = {
@@ -495,6 +489,7 @@ local defaults = {
 			issue_type = "gt",
 			fields = "gf",
 			templates = "gT",
+			note_type = "!",
 			delete_template = "<C-d>",
 			paste_image = "gp",
 		},
@@ -553,6 +548,48 @@ end
 function M.setup(opts)
 	local resolved = vim.deepcopy(opts or {})
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), resolved)
+
+	--TODO: Remove at some point. Review keymaps moved to new groups.
+	local moved_keymaps = {
+		["pulls.review.next_comment"] = "pulls.review.next_thread",
+		["pulls.review.prev_comment"] = "pulls.review.prev_thread",
+		["pulls.review.next_commit"] = "pulls.review.explorer.next_commit",
+		["pulls.review.prev_commit"] = "pulls.review.explorer.prev_commit",
+		["pulls.review.view.toggle_review_panel"] = "pulls.review.panel.toggle_panel",
+		["pulls.review.view.toggle_detail_panel"] = "pulls.review.toggle_detail_panel",
+		["pulls.review.view.toggle_comments"] = "pulls.review.toggle_comments",
+		["pulls.review.view.toggle_overlay"] = "pulls.review.toggle_overlay",
+		["pulls.review.view.external_help"] = "pulls.review.external_help",
+		["pulls.review.atlas.discard_changes"] = "pulls.review.worktree.discard_changes",
+		["pulls.review.atlas.toggle_explorer"] = "pulls.review.explorer.toggle_explorer",
+		["pulls.review.atlas.focus_explorer"] = "pulls.review.explorer.focus_explorer",
+		["pulls.review.atlas.toggle_view_mode"] = "pulls.review.explorer.toggle_view_mode",
+		["pulls.review.atlas.next_file"] = "pulls.review.explorer.next_file",
+		["pulls.review.atlas.prev_file"] = "pulls.review.explorer.prev_file",
+		["pulls.review.atlas.next_hunk"] = "pulls.review.next_hunk",
+		["pulls.review.atlas.prev_hunk"] = "pulls.review.prev_hunk",
+		["pulls.review.atlas.toggle_layout"] = "pulls.review.toggle_layout",
+		["pulls.review.atlas.toggle_compact"] = "pulls.review.toggle_compact",
+		["pulls.review.atlas.open_file"] = "pulls.review.open_file",
+		["pulls.review.note_type"] = "editor.note_type",
+		["pulls.review.add_task"] = "ui.comments.add_task",
+		["pulls.review.comment_templates"] = "editor.templates",
+		["pulls.review.show_details"] = "ui.show_details",
+	}
+	local moved = {}
+	for old, new in pairs(moved_keymaps) do
+		local old_path, new_path = vim.split(old, ".", { plain = true }), vim.split(new, ".", { plain = true })
+		local value = vim.tbl_get(resolved, "keymaps", unpack(old_path))
+		if value ~= nil then
+			vim.tbl_get(M.options.keymaps, unpack(old_path, 1, #old_path - 1))[old_path[#old_path]] = nil
+			vim.tbl_get(M.options.keymaps, unpack(new_path, 1, #new_path - 1))[new_path[#new_path]] = value
+			moved[#moved + 1] = old .. " -> " .. new
+		end
+	end
+	if #moved > 0 then
+		table.sort(moved)
+		require("atlas.core.notify").warn("Review keymaps moved, update your config:\n" .. table.concat(moved, "\n"))
+	end
 
 	if M.options.ui.statusline.enable ~= false then
 		vim.opt.laststatus = 3
