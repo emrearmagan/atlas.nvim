@@ -167,7 +167,9 @@ function M.render(renderer, file, session)
 	end
 
 	-- CodeDiff's own gutter signs already mark the changes.
-	local show_signs = not file.binary and type(codediff_config.options.diff.gutter_signs) ~= "table"
+	local show_signs = not renderer.options.overlay
+		and not file.binary
+		and type(codediff_config.options.diff.gutter_signs) ~= "table"
 	local hunks = show_signs and to_hunks(changes) or {}
 	for _, pane in ipairs(panes) do
 		annotation_ui.draw_signs(namespace, pane.buf, renderer.annotations[pane.buf])

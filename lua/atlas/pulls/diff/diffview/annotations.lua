@@ -38,7 +38,9 @@ function M.render(renderer)
 	for side, pane in pairs(panes) do
 		renderer.annotations[pane.buf] = {}
 		placed[pane.buf] = {}
-		signs.render(namespace, pane.buf, side, renderer.hunks)
+		if not renderer.options.overlay then
+			signs.render(namespace, pane.buf, side, renderer.hunks)
+		end
 	end
 
 	local items = annotation_ui.for_file(renderer.session, file)

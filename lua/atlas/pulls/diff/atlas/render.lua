@@ -171,7 +171,7 @@ local function render_side_by_side(renderer, binary)
 	end
 end
 
--- Marks the changes in the sign column, and colors them while the overlay is on.
+-- Marks the changes in the sign column while the overlay is off, and colors them while it's on.
 ---@param renderer AtlasDiffNativeRenderer
 ---@param document AtlasDiffDocument
 function M.draw_changes(renderer, document)
@@ -190,11 +190,14 @@ function M.draw_changes(renderer, document)
 		return
 	end
 
-	if renderer.left.win then
-		signs.render(namespace, renderer.left.buf, "LEFT", document.hunks)
+	if not renderer.options.overlay then
+		if renderer.left.win then
+			signs.render(namespace, renderer.left.buf, "LEFT", document.hunks)
+		end
+		signs.render(namespace, buf, "RIGHT", document.hunks, status)
+		return
 	end
-	signs.render(namespace, buf, "RIGHT", document.hunks, status)
-	if not renderer.options.overlay or renderer.left.win then
+	if renderer.left.win then
 		return
 	end
 
