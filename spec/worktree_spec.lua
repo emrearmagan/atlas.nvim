@@ -409,6 +409,28 @@ describe("worktree", function()
 			}, hook_ctx)
 		end)
 
+		it("open removes what a failed setup left", function()
+			local calls = fake_git({
+				["worktree list"] = { code = 128, stderr = "boom" },
+				["worktree remove"] = { code = 0 },
+			})
+			local result, message
+
+			worktree.open(
+				"/home/dev/code/repo.nvim",
+				"abcdef0123456789abcdef0123456789abcdef01",
+				{ repo_full_name = "owner/repo" },
+				nil,
+				function(dir, err)
+					result, message = dir, err
+				end
+			)
+
+			assert.is_nil(result)
+			assert.is_not_nil(message)
+			assert.is_true(ran(calls.calls, "remove"))
+		end)
+
 		describe("with a custom create and remove", function()
 			local root, head = "/home/dev/code/repo.nvim", "abcdef0123456789abcdef0123456789abcdef01"
 			local calls, removed, finish_create, cfg, created

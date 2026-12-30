@@ -1,6 +1,4 @@
 -- Some helper functions for when lsp is enabled
-local config = require("atlas.config")
-local notify = require("atlas.core.notify")
 local utils = require("atlas.core.utils")
 local worktree = require("atlas.core.git.worktree")
 
@@ -46,34 +44,6 @@ function M.load(root, path)
 
 	M.protect(buf)
 	return buf
-end
-
----@param range AtlasDiffRange
----@param pr PullRequest|nil
----@param on_done fun(root: string|nil)
----@return { cancel: fun() }|nil
-function M.prepare(range, pr, on_done)
-	local options = config.options.pulls.worktree
-	local ctx, claim_err = worktree.claim(range.root, range.head_revision, pr, options)
-	if not ctx then
-		notify.warn("LSP worktree unavailable: " .. claim_err)
-		on_done(nil)
-		return nil
-	end
-
-	local handle = worktree.ensure(ctx, options, function(path, err)
-		if not path then
-			worktree.discard(range.root, ctx.dir)
-			notify.warn("LSP worktree unavailable: " .. err)
-		end
-		on_done(path)
-	end)
-	return {
-		cancel = function()
-			handle.cancel()
-			worktree.discard(range.root, ctx.dir)
-		end,
-	}
 end
 
 -- Clear file buffers before removing their checkout.

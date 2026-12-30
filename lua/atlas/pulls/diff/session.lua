@@ -1,3 +1,4 @@
+local config = require("atlas.config")
 local diff = require("atlas.core.git.diff")
 local diff_worktree = require("atlas.pulls.diff.worktree")
 local git = require("atlas.core.git")
@@ -7,6 +8,7 @@ local notify = require("atlas.core.notify")
 local providers = require("atlas.providers")
 local request_scope = require("atlas.core.requests")
 local reviewed_store = require("atlas.pulls.reviewed")
+local worktree = require("atlas.core.git.worktree")
 
 ---@class AtlasDiffPullRequestSource
 ---@field kind "pr"
@@ -269,8 +271,15 @@ function Session.new(source, root, base, head, opts, on_done)
 			end
 
 			opts.on_progress("Preparing worktree...")
-			session.requests.run(function(prepared)
-				return diff_worktree.prepare(result.range, pr, prepared)
+			local range = result.range
+			local options = config.options.pulls.worktree
+			session.requests.run(function(opened)
+				return worktree.open(range.root, range.head_revision, pr, options, function(dir, open_err)
+					if not dir then
+						notify.warn("LSP worktree unavailable: " .. open_err)
+					end
+					opened(dir)
+				end)
 			end, function(path)
 				session.worktree_root = path
 				done(true)

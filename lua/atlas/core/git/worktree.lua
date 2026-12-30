@@ -643,4 +643,32 @@ function M.ensure(ctx, cfg, on_done)
 	return scope
 end
 
+-- Claims and checks out a worktree at `head_sha`. A failed or cancelled setup removes what it left.
+---@param repo_root string
+---@param head_sha string
+---@param pr PullRequest|nil
+---@param cfg AtlasPullsWorktreeConfig|nil
+---@param on_done fun(dir: string|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.open(repo_root, head_sha, pr, cfg, on_done)
+	local ctx, claim_err = M.claim(repo_root, head_sha, pr, cfg)
+	if not ctx then
+		on_done(nil, claim_err)
+		return nil
+	end
+
+	local handle = M.ensure(ctx, cfg, function(dir, err)
+		if not dir then
+			M.discard(repo_root, ctx.dir)
+		end
+		on_done(dir, err)
+	end)
+	return {
+		cancel = function()
+			handle.cancel()
+			M.discard(repo_root, ctx.dir)
+		end,
+	}
+end
+
 return M

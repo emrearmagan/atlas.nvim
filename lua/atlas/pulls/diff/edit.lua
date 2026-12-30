@@ -9,6 +9,7 @@ local notify = require("atlas.core.notify")
 local prompt = require("atlas.ui.prompt")
 local request_scope = require("atlas.core.requests")
 local utils = require("atlas.core.utils")
+local worktree = require("atlas.core.git.worktree")
 
 local M = {}
 
@@ -140,8 +141,15 @@ function M.start(review, suggestions)
 	end
 
 	notify.info("Preparing a worktree to edit in...")
+	local range = session.range
+	local options = config.options.pulls.worktree
 	session.requests.run(function(done)
-		return diff_worktree.prepare(session.range, source.pr, done)
+		return worktree.open(range.root, range.head_revision, source.pr, options, function(dir, err)
+			if not dir then
+				notify.warn("LSP worktree unavailable: " .. err)
+			end
+			done(dir)
+		end)
 	end, function(root)
 		if not root then
 			return
