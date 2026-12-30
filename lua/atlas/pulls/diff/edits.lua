@@ -52,13 +52,10 @@ local function push(root, pr, message, on_done)
 		git.run(args, { cwd = root, text = true }, function(result)
 			if result.code ~= 0 then
 				notify.error(string.format("git %s failed\n\n%s", args[1], vim.trim(result.stderr)))
-				if args[1] == "push" then
-					git.run({ "reset", "--soft", "HEAD~1" }, { cwd = root }, function()
-						on_done(false)
-					end)
-					return
-				end
-				on_done(false)
+				local undo = args[1] == "push" and "HEAD~1" or "HEAD"
+				git.run({ "reset", "-q", undo }, { cwd = root }, function()
+					on_done(false)
+				end)
 				return
 			end
 			run(index + 1)

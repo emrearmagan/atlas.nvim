@@ -212,7 +212,7 @@ function M.setup(viewer)
 	end
 
 	local explorer_review_items = vim.list_extend({}, review_items)
-	if staging then
+	if staging or session.worktree_root then
 		add(explorer_review_items, "pulls.review.atlas.discard_changes", 3, function()
 			viewer:discard_changes()
 		end)

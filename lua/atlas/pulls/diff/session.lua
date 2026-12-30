@@ -444,7 +444,7 @@ end
 ---@param files AtlasDiffFile[]
 ---@param on_done fun()
 function Session:discard_changes(files, on_done)
-	local root = self.range.root
+	local root = self:root()
 	local tracked, untracked = {}, {}
 	for _, file in ipairs(files) do
 		table.insert(file.status == "added" and untracked or tracked, file.path)

@@ -441,6 +441,16 @@ function Viewer:reload_files(on_done)
 	end)
 end
 
+---@param session AtlasDiffSessionInternal
+---@param file AtlasDiffFile
+---@return boolean
+local function discardable(session, file)
+	if session.source.kind == "worktree" and not session.source.base then
+		return not file.staged and not session:shown_commits()
+	end
+	return file.edited == true
+end
+
 ---@param viewer AtlasDiffViewer
 ---@param rows table[] The explorer rows from before the change.
 ---@param files AtlasDiffFile[] The changed files.
@@ -539,7 +549,7 @@ function Viewer:discard_changes()
 	if #files == 0 then
 		return
 	end
-	if files[1].staged or self.session:shown_commits() then
+	if not discardable(self.session, files[1]) then
 		notify.info("Only unstaged changes can be discarded")
 		return
 	end
