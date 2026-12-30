@@ -21,7 +21,7 @@ end
 ---@param root string
 ---@param pr PullRequest
 ---@param message string
----@param on_done fun(ok: boolean)
+---@param on_done fun(ok: boolean, sha?: string)
 local function push(root, pr, message, on_done)
 	local remote, remote_err = checkout.source_remote(pr)
 	if remote_err then
@@ -45,7 +45,9 @@ local function push(root, pr, message, on_done)
 		local args = steps[index]
 		if not args then
 			notify.info("Pushed to " .. branch)
-			on_done(true)
+			git.run({ "rev-parse", "HEAD" }, { cwd = root, text = true }, function(result)
+				on_done(true, vim.trim(result.stdout or ""))
+			end)
 			return
 		end
 		git.run(args, { cwd = root, text = true, console = true }, function(result)
@@ -67,6 +69,40 @@ local function push(root, pr, message, on_done)
 	console.clear()
 	notify.info("Pushing to " .. branch .. "...")
 	run(1)
+end
+
+---@param session AtlasDiffSessionInternal
+---@param pr PullRequest
+---@param sha string
+---@param on_done fun()
+local function wait_for_head(session, pr, sha, on_done)
+	local provider = session.provider
+	if not provider then
+		on_done()
+		return
+	end
+
+	local output = console.start("Waiting for the PR to update")
+	console.open(false)
+	local tries = 0
+	local function check()
+		tries = tries + 1
+		session.requests.run(function(done)
+			return provider.capabilities.core.fetch_by_refs({ pr }, { force_refresh = true }, done)
+		end, function(pulls)
+			local head = pulls and pulls[1] and pulls[1].source.commit_hash or ""
+			if head ~= "" and vim.startswith(sha, head) then
+				on_done()
+			elseif tries >= 10 then
+				notify.warn("PR not updated yet, reload later")
+				on_done()
+			else
+				output:write(string.format("Not updated yet (%d/10)\r\n", tries))
+				vim.defer_fn(check, 1000)
+			end
+		end)
+	end
+	check()
 end
 
 ---@param session AtlasDiffSessionInternal
@@ -189,11 +225,12 @@ function M.commit(session, on_done)
 	local title = string.format("Commit and push to %s (%s #%s)", pr.source.branch, pr.repo_full_name, pr.id)
 	open_editor(session, title, "commit and push", draft, function(message)
 		diff_worktree.save(root)
-		push(root, pr, message, function(ok)
-			if ok then
-				drafts[draft] = nil
-				on_done()
+		push(root, pr, message, function(ok, sha)
+			if not ok or not sha then
+				return
 			end
+			drafts[draft] = nil
+			wait_for_head(session, pr, sha, on_done)
 		end)
 	end)
 end
