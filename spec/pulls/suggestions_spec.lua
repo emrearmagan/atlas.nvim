@@ -21,6 +21,10 @@ describe("pulls.diff.suggestions", function()
 			)
 		end)
 
+		it("leaves the block empty to delete the lines", function()
+			assert.are.equal("```suggestion\n```", suggestions.format({}, "github", 0))
+		end)
+
 		it("reaches up to the first replaced line on GitLab", function()
 			assert.are.equal(
 				"```suggestion:-2+0\nlocal a = 1\nlocal b = 2\n```",

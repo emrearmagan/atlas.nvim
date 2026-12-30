@@ -23,7 +23,8 @@ function M.format(lines, provider, above)
 		-- GitLab comments sit on the last line, so reach up to the first.
 		fence = string.format("suggestion:-%d+0", above)
 	end
-	return string.format("```%s\n%s\n```", fence, table.concat(lines, "\n"))
+	local code = #lines > 0 and table.concat(lines, "\n") .. "\n" or ""
+	return string.format("```%s\n%s```", fence, code)
 end
 
 ---@param comment PullsComment
