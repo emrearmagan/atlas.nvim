@@ -38,9 +38,9 @@ local reviewed_store = require("atlas.pulls.reviewed")
 ---@class AtlasDiffSessionInternal: AtlasDiffSession
 --- This is the range that was initially opened like a pr or branch. It mainly just used to determine if the user is viewing a single commit or the full range and come back here
 ---@field full_range AtlasDiffRange
---- What the commits before (base) and after (head) the shown ones changed.
---- nil while all commits are shown.
---- THis is used to find where comments and notes are in the shown commits.
+--- What the commits before (base) and after (head) the shown ones changed, or your edits (head).
+--- nil while the PR is shown as is.
+--- THis is used to find where comments and notes are on screen.
 ---@field hunks { base: table<string, DiffHunk[]>, head: table<string, DiffHunk[]> }|nil
 ---@field worktree_root string|nil
 ---@field review_context PullsReviewContext|nil
@@ -164,7 +164,7 @@ end
 ---@param root string
 ---@param base string
 ---@param head string|nil
----@param on_done fun(result: { range: AtlasDiffRange, files: AtlasDiffFile[], hunks?: { base: table<string, DiffHunk[]>, head: table<string, DiffHunk[]> } }|nil, err: string|nil)
+---@param on_done fun(result: { range: AtlasDiffRange, files: AtlasDiffFile[] }|nil, err: string|nil)
 ---@return { cancel: fun() }
 local function load_files(source, root, base, head, on_done)
 	if source.kind == "worktree" and not source.base then
@@ -174,18 +174,68 @@ local function load_files(source, root, base, head, on_done)
 end
 
 ---@param session AtlasDiffSessionInternal
----@param files AtlasDiffFile[]
----@param on_done fun(files: AtlasDiffFile[])
-local function with_edits(session, files, on_done)
+---@param on_done fun(files: AtlasDiffFile[]|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+local function load_edits(session, on_done)
 	local root = session:head_worktree()
 	if not root then
-		on_done(files)
-		return
+		on_done({})
+		return nil
 	end
-	session.requests.run(function(done)
-		return diff_worktree.edits(root, done)
-	end, function(edits)
-		on_done(vim.list_extend(files, edits or {}))
+	return diff_worktree.edits(root, on_done)
+end
+
+---@param session AtlasDiffSessionInternal
+---@param on_done fun(hunks: { base: table<string, DiffHunk[]>, head: table<string, DiffHunk[]> }|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+local function load_hunks(session, on_done)
+	local full, range = session.full_range, session.range
+	local worktree_root = session:head_worktree()
+	if range == full and not worktree_root then
+		on_done(nil)
+		return nil
+	end
+
+	local starts = {
+		head = function(done)
+			if worktree_root then
+				return diff.hunks(worktree_root, full.head_revision, nil, done)
+			end
+			return diff.hunks(full.root, full.head_revision, range.head_revision, done)
+		end,
+	}
+	if range.base_revision ~= full.base_revision then
+		starts.base = function(done)
+			return diff.hunks(full.root, full.base_revision, range.base_revision, done)
+		end
+	end
+
+	local requests = request_scope.new()
+	requests.all(starts, function(values, errors)
+		local _, err = next(errors)
+		on_done(not err and { base = values.base or {}, head = values.head } or nil, err)
+	end)
+	return { cancel = requests.cancel }
+end
+
+---@param session AtlasDiffSessionInternal
+---@param files AtlasDiffFile[]
+---@param on_done fun()
+local function set_shown(session, files, on_done)
+	session.requests.all({
+		edits = function(done)
+			return load_edits(session, done)
+		end,
+		hunks = function(done)
+			return load_hunks(session, done)
+		end,
+	}, function(values, errors)
+		if errors.hunks then
+			notify.error("Unable to load changed files\n\n" .. errors.hunks, { vim_notify = true })
+		end
+		session.files = vim.list_extend(files, values.edits or {})
+		session.hunks = values.hunks
+		on_done()
 	end)
 end
 
@@ -259,10 +309,10 @@ function Session.new(source, root, base, head, opts, on_done)
 
 			session.full_range = result.range
 			session.range = result.range
-			session.files = result.files
-			session.hunks = result.hunks
 			if not opts.lsp or not head or #result.files == 0 then
-				done(true)
+				set_shown(session, result.files, function()
+					done(true)
+				end)
 				return
 			end
 
@@ -271,8 +321,7 @@ function Session.new(source, root, base, head, opts, on_done)
 				return diff_worktree.open(result.range, pr, opened)
 			end, function(path)
 				session.worktree_root = path
-				with_edits(session, session.files, function(files)
-					session.files = files
+				set_shown(session, result.files, function()
 					done(true)
 				end)
 			end)
@@ -438,11 +487,7 @@ function Session:reload_files(on_done)
 				return
 			end
 
-			self.hunks = loaded.hunks
-			with_edits(self, loaded.files, function(files)
-				self.files = files
-				on_done()
-			end)
+			set_shown(self, loaded.files, on_done)
 		end)
 	end
 
@@ -502,20 +547,10 @@ function Session:show_commits(from, to, on_done)
 	end
 
 	local base, head = from.hash .. "^", to.hash
-	self.requests.all({
-		base_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.base_revision, base, done)
-		end,
-		head_hunks = function(done)
-			return diff.hunks(full_range.root, full_range.head_revision, head, done)
-		end,
-		diff = function(done)
-			return diff.load(full_range.root, base, head, done)
-		end,
-	}, function(values, errors)
-		local result = values.diff
-		local _, err = next(errors)
-		if not result or err then
+	self.requests.run(function(done)
+		return diff.load(full_range.root, base, head, done)
+	end, function(result, err)
+		if not result then
 			notify.error("Unable to load changed files" .. (err and "\n\n" .. err or ""), { vim_notify = true })
 			return
 		end
@@ -525,9 +560,7 @@ function Session:show_commits(from, to, on_done)
 		end
 
 		self.range = result.range
-		self.files = result.files
-		self.hunks = { base = values.base_hunks, head = values.head_hunks }
-		on_done()
+		set_shown(self, result.files, on_done)
 	end)
 end
 
@@ -551,8 +584,8 @@ function Session:shown_commits()
 end
 
 -- Comments and notes are stored on PR lines. When only some commits are shown, this finds where
--- those lines are in them, or nil if another commit changed them. With all commits shown you just
--- get the same lines back.
+-- those lines are in them, or nil if another commit changed them. Your edits move them along.
+-- With the PR shown as is you just get the same lines back.
 ---@param path string
 ---@param side "LEFT"|"RIGHT" LEFT lines are at the PR base, RIGHT lines at the PR head.
 ---@param start_line integer|nil nil for a single line.
@@ -565,13 +598,16 @@ function Session:map_range(path, side, start_line, end_line)
 	end
 
 	local hunks = (side == "LEFT" and self.hunks.base or self.hunks.head)[path] or {}
+	if self:head_worktree() then
+		return start_line and (diff.map_line(hunks, "LEFT", start_line)), (diff.map_line(hunks, "LEFT", end_line))
+	end
 	local first, last = diff.map_range(hunks, "LEFT", start_line or end_line, end_line)
 	return start_line and first, last
 end
 
 -- New comments and notes are always stored on PR lines. When only some commits are shown, this finds
--- where lines on screen are in the PR, or nil if another commit changed them. With all commits
--- shown you just get the same lines back.
+-- where lines on screen are in the PR, or nil if another commit or your edits changed them. With the
+-- PR shown as is you just get the same lines back.
 ---@param path string
 ---@param side "LEFT"|"RIGHT" LEFT lines become PR base lines, RIGHT lines PR head lines.
 ---@param start_line integer|nil nil for a single line.
@@ -588,8 +624,8 @@ function Session:pr_range(path, side, start_line, end_line)
 	return start_line and first, last
 end
 
--- Lines in the shown commits that other commits change.
--- Empty while all commits are shown.
+-- Lines in the shown commits that other commits change, or the lines you edited.
+-- Empty while the PR is shown as is.
 ---@param path string
 ---@param side "LEFT"|"RIGHT"
 ---@return integer[]
@@ -620,7 +656,10 @@ function Session:outdated_lines(path)
 	for _, hunk in ipairs(self.outdated_hunks[path] or {}) do
 		local first = hunk.new_count == 0 and math.max(hunk.new_start, 1) or hunk.new_start
 		for line = first, first + math.max(hunk.new_count, 1) - 1 do
-			lines[#lines + 1] = line
+			local _, shown = self:map_range(path, "RIGHT", nil, line)
+			if shown then
+				lines[#lines + 1] = shown
+			end
 		end
 	end
 	return lines

@@ -58,6 +58,9 @@ end
 ---@param file AtlasDiffFile
 ---@param side "LEFT"|"RIGHT"
 function M.draw_changed_lines(ns, buf, session, file, side)
+	if file.edited then
+		return
+	end
 	local path = side == "LEFT" and file.old_path or file.path
 	local count = vim.api.nvim_buf_line_count(buf)
 	for _, line in ipairs(session:changed_lines(path, side)) do
