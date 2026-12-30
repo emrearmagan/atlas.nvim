@@ -30,6 +30,7 @@ local reviewed_store = require("atlas.pulls.reviewed")
 ---@field provider PullsProvider|nil
 ---@field range AtlasDiffRange
 ---@field files AtlasDiffFile[]
+---@field edits AtlasDiffFile[]
 ---@field commits AtlasGitCommit[]
 ---@field review PullsReviewData|nil
 ---@field current_user AtlasUser|nil
@@ -174,18 +175,6 @@ local function load_files(source, root, base, head, on_done)
 end
 
 ---@param session AtlasDiffSessionInternal
----@param on_done fun(files: AtlasDiffFile[]|nil, err: string|nil)
----@return { cancel: fun() }|nil
-local function load_edits(session, on_done)
-	local root = session:head_worktree()
-	if not root then
-		on_done({})
-		return nil
-	end
-	return diff_worktree.edits(root, on_done)
-end
-
----@param session AtlasDiffSessionInternal
 ---@param on_done fun(hunks: { base: table<string, DiffHunk[]>, head: table<string, DiffHunk[]> }|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 local function load_hunks(session, on_done)
@@ -222,18 +211,27 @@ end
 ---@param files AtlasDiffFile[]
 ---@param on_done fun()
 local function set_shown(session, files, on_done)
-	session.requests.all({
-		edits = function(done)
-			return load_edits(session, done)
-		end,
+	local starts = {
 		hunks = function(done)
 			return load_hunks(session, done)
 		end,
-	}, function(values, errors)
+	}
+	local root = session:head_worktree()
+	if root then
+		starts.edits = function(done)
+			return diff_worktree.edits(root, done)
+		end
+	end
+
+	session.requests.all(starts, function(values, errors)
 		if errors.hunks then
 			notify.error("Unable to load changed files\n\n" .. errors.hunks, { vim_notify = true })
 		end
-		session.files = vim.list_extend(files, values.edits or {})
+		session.files = files
+		session.edits = values.edits or {}
+		for _, file in ipairs(session.edits) do
+			file.edited = true
+		end
 		session.hunks = values.hunks
 		on_done()
 	end)
@@ -267,6 +265,7 @@ function Session.new(source, root, base, head, opts, on_done)
 		source = source,
 		provider = source.pr and providers.load(source.pr.provider, "pulls"),
 		files = {},
+		edits = {},
 		commits = {},
 		requests = request_scope.new(),
 		closed = false,

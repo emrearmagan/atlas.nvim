@@ -383,6 +383,12 @@ local function current_file(viewer)
 	return viewer.renderer.current_file
 end
 
+---@param session AtlasDiffSession
+---@return AtlasDiffFile[]
+local function explorer_files(session)
+	return vim.list_extend(vim.list_slice(session.files), session.edits)
+end
+
 ---@param viewer AtlasDiffViewer
 ---@param file AtlasDiffFile|nil
 ---@return AtlasDiffFile|nil
@@ -390,7 +396,7 @@ local function reloaded_file(viewer, file)
 	if not file then
 		return nil
 	end
-	return vim.iter(viewer.session.files):find(function(item)
+	return vim.iter(file.edited and viewer.session.edits or viewer.session.files):find(function(item)
 		---@cast item AtlasDiffFile
 		return item.path == file.path and item.staged == file.staged and item.edited == file.edited
 	end)
@@ -404,7 +410,7 @@ function Viewer:reload_files()
 
 	local shown = self.renderer.current_file
 	self.session:reload_files(function()
-		self.explorer:set_files(self.session.files)
+		self.explorer:set_files(explorer_files(self.session))
 		self.commits:set_items(self.session.commits)
 		self.commits:resize(self.explorer.win)
 
@@ -455,7 +461,7 @@ local function show_next_file(viewer, rows, files)
 		end
 	end
 
-	viewer.explorer:set_files(viewer.session.files)
+	viewer.explorer:set_files(explorer_files(viewer.session))
 	select_file(viewer, reloaded_file(viewer, next_file or previous) or viewer.explorer.files[1])
 end
 
@@ -482,6 +488,9 @@ function Viewer:toggle_file_reviewed()
 	if #files == 0 and file then
 		files = { file }
 	end
+	files = vim.tbl_filter(function(item)
+		return not item.edited
+	end, files)
 	if #files == 0 then
 		return
 	end
@@ -897,7 +906,7 @@ function Viewer:show_commits(from, to)
 
 	session:show_commits(from, to, function()
 		self.commits:set_active(session:shown_commits())
-		self.explorer:set_files(session.files)
+		self.explorer:set_files(explorer_files(session))
 		update_panels(self)
 		select_file(self, self.explorer.files[1])
 	end)
@@ -1044,7 +1053,7 @@ local function setup(viewer, initial)
 		end,
 	})
 	viewer.explorer = explorer.new({
-		files = session.files,
+		files = explorer_files(session),
 		options = explorer_options,
 		review_context = session.review_context,
 		review_data = session.review,

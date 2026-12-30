@@ -90,13 +90,9 @@ function M.edits(root, on_done)
 			on_done(nil, err)
 			return
 		end
-		local files = vim.tbl_filter(function(file)
+		on_done(vim.tbl_filter(function(file)
 			return not links[file.path]
-		end, result.files)
-		for _, file in ipairs(files) do
-			file.edited = true
-		end
-		on_done(files)
+		end, result.files))
 	end)
 end
 

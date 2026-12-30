@@ -129,10 +129,8 @@ function M.layout(viewer)
 	end
 
 	local function edited()
-		for _, file in ipairs(session.files) do
-			if file.edited then
-				return { text = "Edited", hl_group = "AtlasFooterWarning" }
-			end
+		if #session.edits > 0 then
+			return { text = "Edited", hl_group = "AtlasFooterWarning" }
 		end
 	end
 
