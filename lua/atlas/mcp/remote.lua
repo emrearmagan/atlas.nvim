@@ -35,8 +35,12 @@ local function connected()
 		return false
 	end
 	local ok, info = pcall(vim.rpcrequest, editor, "nvim_get_api_info")
-	editor_channel = ok and info[1] or nil
-	return editor_channel ~= nil
+	if not ok then
+		editor = nil
+		return false
+	end
+	editor_channel = info[1]
+	return true
 end
 
 -- Sends an MCP message to the Neovim that listens. Its responses go to write.
