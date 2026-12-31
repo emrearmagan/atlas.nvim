@@ -619,7 +619,7 @@ function Explorer:toggle()
 
 	local selected_row = self.rows[self.cursor_row]
 	self.win = vim.api.nvim_open_win(self.buf, false, {
-		split = "left",
+		split = self.options.position == "right" and "right" or "left",
 		win = -1,
 		width = width(self),
 	})

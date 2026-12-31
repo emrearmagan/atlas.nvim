@@ -551,6 +551,7 @@ pulls = {
         hidden = true, -- false shows commits below changed files. "pr", "refs", "worktree" or a list of them hides them only there.
         height = 35, -- Height in percent of the explorer column.
       },
+      position = "left", -- "left" or "right".
       width = 40,
       initial_focus = "explorer", -- "explorer" or "diff".
       preview = false, -- Show a file as soon as the explorer cursor moves onto it.
