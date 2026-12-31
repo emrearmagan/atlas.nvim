@@ -1,0 +1,17 @@
+#!/usr/bin/env -S nvim --clean --headless -l
+
+local script = vim.uv.fs_realpath(arg[0]) or arg[0]
+vim.opt.runtimepath:prepend(vim.fs.dirname(vim.fs.dirname(script)))
+
+-- Leave the agent's terminal. An nvim on it makes tmux navigators think vim is open in that pane.
+-- Not gonna lie: Not sure what happens here that was the best fix claude gave me and it worked for now...
+local has_ffi, ffi = pcall(require, "ffi")
+if has_ffi and vim.fn.has("win32") == 0 then
+	ffi.cdef("int setsid(void);")
+	ffi.C.setsid()
+end
+
+require("atlas.mcp").run(function(response)
+	io.stdout:write(response, "\n")
+	io.stdout:flush()
+end)
