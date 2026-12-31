@@ -1,6 +1,7 @@
-local dependencies = { "atlas.providers.gitlab.client", "atlas.config" }
-local previous = { loaded = {}, preload = {} }
-local api, client, graphql_widgets, graphql_links, jira_options
+local client = require("atlas.providers.gitlab.client")
+local config = require("atlas.config")
+local api = require("atlas.providers.gitlab.links")
+local graphql_widgets, graphql_links
 
 local function issue(iid, path)
 	path = path or "other/repo"
@@ -13,49 +14,18 @@ end
 
 describe("GitLab linked items", function()
 	before_each(function()
-		graphql_widgets, graphql_links, jira_options = {}, {}, {}
-		client = {
-			base_url = function()
-				return "https://gitlab.example.com/gitlab"
-			end,
-			get_cache = function() end,
-			set_cache = function() end,
-			graphql = function(query, variables, done)
-				assert.same("group/repo", variables.path)
-				if query:find("namespace(fullPath:", 1, true) then
-					done({ namespace = { workItem = { widgets = graphql_widgets } } })
-				else
-					done({ project = { mergeRequest = { linkedWorkItems = graphql_links } } })
-				end
-			end,
-		}
-		local stubs = {
-			["atlas.providers.gitlab.client"] = client,
-			["atlas.config"] = {
-				provider_options = function()
-					return jira_options
-				end,
-			},
-		}
-		for name, stub in pairs(stubs) do
-			previous.loaded[name] = package.loaded[name]
-			previous.preload[name] = package.preload[name]
-			package.loaded[name] = nil
-			package.preload[name] = function()
-				return stub
+		graphql_widgets, graphql_links = {}, {}
+		---@diagnostic disable-next-line: missing-fields
+		config.options = { providers = { jira = {} } }
+		stub(client, "get_cache")
+		stub(client, "graphql", function(query, variables, done)
+			assert.same("group/repo", variables.path)
+			if query:find("namespace(fullPath:", 1, true) then
+				done({ namespace = { workItem = { widgets = graphql_widgets } } })
+			else
+				done({ project = { mergeRequest = { linkedWorkItems = graphql_links } } })
 			end
-		end
-		package.loaded["atlas.providers.gitlab.links"] = nil
-		api = require("atlas.providers.gitlab.links")
-	end)
-
-	after_each(function()
-		package.loaded["atlas.providers.gitlab.links"] = nil
-		for _, name in ipairs(dependencies) do
-			package.loaded[name] = previous.loaded[name]
-			package.preload[name] = previous.preload[name]
-		end
-		previous = { loaded = {}, preload = {} }
+		end)
 	end)
 
 	it("deduplicates closing and related issues across projects, preserving the closing relationship", function()
@@ -65,6 +35,7 @@ describe("GitLab linked items", function()
 			{ linkType = "MENTIONED", workItem = issue(3) },
 		}
 		local result
+		---@diagnostic disable-next-line: missing-fields
 		api.fetch("pr", { repo_full_name = "group/repo", id = 7 }, nil, function(links, err)
 			assert.is_nil(err)
 			result = links
@@ -90,6 +61,7 @@ describe("GitLab linked items", function()
 			{ linkedItems = { nodes = { { linkType = "is_blocked_by", workItem = issue(4) } } } },
 		}
 		local result
+		---@diagnostic disable-next-line: missing-fields
 		api.fetch("issue", { key = "group/repo#1" }, nil, function(links)
 			result = links
 		end)
@@ -116,6 +88,7 @@ describe("GitLab linked items", function()
 			},
 		}
 		local result
+		---@diagnostic disable-next-line: missing-fields
 		api.fetch("issue", { key = "group/repo#1" }, nil, function(links, err)
 			assert.is_nil(err)
 			result = links
@@ -130,12 +103,13 @@ describe("GitLab linked items", function()
 	end)
 
 	it("maps external tracker issue keys using the configured Jira instance", function()
-		jira_options.base_url = "https://jira.example.com"
+		config.options.providers.jira.base_url = "https://jira.example.com"
 		graphql_links = {
 			{ linkType = "MENTIONED", externalIssue = { reference = "PROJ-42", title = "Jira work" } },
 			{ linkType = "MENTIONED", externalIssue = { reference = "P-1", title = "Single-letter project" } },
 		}
 		local result
+		---@diagnostic disable-next-line: missing-fields
 		api.fetch("pr", { repo_full_name = "group/repo", id = 7 }, nil, function(links)
 			result = links
 		end)

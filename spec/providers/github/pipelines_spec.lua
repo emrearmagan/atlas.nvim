@@ -1,4 +1,4 @@
-local github_client = require("spec.support.github_client_stub")
+local client = require("atlas.providers.github.client")
 
 local MODULE = "atlas.pulls.providers.github.api.pipelines"
 
@@ -45,12 +45,9 @@ local function fetch(target, nodes)
 				commits = { nodes = { { commit = commit } } },
 			},
 		}
-	github_client.install({
-		gh = function(_, callback)
-			callback({ { data = { repository = repository } } }, nil)
-		end,
-	})
-	package.loaded[MODULE] = nil
+	stub(client, "gh", function(_, callback)
+		callback({ { data = { repository = repository } } }, nil)
+	end)
 
 	local result
 	require(MODULE).fetch({ repo_full_name = "owner/repo", target = target }, { force_refresh = true }, function(value)
@@ -69,11 +66,6 @@ end
 
 describe("GitHub pipelines", function()
 	local pr = { id = 1, source = { branch = "feature" } }
-
-	after_each(function()
-		github_client.uninstall()
-		package.loaded[MODULE] = nil
-	end)
 
 	it("keeps only the newest run of a workflow and the newest attempt of each job", function()
 		local old, new = run(10, "CI"), run(11, "CI")

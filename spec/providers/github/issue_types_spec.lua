@@ -1,13 +1,5 @@
-local github_client = require("spec.support.github_client_stub")
-
-local MODULES = { "atlas.issues.providers.github.api.issues" }
-
-local function fresh_module()
-	for _, name in ipairs(MODULES) do
-		package.loaded[name] = nil
-	end
-	return require("atlas.issues.providers.github.api.issues")
-end
+local client = require("atlas.providers.github.client")
+local api = require("atlas.issues.providers.github.api.issues")
 
 describe("github issue types", function()
 	local calls
@@ -16,21 +8,12 @@ describe("github issue types", function()
 		calls = {}
 	end)
 
-	after_each(function()
-		github_client.uninstall()
-		for _, name in ipairs(MODULES) do
-			package.loaded[name] = nil
-		end
-	end)
-
 	---@param result any
 	local function install(result)
-		github_client.install({
-			gh = function(args, callback)
-				table.insert(calls, args)
-				callback(result, nil)
-			end,
-		})
+		stub(client, "gh", function(args, callback)
+			table.insert(calls, args)
+			callback(result, nil)
+		end)
 	end
 
 	it("lists only enabled repository issue types", function()
@@ -47,7 +30,6 @@ describe("github issue types", function()
 				},
 			},
 		})
-		local api = fresh_module()
 
 		local types
 		api.list_issue_types("owner/repo", function(result)
@@ -64,7 +46,6 @@ describe("github issue types", function()
 
 	it("sets and removes the issue type with gh issue edit", function()
 		install(nil)
-		local api = fresh_module()
 
 		api.set_issue_type("owner/repo#42", "Bug", function() end)
 		api.set_issue_type("owner/repo#42", nil, function() end)
@@ -77,7 +58,6 @@ describe("github issue types", function()
 
 	it("creates an issue with its type", function()
 		install("https://github.com/owner/repo/issues/42\n")
-		local api = fresh_module()
 
 		api.create_issue({ repo_slug = "owner/repo", title = "Title", issue_type = "Feature" }, function() end)
 
@@ -89,7 +69,6 @@ describe("github issue types", function()
 
 	it("updates the issue type by name and clears it with null", function()
 		install({ html_url = "https://github.com/owner/repo/issues/42" })
-		local api = fresh_module()
 
 		api.update_issue("owner/repo#42", { issue_type = "Bug" }, function() end)
 		api.update_issue("owner/repo#42", { issue_type = false }, function() end)

@@ -1,10 +1,9 @@
+local client = require("atlas.providers.azure.client")
+local repositories = require("atlas.providers.azure.repositories")
+local pipelines = require("atlas.pulls.providers.azure.api.pipelines")
+
 describe("Azure repositories and builds", function()
-	local saved, requests, repositories, pipelines
-	local modules = {
-		"atlas.providers.azure.client",
-		"atlas.providers.azure.repositories",
-		"atlas.pulls.providers.azure.api.pipelines",
-	}
+	local requests
 	local repo = { id = "Project/Repo", full_name = "Project/Repo", owner = "Project", repo_name = "Repo" }
 	local pr = {
 		id = 42,
@@ -17,33 +16,14 @@ describe("Azure repositories and builds", function()
 	local context = { provider = "azure", repo_full_name = "Project/Repo", target = pr }
 
 	before_each(function()
-		local client = require("atlas.providers.azure.client")
-		saved, requests = {}, {}
-		for _, name in ipairs(modules) do
-			saved[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
-		package.loaded[modules[1]] = {
-			url_encode = client.url_encode,
-			build_query = client.build_query,
-			get_cache = function() end,
-			set_cache = function() end,
-			request = function(method, endpoint, payload, done)
-				local request = { method = method, endpoint = endpoint, payload = payload, done = done }
-				requests[#requests + 1] = request
-			end,
-			fetch_all = function(endpoint, params, _, done)
-				requests[#requests + 1] = { endpoint = endpoint .. client.build_query(params), done = done }
-			end,
-		}
-		repositories = require("atlas.providers.azure.repositories")
-		pipelines = require("atlas.pulls.providers.azure.api.pipelines")
-	end)
-
-	after_each(function()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
+		requests = {}
+		stub(client, "get_cache")
+		stub(client, "request", function(_, endpoint, _, done)
+			requests[#requests + 1] = { endpoint = endpoint, done = done }
+		end)
+		stub(client, "fetch_all", function(endpoint, params, _, done)
+			requests[#requests + 1] = { endpoint = endpoint .. client.build_query(params), done = done }
+		end)
 	end)
 
 	it("filters tags and peels annotated tags", function()
@@ -144,6 +124,7 @@ describe("Azure repositories and builds", function()
 
 	it("refreshes the selected build instead of the latest build", function()
 		local result
+		---@diagnostic disable-next-line: missing-fields
 		pipelines.fetch_pipeline(context, { id = "12" }, function(value, err)
 			assert.is_nil(err)
 			result = value

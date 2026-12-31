@@ -1,15 +1,8 @@
 describe("ui.picker.backend_opts", function()
 	local config = require("atlas.config")
 	local picker = require("atlas.ui.picker")
-	local original_options
-
 	before_each(function()
-		original_options = config.options
 		config.options = { ui = {} }
-	end)
-
-	after_each(function()
-		config.options = original_options
 	end)
 
 	it("deep merges a table into the backend options", function()

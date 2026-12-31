@@ -55,6 +55,7 @@ ci:
             "selene.toml",
             "vim.yml",
             ".busted",
+            "*.rockspec",
             "Makefile",
           ]
 

@@ -1,80 +1,47 @@
 local timers = require("spec.support.timers")
-
-local modules = {
-	"atlas.providers.gitlab.client",
-	"atlas.providers.gitlab.users",
-	"atlas.providers.gitlab.completion",
-	"atlas.providers.gitlab.completion.users",
-	"atlas.providers.gitlab.completion.issues",
-	"atlas.providers.gitlab.completion.pulls",
-	"atlas.issues.providers.gitlab.api.mapper",
-	"atlas.ui.shared.icons",
-}
+local client = require("atlas.providers.gitlab.client")
+local completion = require("atlas.providers.gitlab.completion")
+local icons = require("atlas.ui.shared.icons")
+local users = require("atlas.providers.gitlab.users")
 
 describe("GitLab completion", function()
-	local saved, source, cache, calls, participants, reviewers, failure
+	local source, calls, participants, reviewers, failure
 	local issue_source, pull_source, reference_nodes
 	local member = { username = "alice", name = "Alice" }
 	local commenter = { username = "external", name = "External commenter" }
 	local reviewer = { username = "reviewer", name = "Reviewer" }
 
 	before_each(function()
-		saved = {}
-		for _, name in ipairs(modules) do
-			saved[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
-		cache, calls = {}, { members = 0, participants = {}, references = {} }
+		calls = { members = 0, participants = {}, references = {} }
 		failure = nil
 		participants, reviewers = { commenter }, { reviewer, commenter }
 		reference_nodes = { issues = { { iid = "42", title = "Fix login", state = "opened" } }, pulls = {} }
 		timers.install()
-		package.loaded["atlas.ui.shared.icons"] = {
-			get = function(name)
-				return name, "hl_" .. name
-			end,
-		}
-		package.loaded["atlas.providers.gitlab.client"] = {
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			graphql = function(query, variables, done)
-				local field = query:find("mergeRequests(", 1, true) and "mergeRequests"
-					or query:find("issues(", 1, true) and "issues"
-				if field then
-					calls.references[#calls.references + 1] = { query = query, variables = variables }
-					local kind = field == "mergeRequests" and "pulls" or "issues"
-					done({ project = { [field] = { nodes = reference_nodes[kind] } } }, failure)
-					return
-				end
-				calls.participants[#calls.participants + 1] = variables
-				local item = { participants = { nodes = vim.deepcopy(participants) } }
-				if variables.isMergeRequest then
-					item.reviewers = { nodes = vim.deepcopy(reviewers) }
-				end
-				done({ project = { [variables.isMergeRequest and "mergeRequest" or "issue"] = item } }, nil)
-			end,
-		}
-		package.loaded["atlas.providers.gitlab.users"] = {
-			list_members = function(project, query, done)
-				calls.members = calls.members + 1
-				calls.member_args = { project, query }
-				done({ member, reviewer }, failure)
-			end,
-		}
-		source = require("atlas.providers.gitlab.completion").users
-		issue_source = require("atlas.providers.gitlab.completion").issues
-		pull_source = require("atlas.providers.gitlab.completion").pulls
-	end)
-
-	after_each(function()
-		timers.restore()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
+		client.clear_cache()
+		stub(client, "graphql", function(query, variables, done)
+			local field = query:find("mergeRequests(", 1, true) and "mergeRequests"
+				or query:find("issues(", 1, true) and "issues"
+			if field then
+				calls.references[#calls.references + 1] = { query = query, variables = variables }
+				local kind = field == "mergeRequests" and "pulls" or "issues"
+				done({ project = { [field] = { nodes = reference_nodes[kind] } } }, failure)
+				return
+			end
+			calls.participants[#calls.participants + 1] = variables
+			local item = { participants = { nodes = vim.deepcopy(participants) } }
+			if variables.isMergeRequest then
+				item.reviewers = { nodes = vim.deepcopy(reviewers) }
+			end
+			done({ project = { [variables.isMergeRequest and "mergeRequest" or "issue"] = item } }, nil)
+		end)
+		stub(users, "list_members", function(project, query, done)
+			calls.members = calls.members + 1
+			calls.member_args = { project, query }
+			done({ member, reviewer }, failure)
+		end)
+		source = completion.users
+		issue_source = completion.issues
+		pull_source = completion.pulls
 	end)
 
 	it("puts participants and reviewers first and caches suggestions per MR and project", function()
@@ -157,6 +124,7 @@ describe("GitLab completion", function()
 	end)
 
 	it("fetches recent issue references using repository, MR, and issue contexts", function()
+		local icon, icon_hl = icons.get("issue")
 		for _, context in ipairs({
 			{ provider = "gitlab", repository = "group/subgroup/repository" },
 			{ provider = "gitlab", pr = { id = 42, repo_full_name = "group/subgroup/pulls" } },
@@ -167,8 +135,8 @@ describe("GitLab completion", function()
 				assert.same({
 					{
 						label = "#42 Fix login",
-						icon = "issue",
-						icon_hl = "hl_issue",
+						icon = icon,
+						icon_hl = icon_hl,
 						insert_text = "#42",
 						filter_text = "42 Fix login",
 					},
@@ -195,11 +163,16 @@ describe("GitLab completion", function()
 			},
 		}
 		for _, case in ipairs({
-			{ issue_source, { "#77", "#178" }, { "issue #77", "success #178" } },
+			{ issue_source, { "#77", "#178" }, { icons.get("issue") .. " #77", icons.get("success") .. " #178" } },
 			{
 				pull_source,
 				{ "!78", "!179", "!180", "!181" },
-				{ "pr !78", "declined_pr !179", "merged_pr !180", "draft_pr !181" },
+				{
+					icons.get("pr") .. " !78",
+					icons.get("declined_pr") .. " !179",
+					icons.get("merged_pr") .. " !180",
+					icons.get("draft_pr") .. " !181",
+				},
 			},
 		}) do
 			for _ = 1, 2 do

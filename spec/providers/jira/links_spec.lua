@@ -1,16 +1,10 @@
+local client = require("atlas.providers.jira.client")
 local config = require("atlas.config")
 local text_links = require("atlas.providers.jira.links")
 
 describe("Jira issue references", function()
-	local original_options
-
 	before_each(function()
-		original_options = config.options
 		config.options = { providers = { jira = { base_url = "https://jira.example/jira", token = "token" } } }
-	end)
-
-	after_each(function()
-		config.options = original_options
 	end)
 
 	it("extracts multiple unique keys from PR titles and source branches", function()
@@ -27,13 +21,9 @@ describe("Jira issue references", function()
 end)
 
 describe("Jira links API", function()
-	local original_options, original_service, original_links
-	local api, callbacks
+	local callbacks
 
 	before_each(function()
-		original_options = config.options
-		original_service = package.loaded["atlas.providers.jira.client"]
-		original_links = package.loaded["atlas.providers.jira.links"]
 		config.options = {
 			providers = {
 				jira = { base_url = "https://jira.example/jira", token = "token" },
@@ -43,33 +33,18 @@ describe("Jira links API", function()
 			},
 		}
 		callbacks = {}
-		package.loaded["atlas.providers.jira.client"] = {
-			base_url = function()
-				return "https://jira.example/jira"
-			end,
-			get_cache = function()
-				return nil, false
-			end,
-			set_cache = function() end,
-			request = function(_, endpoint, _, done)
-				local source = endpoint:match("/dev%-status/[^/]+/issue/(%w+)")
-					or (endpoint:find("remotelink", 1, true) and "remote" or "issues")
-				callbacks[source] = done
-			end,
-		}
-		package.loaded["atlas.providers.jira.links"] = nil
-		api = require("atlas.providers.jira.links")
-	end)
-
-	after_each(function()
-		config.options = original_options
-		package.loaded["atlas.providers.jira.client"] = original_service
-		package.loaded["atlas.providers.jira.links"] = original_links
+		stub(client, "get_cache")
+		stub(client, "request", function(_, endpoint, _, done)
+			local source = endpoint:match("/dev%-status/[^/]+/issue/(%w+)")
+				or (endpoint:find("remotelink", 1, true) and "remote" or "issues")
+			callbacks[source] = done
+		end)
 	end)
 
 	local function fetch_links(issues, remote)
 		local result
-		api.fetch("issue", { id = "10002", key = "KAN-2" }, {}, function(links)
+		---@diagnostic disable-next-line: missing-fields
+		text_links.fetch("issue", { id = "10002", key = "KAN-2" }, {}, function(links)
 			result = links
 		end)
 		callbacks.detail({ detail = {} })
@@ -124,7 +99,8 @@ describe("Jira links API", function()
 
 	it("combines issue relationships with remote and development pull requests", function()
 		local result
-		api.fetch("issue", { id = "10002", key = "KAN-2" }, {}, function(links, err)
+		---@diagnostic disable-next-line: missing-fields
+		text_links.fetch("issue", { id = "10002", key = "KAN-2" }, {}, function(links, err)
 			result = links
 			assert.is_nil(err)
 		end)

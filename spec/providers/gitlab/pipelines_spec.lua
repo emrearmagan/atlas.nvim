@@ -1,8 +1,7 @@
-local module_name = "atlas.pulls.providers.gitlab.api.pipelines"
+local client = require("atlas.providers.gitlab.client")
+local api = require("atlas.pulls.providers.gitlab.api.pipelines")
 
 describe("gitlab pipelines", function()
-	local previous_client
-
 	local function pipeline_node(id, iid, source, jobs)
 		return {
 			id = "gid://gitlab/Ci::Pipeline/" .. id,
@@ -26,15 +25,6 @@ describe("gitlab pipelines", function()
 		}
 	end
 
-	before_each(function()
-		previous_client = package.loaded["atlas.providers.gitlab.client"]
-	end)
-
-	after_each(function()
-		package.loaded["atlas.providers.gitlab.client"] = previous_client
-		package.loaded[module_name] = nil
-	end)
-
 	it("loads downstream pipelines and skips trigger jobs that have none", function()
 		local nodes = {
 			["20"] = pipeline_node(100, "20", "merge_request_event", {
@@ -48,15 +38,12 @@ describe("gitlab pipelines", function()
 			}),
 			["21"] = pipeline_node(101, "21", "parent_pipeline", { job_node(4, "generate", "BUILD", "build") }),
 		}
-		package.loaded[module_name] = nil
-		package.loaded["atlas.providers.gitlab.client"] = {
-			graphql = function(_, variables, done)
-				done({ project = { pipeline = nodes[variables.iid] } }, nil)
-			end,
-		}
-		local api = require(module_name)
+		stub(client, "graphql", function(_, variables, done)
+			done({ project = { pipeline = nodes[variables.iid] } }, nil)
+		end)
 
 		local pipeline
+		---@diagnostic disable-next-line: missing-fields
 		api.fetch_pipeline({ repo_full_name = "group/project" }, { id = "100", iid = "20" }, function(result, err)
 			assert.is_nil(err)
 			pipeline = result

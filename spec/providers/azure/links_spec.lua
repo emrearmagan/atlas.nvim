@@ -1,10 +1,7 @@
-local dependencies = {
-	"atlas.providers.azure.client",
-	"atlas.issues.providers.azure.api.issues",
-	"atlas.pulls.providers.azure.api.mapper",
-}
-local previous = { loaded = {}, preload = {} }
-local api, responses, endpoints
+local client = require("atlas.providers.azure.client")
+local issues_api = require("atlas.issues.providers.azure.api.issues")
+local api = require("atlas.providers.azure.links")
+local responses
 
 local function work_item(id)
 	return {
@@ -16,54 +13,15 @@ end
 
 describe("Azure linked items", function()
 	before_each(function()
-		responses, endpoints = {}, {}
-		local stubs = {
-			["atlas.providers.azure.client"] = {
-				url_encode = require("atlas.core.utils").url_encode,
-				build_query = function(params)
-					return "?$expand=" .. params["$expand"]
-				end,
-				get_cache = function()
-					return nil, false
-				end,
-				set_cache = function() end,
-				request = function(_, endpoint, _, done)
-					table.insert(endpoints, endpoint)
-					done(responses[endpoint], nil)
-				end,
-			},
-			["atlas.issues.providers.azure.api.issues"] = {
-				fetch_by_refs = function(refs, _, done)
-					done(vim.tbl_map(function(ref)
-						return work_item(ref.key)
-					end, refs))
-				end,
-			},
-			["atlas.pulls.providers.azure.api.mapper"] = {
-				to_pull_request = function(raw)
-					return { id = raw.pullRequestId, title = raw.title, link = { html = "https://example.com/pr/17" } }
-				end,
-			},
-		}
-		for name, stub in pairs(stubs) do
-			previous.loaded[name] = package.loaded[name]
-			previous.preload[name] = package.preload[name]
-			package.loaded[name] = nil
-			package.preload[name] = function()
-				return stub
-			end
-		end
-		package.loaded["atlas.providers.azure.links"] = nil
-		api = require("atlas.providers.azure.links")
-	end)
-
-	after_each(function()
-		package.loaded["atlas.providers.azure.links"] = nil
-		for _, name in ipairs(dependencies) do
-			package.loaded[name] = previous.loaded[name]
-			package.preload[name] = previous.preload[name]
-		end
-		previous = { loaded = {}, preload = {} }
+		responses = {}
+		stub(client, "request", function(_, endpoint, _, done)
+			done(responses[endpoint], nil)
+		end)
+		stub(issues_api, "fetch_by_refs", function(refs, _, done)
+			done(vim.tbl_map(function(ref)
+				return work_item(ref.key)
+			end, refs))
+		end)
 	end)
 
 	it("maps work item relations, linked pull requests and hyperlinks", function()
@@ -87,9 +45,16 @@ describe("Azure linked items", function()
 				{ rel = "Hyperlink", url = "https://example.com/spec", attributes = { comment = "Spec" } },
 			},
 		}
-		responses["/project-id/_apis/git/pullrequests/17"] = { pullRequestId = 17, title = "Fix login" }
+		responses["/project-id/_apis/git/pullrequests/17"] = {
+			pullRequestId = 17,
+			title = "Fix login",
+			sourceRefName = "refs/heads/fix-login",
+			targetRefName = "refs/heads/main",
+			repository = { id = "repo-id", name = "repo", project = { id = "project-id", name = "Platform" } },
+		}
 
 		local result
+		---@diagnostic disable-next-line: missing-fields
 		api.fetch("issue", { key = "42" }, nil, function(links, err)
 			assert.is_nil(err)
 			result = links

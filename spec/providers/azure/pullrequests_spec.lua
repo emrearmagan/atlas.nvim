@@ -1,14 +1,4 @@
-local modules = {
-	"atlas.providers.azure.client",
-	"atlas.providers.azure.users",
-	"atlas.providers.azure.repositories",
-	"atlas.pulls.providers.azure.api.mapper",
-	"atlas.pulls.providers.azure.api.pullrequests",
-	"atlas.pulls.providers.azure.api.reviews",
-	"atlas.pulls.providers.azure.api.comments",
-	"atlas.pulls.providers.azure.api.checks",
-	"atlas.pulls.providers.azure.api.changes",
-}
+local client = require("atlas.providers.azure.client")
 local endpoint = "/Platform/_apis/git/repositories/api/pullrequests/1"
 local pr = {
 	id = 1,
@@ -18,38 +8,16 @@ local pr = {
 }
 
 describe("Azure pull request API logic", function()
-	local saved, client
-
-	before_each(function()
-		saved = {}
-		for _, name in ipairs(modules) do
-			saved[name], package.loaded[name] = package.loaded[name], nil
-		end
-		client = {
-			url_encode = require("atlas.core.utils").url_encode,
-			build_query = require(modules[1]).build_query,
-			get_cache = function() end,
-			set_cache = function() end,
-		}
-		package.loaded[modules[1]] = client
-	end)
-
-	after_each(function()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
-	end)
-
 	it("creates fork pull requests with the fork repository as source", function()
 		local requests = {}
-		client.request = function(method, url, payload, done)
+		stub(client, "request", function(method, url, payload, done)
 			requests[#requests + 1] = { url = url, payload = payload }
 			if method == "GET" then
 				done({ id = "fork-id" })
 			else
 				done(nil, "Stop")
 			end
-		end
+		end)
 		require("atlas.pulls.providers.azure.api.pullrequests").create_pr({
 			repo_slug = "Platform/api",
 			head_repo_slug = "Forks/api",
@@ -64,7 +32,7 @@ describe("Azure pull request API logic", function()
 	end)
 
 	it("maps blocking policies to failures and optional policies to warnings", function()
-		client.request = function(_, url, _, done)
+		stub(client, "request", function(_, url, _, done)
 			assert.equal(
 				"/Platform/_apis/policy/evaluations?artifactId=vstfs%3A%2F%2F%2FCodeReview%2FCodeReviewId%2Fproject-id%2F1",
 				url
@@ -77,7 +45,7 @@ describe("Azure pull request API logic", function()
 				}
 			end
 			done({ value = policies }, nil)
-		end
+		end)
 		local result
 		require("atlas.pulls.providers.azure.api.checks").fetch(
 			vim.tbl_extend("force", {}, pr, { project_id = "project-id", merge_status = "conflicts" }),
@@ -92,14 +60,14 @@ describe("Azure pull request API logic", function()
 
 	it("preserves retained reviewers and sends only additions, removals, and edited fields", function()
 		local requests = {}
-		client.request = function(method, url, body, done)
+		stub(client, "request", function(method, url, body, done)
 			requests[#requests + 1] = { method, url, body }
 			if method == "GET" then
 				done({ value = { { id = "keep", vote = 10 }, { id = "remove", vote = 0 } } }, nil)
 			else
 				done({}, nil)
 			end
-		end
+		end)
 		local updated
 		require("atlas.pulls.providers.azure.api.pullrequests").update_pr(vim.deepcopy(pr), {
 			title = "Edited",
@@ -134,11 +102,11 @@ describe("Azure pull request API logic", function()
 
 	it("does not mutate the PR when loading reviewers fails", function()
 		local calls, result = 0, nil
-		client.request = function(method, _, _, done)
+		stub(client, "request", function(method, _, _, done)
 			calls = calls + 1
 			assert.equal("GET", method)
 			done(nil, "Unavailable")
-		end
+		end)
 		require("atlas.pulls.providers.azure.api.pullrequests").update_pr(
 			pr,
 			{ reviewers = {}, title = "Edited" },
@@ -152,12 +120,12 @@ describe("Azure pull request API logic", function()
 
 	it("pins merge requests to the source commit and maps shared completion options", function()
 		local payload
-		client.request = function(method, url, body, done)
+		stub(client, "request", function(method, url, body, done)
 			assert.equal("PATCH", method)
 			assert.equal(endpoint, url)
 			payload = body
 			done({}, nil)
-		end
+		end)
 		require("atlas.pulls.providers.azure.api.pullrequests").merge(
 			pr,
 			{ method = "squash", delete_source_branch = true, subject = "Subject", body = "Body" },

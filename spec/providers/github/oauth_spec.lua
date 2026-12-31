@@ -1,89 +1,34 @@
+local config = require("atlas.config")
+local core = require("atlas.core.oauth")
+
 describe("github oauth", function()
-	local original_vim, original_modules
 	local options, system_calls, oauth_ensure
 
-	local function save_module(name)
-		original_modules[name] = { loaded = package.loaded[name], preload = package.preload[name] }
-		package.loaded[name] = nil
-		package.preload[name] = nil
-	end
-
 	before_each(function()
-		original_vim = vim
-		original_modules = {}
-		for _, name in ipairs({
-			"atlas.providers.github.oauth",
-			"atlas.providers.github.client",
-			"atlas.config",
-			"atlas.core.oauth",
-			"atlas.core.logger",
-		}) do
-			save_module(name)
-		end
-
 		options = { auth_method = "oauth", hostname = "ghe.test", oauth = { client_id = "client-123" } }
 		system_calls = {}
 		oauth_ensure = function(callback)
 			callback("oauth-token")
 		end
 
-		_G.vim = vim.tbl_extend("force", vim, {
-			tbl_contains = function(list, value)
-				for _, item in ipairs(list) do
-					if item == value then
-						return true
-					end
-				end
-				return false
-			end,
-			json = {
-				encode = vim.json and vim.json.encode or function() end,
-				decode = function()
-					return { login = "demo" }
-				end,
-			},
-			fn = vim.tbl_extend("force", vim.fn, {
-				executable = function()
-					return 1
-				end,
-			}),
-			system = function(cmd, opts, on_exit)
-				table.insert(system_calls, { cmd = cmd, opts = opts, on_exit = on_exit })
-				return { pid = #system_calls, kill = function() end }
-			end,
-		})
+		stub(vim.fn, "executable", 1)
+		stub(vim, "system", function(cmd, opts, on_exit)
+			table.insert(system_calls, { cmd = cmd, opts = opts, on_exit = on_exit })
+			return { pid = #system_calls, kill = function() end }
+		end)
 
-		package.loaded["atlas.config"] = {
-			provider_options = function(id)
-				if id == "github" then
-					return options
-				end
-				return nil
-			end,
-		}
-		package.loaded["atlas.core.logger"] = {
-			loginfo = function() end,
-			logwarn = function() end,
-			logerror = function() end,
-		}
-		package.loaded["atlas.core.oauth"] = {
-			login = function(_, _, callback)
-				callback(nil, "Not Found")
-			end,
-			ensure = function(_, callback)
-				return oauth_ensure(callback)
-			end,
-			load = function() end,
-			clear = function() end,
-		}
-	end)
-
-	after_each(function()
-		_G.vim = original_vim
-		for name, saved in pairs(original_modules) do
-			package.loaded[name] = saved.loaded
-			package.preload[name] = saved.preload
-		end
+		stub(config, "provider_options", function(id)
+			if id == "github" then
+				return options
+			end
+			return nil
+		end)
+		stub(core, "login", function(_, _, callback)
+			callback(nil, "Not Found")
+		end)
+		stub(core, "ensure", function(_, callback)
+			return oauth_ensure(callback)
+		end)
 	end)
 
 	it("builds endpoints from the configured host", function()
@@ -136,6 +81,7 @@ describe("github oauth", function()
 		assert.equal("ghe.test", system_calls[1].opts.env.GH_HOST)
 
 		system_calls[1].on_exit({ code = 0, stdout = '{"login":"demo"}' })
+		vim.wait(0)
 		assert.same({ login = "demo" }, result)
 		assert.is_nil(err)
 	end)
@@ -161,6 +107,7 @@ describe("github oauth", function()
 		client.gh({ "api", "user" }, function(_, request_err)
 			err = request_err
 		end)
+		vim.wait(0)
 
 		assert.equal(0, #system_calls)
 		assert.equal("Not signed in to github. Run :Atlas auth github", err)

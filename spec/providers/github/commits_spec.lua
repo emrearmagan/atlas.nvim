@@ -1,9 +1,5 @@
-local github_client = require("spec.support.github_client_stub")
-
-local function fresh_module()
-	package.loaded["atlas.pulls.providers.github.api.changes"] = nil
-	return require("atlas.pulls.providers.github.api.changes")
-end
+local client = require("atlas.providers.github.client")
+local api = require("atlas.pulls.providers.github.api.changes")
 
 local function commit_page(commits)
 	local nodes = {}
@@ -14,32 +10,24 @@ local function commit_page(commits)
 end
 
 describe("github pulls.fetch_commits", function()
-	after_each(function()
-		github_client.uninstall()
-		package.loaded["atlas.pulls.providers.github.api.changes"] = nil
-	end)
-
 	it("keeps full messages and newest-first order across all commit pages", function()
-		github_client.install({
-			gh = function(args, callback)
-				assert.is_truthy(table.concat(args, " "):find("--paginate", 1, true))
-				assert.is_truthy(table.concat(args, " "):find("--slurp", 1, true))
-				callback({
-					commit_page({
-						{
-							oid = "abc123def456",
-							messageHeadline = "Fix bug",
-							messageBody = "This explains why the fix is needed.\nSecond body line.",
-							authors = { nodes = { { name = "Alice", user = { login = "alice" } } } },
-							authoredDate = "2024-01-02T03:04:05Z",
-						},
-						{ oid = "def456", messageHeadline = "Headline only", messageBody = "" },
-					}),
-					commit_page({ { oid = "ghi789", messageHeadline = "", messageBody = "Body only" } }),
-				}, nil)
-			end,
-		})
-		local api = fresh_module()
+		stub(client, "gh", function(args, callback)
+			assert.is_truthy(table.concat(args, " "):find("--paginate", 1, true))
+			assert.is_truthy(table.concat(args, " "):find("--slurp", 1, true))
+			callback({
+				commit_page({
+					{
+						oid = "abc123def456",
+						messageHeadline = "Fix bug",
+						messageBody = "This explains why the fix is needed.\nSecond body line.",
+						authors = { nodes = { { name = "Alice", user = { login = "alice" } } } },
+						authoredDate = "2024-01-02T03:04:05Z",
+					},
+					{ oid = "def456", messageHeadline = "Headline only", messageBody = "" },
+				}),
+				commit_page({ { oid = "ghi789", messageHeadline = "", messageBody = "Body only" } }),
+			}, nil)
+		end)
 
 		local pr = { id = 42, repo_full_name = "owner/repo", repo = { owner = "owner", repo_name = "repo" } }
 		local commits
