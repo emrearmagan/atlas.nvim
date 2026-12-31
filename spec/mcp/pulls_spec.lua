@@ -1,3 +1,4 @@
+local diff = require("atlas.pulls.diff")
 local tools = require("atlas.mcp.tools")
 local utils = require("atlas.mcp.tools.utils")
 
@@ -9,7 +10,7 @@ for _, tool in ipairs(tools) do
 end
 
 describe("atlas_pulls_comment", function()
-	local saved, provider, added, refreshed
+	local provider, added, refreshed
 
 	---@param args table
 	---@return any value
@@ -23,10 +24,6 @@ describe("atlas_pulls_comment", function()
 	end
 
 	before_each(function()
-		saved = {
-			target = utils.target,
-			diff_module = package.loaded["atlas.pulls.diff"],
-		}
 		added, refreshed = nil, nil
 		provider = {
 			name = "GitHub",
@@ -57,20 +54,12 @@ describe("atlas_pulls_comment", function()
 				},
 			},
 		}
-		---@diagnostic disable-next-line: duplicate-set-field
-		utils.target = function(_, _, _, done)
+		stub(utils, "target", function(_, _, _, done)
 			done({ provider = "github", id = "7", repo_full_name = "owner/repo" }, provider)
-		end
-		package.loaded["atlas.pulls.diff"] = {
-			refresh = function(changed)
-				refreshed = changed
-			end,
-		}
-	end)
-
-	after_each(function()
-		utils.target = saved.target
-		package.loaded["atlas.pulls.diff"] = saved.diff_module
+		end)
+		stub(diff, "refresh", function(changed)
+			refreshed = changed
+		end)
 	end)
 
 	it("adds a suggestion to the pending review", function()

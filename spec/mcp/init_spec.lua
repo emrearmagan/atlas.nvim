@@ -1,12 +1,12 @@
 local mcp = require("atlas.mcp")
 local tools = require("atlas.mcp.tools")
 
----@param message any
+---@param line string
 ---@return table|nil
-local function send(message)
+local function send(line)
 	local reply
-	mcp.handle(message, function(response)
-		reply = response
+	mcp.handle(line, function(response)
+		reply = vim.json.decode(response)
 	end, { cwd = "/repo" })
 	return reply
 end
@@ -15,29 +15,10 @@ end
 ---@param params table|nil
 ---@return table
 local function request(method, params)
-	return assert(send({ jsonrpc = "2.0", id = 1, method = method, params = params }))
+	return assert(send(vim.json.encode({ jsonrpc = "2.0", id = 1, method = method, params = params })))
 end
 
 describe("mcp", function()
-	local json
-
-	before_each(function()
-		json = vim.json
-		-- Messages stay tables, so the specs need no JSON parser.
-		vim.json = {
-			encode = function(value)
-				return value
-			end,
-			decode = function(value)
-				return value
-			end,
-		}
-	end)
-
-	after_each(function()
-		vim.json = json
-	end)
-
 	describe("initialize", function()
 		it("keeps a protocol version it supports", function()
 			local result = request("initialize", { protocolVersion = "2025-06-18" }).result
@@ -88,7 +69,7 @@ describe("mcp", function()
 				on_done({ id = args.id, cwd = context.cwd })
 			end
 			local result = request("tools/call", { name = "atlas_test", arguments = { id = 7 } }).result
-			assert.same({ { type = "text", text = { id = 7, cwd = "/repo" } } }, result.content)
+			assert.same({ id = 7, cwd = "/repo" }, vim.json.decode(result.content[1].text))
 		end)
 
 		it("returns a tool's error as a tool error", function()
@@ -113,7 +94,7 @@ describe("mcp", function()
 	end)
 
 	it("doesn't answer notifications", function()
-		assert.is_nil(send({ jsonrpc = "2.0", method = "notifications/initialized" }))
+		assert.is_nil(send(vim.json.encode({ jsonrpc = "2.0", method = "notifications/initialized" })))
 	end)
 
 	it("rejects unknown methods", function()
