@@ -168,6 +168,7 @@ function M.render(renderer, file, session)
 
 	-- CodeDiff's own gutter signs already mark the changes.
 	local show_signs = not renderer.options.overlay
+		and not renderer.left.win
 		and not file.binary
 		and type(codediff_config.options.diff.gutter_signs) ~= "table"
 	local hunks = show_signs and to_hunks(changes) or {}

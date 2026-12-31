@@ -519,7 +519,7 @@ pulls = {
     -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
     open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
     comment_display = "virtual_lines", -- "virtual_lines" or compact "virtual_text" hints.
-    overlay = true, -- Diff colors and removed lines.
+    overlay = true, -- Diff colors and removed lines in the inline layout. Side-by-side always shows them.
     signs = {
       comment = "┃", -- Lines with comments or notes.
       changed = "»", -- Lines changed by other commits.

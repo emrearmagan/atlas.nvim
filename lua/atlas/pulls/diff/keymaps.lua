@@ -121,9 +121,12 @@ function M.setup(viewer)
 	add(shared_items, "pulls.review.view.toggle_comments", 45, function()
 		viewer:toggle_comments()
 	end)
-	add(shared_items, "pulls.review.view.toggle_overlay", 46, function()
-		viewer.renderer:toggle_overlay()
-	end)
+	local renderer = viewer.renderer
+	if renderer.toggle_overlay then
+		add(shared_items, "pulls.review.view.toggle_overlay", 46, function()
+			renderer:toggle_overlay()
+		end)
+	end
 
 	local edit_items = {}
 	if editing then

@@ -1,6 +1,5 @@
 local diff = require("atlas.core.git.diff")
 local annotation_ui = require("atlas.pulls.diff.ui.annotations")
-local signs = require("atlas.pulls.diff.ui.signs")
 
 local M = {}
 local namespace = vim.api.nvim_create_namespace("atlas.diff.diffview.annotations")
@@ -24,9 +23,14 @@ function M.render(renderer)
 		return
 	end
 
+	local items = annotation_ui.for_file(renderer.session, file)
+	if #items == 0 then
+		return
+	end
+
 	local layout = renderer.diffview.cur_layout
 	local panes = {}
-	-- Diffview shares its empty buffer, so skip missing or binary sides.
+	-- Diffview shares its empty buffer, so don't put cards on missing or binary sides.
 	if layout.a and not layout.a.file.nulled and not layout.a.file.binary then
 		panes.LEFT = renderer.left
 	end
@@ -34,22 +38,13 @@ function M.render(renderer)
 		panes.RIGHT = renderer.right
 	end
 
-	local placed = {}
-	for side, pane in pairs(panes) do
-		renderer.annotations[pane.buf] = {}
-		placed[pane.buf] = {}
-		if not renderer.options.overlay then
-			signs.render(namespace, pane.buf, side, renderer.hunks)
-		end
-	end
-
-	local items = annotation_ui.for_file(renderer.session, file)
-	if #items == 0 then
-		return
-	end
-
 	local expanded = renderer.options.comment_display == "virtual_lines"
 	local options = annotation_ui.comment_options(renderer.expanded_threads)
+	local placed = {}
+	for _, pane in pairs(panes) do
+		renderer.annotations[pane.buf] = {}
+		placed[pane.buf] = {}
+	end
 
 	for _, item in ipairs(items) do
 		local pane = panes[item.side]

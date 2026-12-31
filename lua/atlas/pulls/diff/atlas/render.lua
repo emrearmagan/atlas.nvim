@@ -1,4 +1,3 @@
-local highlights = require("atlas.ui.highlights")
 local signs = require("atlas.pulls.diff.ui.signs")
 
 local M = {}
@@ -171,33 +170,18 @@ local function render_side_by_side(renderer, binary)
 	end
 end
 
--- Marks the changes in the sign column while the overlay is off, and colors them while it's on.
+-- Inline only: marks the changes in the sign column while the overlay is off, and colors them while it's on.
 ---@param renderer AtlasDiffNativeRenderer
 ---@param document AtlasDiffDocument
 function M.draw_changes(renderer, document)
-	local buf, status = renderer.right.buf, document.file.status
-	vim.api.nvim_buf_clear_namespace(renderer.left.buf, namespace, 0, -1)
-	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
-	if renderer.left.win then
-		-- Vim's diff mode colors side-by-side itself, so those colors get switched off instead.
-		-- DiffDelete is left alone, it only colors the filler lines.
-		local diff_groups = { "DiffAdd", "DiffChange", "DiffText" }
-		for _, pane in ipairs({ renderer.left, renderer.right }) do
-			highlights.show_in_window(pane.win, diff_groups, renderer.options.overlay)
-		end
-	end
-	if document.binary then
+	if renderer.left.win or document.binary then
 		return
 	end
 
+	local buf, status = renderer.right.buf, document.file.status
+	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
 	if not renderer.options.overlay then
-		if renderer.left.win then
-			signs.render(namespace, renderer.left.buf, "LEFT", document.hunks)
-		end
 		signs.render(namespace, buf, "RIGHT", document.hunks, status)
-		return
-	end
-	if renderer.left.win then
 		return
 	end
 

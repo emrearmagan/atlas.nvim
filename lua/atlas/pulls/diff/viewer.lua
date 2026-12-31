@@ -49,7 +49,7 @@ local renderers = {
 ---@field get_selection fun(self: AtlasDiffRenderer): AtlasDiffSelection|nil, string|nil
 ---@field navigate_annotation fun(self: AtlasDiffRenderer, direction: 1|-1, kind: AtlasDiffAnnotationKind, from_edge?: boolean): boolean
 ---@field resize fun(self: AtlasDiffRenderer)
----@field toggle_overlay fun(self: AtlasDiffRenderer)
+---@field toggle_overlay (fun(self: AtlasDiffRenderer))|nil Diffview always shows two panes, so it has none.
 ---@field setup_keymaps fun(self: AtlasDiffRenderer, viewer: AtlasDiffViewer, groups: AtlasDiffKeymapGroup[])
 ---@field dispose fun(self: AtlasDiffRenderer)
 

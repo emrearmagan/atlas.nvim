@@ -28,7 +28,7 @@ local inline_namespace = vim.api.nvim_create_namespace("codediff-inline")
 local Renderer = {}
 Renderer.__index = Renderer
 
--- CodeDiff's own diff colors which are hidden, when the overlay is off.
+-- CodeDiff's own diff colors which are hidden, when the overlay is off in a single pane.
 local highlight_groups = {
 	"CodeDiffLineInsert",
 	"CodeDiffLineDelete",
@@ -50,9 +50,10 @@ end
 
 ---@param renderer AtlasDiffRenderer
 local function show_colors(renderer)
+	local shown = renderer.options.overlay or renderer.left.win ~= nil
 	for _, pane in ipairs({ renderer.left, renderer.right }) do
 		if pane.win then
-			highlights.show_in_window(pane.win, highlight_groups, renderer.options.overlay)
+			highlights.show_in_window(pane.win, highlight_groups, shown)
 		end
 	end
 end
@@ -518,6 +519,9 @@ function Renderer:toggle_layout()
 end
 
 function Renderer:toggle_overlay()
+	if self.left.win then
+		return
+	end
 	self.options.overlay = not self.options.overlay
 	if self.options.overlay then
 		show_colors(self)

@@ -460,6 +460,9 @@ function Renderer:toggle_layout()
 end
 
 function Renderer:toggle_overlay()
+	if self.left.win then
+		return
+	end
 	self.options.overlay = not self.options.overlay
 	if self.document then
 		render.draw_changes(self, self.document)
