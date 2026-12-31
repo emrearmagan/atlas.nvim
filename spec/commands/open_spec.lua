@@ -26,7 +26,7 @@ describe("commands.open", function()
 		pull_result, pull_error = nil, "Pull request not found"
 		issue_result, issue_error = nil, "Issue not found"
 		branch_pulls = {}
-		config.options = { providers = { github = {} } }
+		config.options.providers = { github = {} }
 
 		search_view = spy.on(pulls, "search_view")
 		stub(pulls.capabilities.core, "fetch_pullrequests", function(_, _, done)
@@ -128,7 +128,7 @@ describe("commands.open", function()
 	end)
 
 	it("reports a provider that is not configured", function()
-		config.options = { providers = {} }
+		config.options.providers = {}
 
 		command.open("https://github.com/owner/repo/pull/42")
 		command.open("#42")
