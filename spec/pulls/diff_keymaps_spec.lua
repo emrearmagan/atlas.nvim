@@ -3,26 +3,14 @@ local help = require("atlas.ui.popups.help")
 local diff_keymaps = require("atlas.pulls.diff.keymaps")
 
 describe("pulls.diff.keymaps", function()
-	local original_resolve, original_custom_items, original_register
-
 	before_each(function()
-		original_resolve = resolver.resolve
-		original_custom_items = resolver.custom_items
-		original_register = help.register
-
-		resolver.resolve = function(action)
+		stub(resolver, "resolve", function(action)
 			return { key = { action }, desc = action }
-		end
-		resolver.custom_items = function()
+		end)
+		stub(resolver, "custom_items", function()
 			return {}
-		end
-		help.register = function() end
-	end)
-
-	after_each(function()
-		resolver.resolve = original_resolve
-		resolver.custom_items = original_custom_items
-		help.register = original_register
+		end)
+		stub(help, "register")
 	end)
 
 	---@param supports_pending_reviews boolean
