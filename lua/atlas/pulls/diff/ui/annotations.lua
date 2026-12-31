@@ -141,6 +141,10 @@ end
 ---@param position fun(line: integer): { from: integer|nil, to: integer|nil }
 ---@return AtlasDiffSelection|nil, string|nil
 function M.selection(renderer, file, side, lines, position)
+	if file.status == "unchanged" then
+		return nil, "Unchanged files do not have review lines"
+	end
+
 	local first = vim.api.nvim_win_get_cursor(0)[1]
 	local last = first
 	local mode = vim.fn.mode()

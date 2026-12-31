@@ -167,6 +167,9 @@ M.add_comment = {
 	label = "Add comment",
 	icon = icons.get("comment"),
 	is_available = function(context)
+		if context.file and context.file.status == "unchanged" then
+			return false, "Unchanged files can't have comments"
+		end
 		local selection = context.selection
 		if context.suggestion and selection and selection.side ~= "RIGHT" then
 			return false, "Suggestions are only available on the new side of the diff"
@@ -195,7 +198,8 @@ M.add_note = {
 		end
 		local file = context.file
 		if file then
-			return file.status ~= "deleted" and not file.binary, "Notes are unavailable on deleted or binary files"
+			return file.status ~= "deleted" and file.status ~= "unchanged" and not file.binary,
+				"Notes are unavailable on deleted, unchanged or binary files"
 		end
 		local selection = context.selection
 		return selection ~= nil and selection.side == "RIGHT" and selection.inline.to ~= nil,

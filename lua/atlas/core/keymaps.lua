@@ -71,6 +71,7 @@ local config = require("atlas.config")
 ---@field next_unreviewed_file? AtlasKeymapValue
 ---@field prev_unreviewed_file? AtlasKeymapValue
 ---@field toggle_commits? AtlasKeymapValue
+---@field toggle_all_files? AtlasKeymapValue
 ---@field next_commit? AtlasKeymapValue
 ---@field prev_commit? AtlasKeymapValue
 
@@ -288,6 +289,7 @@ local config = require("atlas.config")
 ---| "pulls.review.explorer.next_unreviewed_file"
 ---| "pulls.review.explorer.prev_unreviewed_file"
 ---| "pulls.review.explorer.toggle_commits"
+---| "pulls.review.explorer.toggle_all_files"
 ---| "pulls.review.explorer.next_commit"
 ---| "pulls.review.explorer.prev_commit"
 ---| "pulls.review.panel.toggle_panel"
@@ -436,6 +438,7 @@ local descriptions = {
 				next_unreviewed_file = { desc = "Next unreviewed file", label = "next unreviewed" },
 				prev_unreviewed_file = { desc = "Previous unreviewed file", label = "previous unreviewed" },
 				toggle_commits = { desc = "Toggle commits", label = "commits" },
+				toggle_all_files = { desc = "Toggle all files", label = "all files" },
 				next_commit = { desc = "Next commit", label = "next commit" },
 				prev_commit = { desc = "Previous commit", label = "previous commit" },
 			},
