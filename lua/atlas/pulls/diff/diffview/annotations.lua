@@ -1,5 +1,6 @@
 local diff = require("atlas.core.git.diff")
 local annotation_ui = require("atlas.pulls.diff.ui.annotations")
+local signs = require("atlas.pulls.diff.ui.signs")
 
 local M = {}
 local namespace = vim.api.nvim_create_namespace("atlas.diff.diffview.annotations")
@@ -81,7 +82,7 @@ function M.render(renderer)
 	end
 
 	for side, pane in pairs(panes) do
-		annotation_ui.draw_signs(namespace, pane.buf, renderer.annotations[pane.buf])
+		signs.annotations(namespace, pane.buf, renderer.annotations[pane.buf])
 
 		for line, entries in pairs(placed[pane.buf]) do
 			if expanded then

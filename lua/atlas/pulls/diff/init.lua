@@ -16,12 +16,12 @@ local M = {}
 vim.api.nvim_create_autocmd("VimLeavePre", {
 	group = vim.api.nvim_create_augroup("AtlasDiffWorktrees", { clear = true }),
 	callback = function()
-		worktree.shutdown()
+		worktree.shutdown(config.options.pulls.worktree)
 	end,
 })
 
 local function prune()
-	worktree.prune()
+	worktree.prune(config.options.pulls.worktree)
 	checkout.prune()
 	reviewed_store.prune()
 end
@@ -79,16 +79,6 @@ local function start_loading(message, context, on_done)
 	local options = vim.deepcopy(config.options.pulls.diff)
 	---@cast options AtlasPullsDiffConfig
 	options.open_cmd = config.diff_command()
-	if context.edit then
-		-- Edit mode compares its two sections with different bases, which Diffview can't show so fall back to AtlasDiff.
-		if options.open_cmd == "DiffviewOpen" then
-			options.open_cmd = "AtlasDiff"
-		end
-
-		-- Comments could still be usefull in edit mode, so they are still shown but as virtual text.
-		options.comment_display = "virtual_text"
-	end
-
 	context.command = options.open_cmd
 
 	local label = context.kind == "pr" and string.format("%s #%s", context.repo, context.pr_id)
@@ -155,18 +145,45 @@ local function start_loading(message, context, on_done)
 	return view, requests, fail, on_prepared
 end
 
+---@param provider PullsProvider
+---@param ref { provider: AtlasProviderId, repo_full_name: string, id: string|number }
+---@param head string|nil Wait until the PR is at this commit.
+---@param on_done fun(pr: PullRequest|nil, err: string|nil)
+---@return { cancel: fun() }
+local function fetch_pr(provider, ref, head, on_done)
+	local scope = request_scope.new()
+	local tries = 0
+	local function fetch()
+		tries = tries + 1
+		scope.run(function(done)
+			return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = true }, done)
+		end, function(pulls, err)
+			local pr = pulls and pulls[1]
+			if pr and head and not vim.startswith(head, pr.source.commit_hash) and tries < 10 then
+				vim.defer_fn(fetch, 1000)
+				return
+			end
+			on_done(pr, err)
+		end)
+	end
+	fetch()
+	return scope
+end
+
 -- Accepts a PR reference: provider ID, repository name and PR ID.
 ---@param ref { provider: AtlasProviderId, repo_full_name: string, id: string|number }
 ---@param opts? {
 --- root?: string,
 --- path?: string, -- File to show first, relative to the repository.
 --- line?: integer, -- Line to put the cursor on in that file.
+--- head?: string, -- Wait until the PR is at this commit, e.g. right after a push.
 ---}
 ---@param on_done (fun(err: string|nil))|nil
 function M.open_pr(ref, opts, on_done)
 	opts = opts or {}
 	local cwd = opts.root or git.default_cwd()
-	local view, requests, fail, on_prepared = start_loading("Loading pull request...", {
+	local loading_message = opts.head and "Waiting for the PR to update..." or "Loading pull request..."
+	local view, requests, fail, on_prepared = start_loading(loading_message, {
 		kind = "pr",
 		provider = ref.provider,
 		repo = ref.repo_full_name,
@@ -188,9 +205,8 @@ function M.open_pr(ref, opts, on_done)
 	---@cast provider PullsProvider
 
 	requests.run(function(done)
-		return provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = true }, done)
-	end, function(pulls, err)
-		local pr = pulls and pulls[1]
+		return fetch_pr(provider, ref, opts.head, done)
+	end, function(pr, err)
 		if not pr then
 			fail("Unable to load pull request", err)
 			return
@@ -312,7 +328,7 @@ function M.open_range(opts, on_done)
 end
 
 -- Accepts a revision to compare with the working tree and an optional repository path.
----@param opts { base?: string, root?: string, edit?: AtlasDiffSession }
+---@param opts { base?: string, root?: string }
 ---@param on_done (fun(err: string|nil))|nil
 function M.open_worktree(opts, on_done)
 	local cwd = opts.root or git.default_cwd()
@@ -321,7 +337,6 @@ function M.open_worktree(opts, on_done)
 		kind = "worktree",
 		root = cwd,
 		base = ref,
-		edit = opts.edit ~= nil,
 	}, on_done)
 
 	requests.run(function(done)
@@ -343,13 +358,10 @@ function M.open_worktree(opts, on_done)
 			requests.run(function(done)
 				return load_branch(root, "HEAD", done)
 			end, function(branch)
-				local edit = opts.edit
 				on_prepared(root, base, nil, {
 					kind = "worktree",
 					base = opts.base,
 					branch = branch,
-					edit = edit,
-					pr = edit and edit.source.pr,
 				})
 			end)
 		end)
@@ -357,16 +369,17 @@ function M.open_worktree(opts, on_done)
 end
 
 ---@param session AtlasDiffSession
-function M.reopen(session)
+---@param head string|nil Wait until the PR is at this commit.
+function M.reopen(session, head)
 	local source = session.source
 	local root = session.range.root
 	if source.kind == "pr" then
 		local pr = source.pr
-		M.open_pr(pr, { root = root })
+		M.open_pr(pr, { root = root, head = head })
 		return
 	end
 	if source.kind == "worktree" then
-		M.open_worktree({ base = source.base, root = root, edit = source.edit })
+		M.open_worktree({ base = source.base, root = root })
 		return
 	end
 

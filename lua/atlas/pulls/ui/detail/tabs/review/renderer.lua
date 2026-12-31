@@ -71,7 +71,7 @@ local function emit_comments(lines, spans, line_map, nodes, width)
 			reply = action_key("ui.comments.reply"),
 			edit = action_key("ui.comments.edit"),
 			delete = action_key("ui.delete"),
-			add_task = tasks and tasks.add_task and action_key("pulls.review.add_task") or nil,
+			add_task = tasks and tasks.add_task and action_key("ui.comments.add_task") or nil,
 			react = can_react and action_key("ui.comments.react") or nil,
 			toggle_resolved = action_key("ui.comments.toggle_resolved"),
 		},

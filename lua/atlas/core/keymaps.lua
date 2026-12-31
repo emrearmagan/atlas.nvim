@@ -46,6 +46,7 @@ local config = require("atlas.config")
 ---@field react? AtlasKeymapValue
 ---@field toggle_resolved? AtlasKeymapValue
 ---@field apply_suggestion? AtlasKeymapValue
+---@field add_task? AtlasKeymapValue
 ---@field upvote? AtlasKeymapValue
 
 ---@class AtlasUINotificationKeymaps
@@ -60,62 +61,58 @@ local config = require("atlas.config")
 ---@field toggle? AtlasKeymapValue
 ---@field close? AtlasKeymapValue
 
----@class AtlasPullsReviewViewKeymaps
----@field external_help? AtlasKeymapValue
----@field toggle_review_panel? AtlasKeymapValue
----@field toggle_detail_panel? AtlasKeymapValue
----@field toggle_comments? AtlasKeymapValue
----@field toggle_overlay? AtlasKeymapValue
----@field toggle_edit? AtlasKeymapValue
-
 ---@class AtlasPullsReviewExplorerKeymaps
----@field toggle_commits? AtlasKeymapValue
----@field next_unreviewed_file? AtlasKeymapValue
----@field prev_unreviewed_file? AtlasKeymapValue
----@field find_file? AtlasKeymapValue
-
----@class AtlasPullsReviewPanelKeymaps
----@field cycle_filter? AtlasKeymapValue
-
----@class AtlasPullsReviewAtlasKeymaps
----@field next_file? AtlasKeymapValue
----@field prev_file? AtlasKeymapValue
 ---@field toggle_explorer? AtlasKeymapValue
 ---@field focus_explorer? AtlasKeymapValue
----@field open_file? AtlasKeymapValue
----@field discard_changes? AtlasKeymapValue
 ---@field toggle_view_mode? AtlasKeymapValue
----@field next_hunk? AtlasKeymapValue
----@field prev_hunk? AtlasKeymapValue
----@field toggle_layout? AtlasKeymapValue
----@field toggle_compact? AtlasKeymapValue
-
----@class AtlasPullsReviewKeymaps
----@field show_details? AtlasKeymapValue
----@field toggle_file_reviewed? AtlasKeymapValue
----@field next_comment? AtlasKeymapValue
----@field prev_comment? AtlasKeymapValue
----@field next_unresolved? AtlasKeymapValue
----@field prev_unresolved? AtlasKeymapValue
----@field next_note? AtlasKeymapValue
----@field prev_note? AtlasKeymapValue
+---@field find_file? AtlasKeymapValue
+---@field next_file? AtlasKeymapValue
+---@field prev_file? AtlasKeymapValue
+---@field next_unreviewed_file? AtlasKeymapValue
+---@field prev_unreviewed_file? AtlasKeymapValue
+---@field toggle_commits? AtlasKeymapValue
 ---@field next_commit? AtlasKeymapValue
 ---@field prev_commit? AtlasKeymapValue
+
+---@class AtlasPullsReviewWorktreeKeymaps
+---@field commit_changes? AtlasKeymapValue
+---@field suggest_changes? AtlasKeymapValue
+---@field discard_changes? AtlasKeymapValue
+
+---@class AtlasPullsReviewPanelKeymaps
+---@field toggle_panel? AtlasKeymapValue
+---@field cycle_filter? AtlasKeymapValue
+
+---@class AtlasPullsReviewKeymaps
+---@field open_actions? AtlasKeymapValue
+---@field open_thread? AtlasKeymapValue
 ---@field add_comment? AtlasKeymapValue
 ---@field submit_comment? AtlasKeymapValue
 ---@field add_suggestion? AtlasKeymapValue
 ---@field submit_suggestion? AtlasKeymapValue
 ---@field add_note? AtlasKeymapValue
----@field note_type? AtlasKeymapValue
+---@field next_thread? AtlasKeymapValue
+---@field prev_thread? AtlasKeymapValue
+---@field next_unresolved? AtlasKeymapValue
+---@field prev_unresolved? AtlasKeymapValue
+---@field next_note? AtlasKeymapValue
+---@field prev_note? AtlasKeymapValue
+---@field next_hunk? AtlasKeymapValue
+---@field prev_hunk? AtlasKeymapValue
+---@field toggle_file_reviewed? AtlasKeymapValue
 ---@field approve? AtlasKeymapValue
 ---@field request_changes? AtlasKeymapValue
 ---@field submit_review? AtlasKeymapValue
----@field add_task? AtlasKeymapValue
----@field comment_templates? AtlasKeymapValue
----@field view? AtlasPullsReviewViewKeymaps
+---@field toggle_detail_panel? AtlasKeymapValue
+---@field toggle_comments? AtlasKeymapValue
+---@field toggle_overlay? AtlasKeymapValue
+---@field external_help? AtlasKeymapValue
+---@field toggle_layout? AtlasKeymapValue
+---@field toggle_compact? AtlasKeymapValue
+---@field open_file? AtlasKeymapValue
 ---@field explorer? AtlasPullsReviewExplorerKeymaps
 ---@field panel? AtlasPullsReviewPanelKeymaps
----@field atlas? AtlasPullsReviewAtlasKeymaps
+---@field worktree? AtlasPullsReviewWorktreeKeymaps
 
 ---@class AtlasPullsFilterKeymaps
 ---@field open? AtlasKeymapValue
@@ -183,6 +180,7 @@ local config = require("atlas.config")
 ---@field issue_type? AtlasKeymapValue
 ---@field fields? AtlasKeymapValue
 ---@field templates? AtlasKeymapValue
+---@field note_type? AtlasKeymapValue
 ---@field delete_template? AtlasKeymapValue
 ---@field paste_image? AtlasKeymapValue
 ---@field complete? AtlasKeymapValue
@@ -212,6 +210,7 @@ local config = require("atlas.config")
 ---| "ui.comments.react"
 ---| "ui.comments.toggle_resolved"
 ---| "ui.comments.apply_suggestion"
+---| "ui.comments.add_task"
 ---| "ui.comments.upvote"
 ---| "ui.toggle_panel"
 ---| "ui.cycle_layout"
@@ -254,49 +253,48 @@ local config = require("atlas.config")
 ---| "pulls.pipelines.toggle_raw_logs"
 ---| "pulls.pipelines.toggle_auto_refresh"
 ---| "pulls.pipelines.toggle_config"
----| "pulls.review.view.external_help"
----| "pulls.review.view.toggle_review_panel"
----| "pulls.review.view.toggle_detail_panel"
----| "pulls.review.view.toggle_comments"
----| "pulls.review.view.toggle_overlay"
----| "pulls.review.view.toggle_edit"
----| "pulls.review.explorer.toggle_commits"
----| "pulls.review.explorer.next_unreviewed_file"
----| "pulls.review.explorer.prev_unreviewed_file"
----| "pulls.review.explorer.find_file"
----| "pulls.review.panel.cycle_filter"
----| "pulls.review.atlas.next_file"
----| "pulls.review.atlas.prev_file"
----| "pulls.review.atlas.toggle_explorer"
----| "pulls.review.atlas.focus_explorer"
----| "pulls.review.atlas.open_file"
----| "pulls.review.atlas.discard_changes"
----| "pulls.review.atlas.toggle_view_mode"
----| "pulls.review.atlas.next_hunk"
----| "pulls.review.atlas.prev_hunk"
----| "pulls.review.atlas.toggle_layout"
----| "pulls.review.atlas.toggle_compact"
----| "pulls.review.show_details"
----| "pulls.review.toggle_file_reviewed"
----| "pulls.review.next_comment"
----| "pulls.review.prev_comment"
----| "pulls.review.next_unresolved"
----| "pulls.review.prev_unresolved"
----| "pulls.review.next_note"
----| "pulls.review.prev_note"
----| "pulls.review.next_commit"
----| "pulls.review.prev_commit"
+---| "pulls.review.open_actions"
+---| "pulls.review.open_thread"
 ---| "pulls.review.add_comment"
 ---| "pulls.review.submit_comment"
 ---| "pulls.review.add_suggestion"
 ---| "pulls.review.submit_suggestion"
 ---| "pulls.review.add_note"
----| "pulls.review.note_type"
+---| "pulls.review.next_thread"
+---| "pulls.review.prev_thread"
+---| "pulls.review.next_unresolved"
+---| "pulls.review.prev_unresolved"
+---| "pulls.review.next_note"
+---| "pulls.review.prev_note"
+---| "pulls.review.next_hunk"
+---| "pulls.review.prev_hunk"
+---| "pulls.review.toggle_file_reviewed"
 ---| "pulls.review.approve"
 ---| "pulls.review.request_changes"
 ---| "pulls.review.submit_review"
----| "pulls.review.add_task"
----| "pulls.review.comment_templates"
+---| "pulls.review.toggle_detail_panel"
+---| "pulls.review.toggle_comments"
+---| "pulls.review.toggle_overlay"
+---| "pulls.review.external_help"
+---| "pulls.review.toggle_layout"
+---| "pulls.review.toggle_compact"
+---| "pulls.review.open_file"
+---| "pulls.review.explorer.toggle_explorer"
+---| "pulls.review.explorer.focus_explorer"
+---| "pulls.review.explorer.toggle_view_mode"
+---| "pulls.review.explorer.find_file"
+---| "pulls.review.explorer.next_file"
+---| "pulls.review.explorer.prev_file"
+---| "pulls.review.explorer.next_unreviewed_file"
+---| "pulls.review.explorer.prev_unreviewed_file"
+---| "pulls.review.explorer.toggle_commits"
+---| "pulls.review.explorer.next_commit"
+---| "pulls.review.explorer.prev_commit"
+---| "pulls.review.panel.toggle_panel"
+---| "pulls.review.panel.cycle_filter"
+---| "pulls.review.worktree.commit_changes"
+---| "pulls.review.worktree.suggest_changes"
+---| "pulls.review.worktree.discard_changes"
 ---| "pulls.filters.open"
 ---| "pulls.filters.merged"
 ---| "pulls.filters.declined"
@@ -318,6 +316,7 @@ local config = require("atlas.config")
 ---| "editor.issue_type"
 ---| "editor.fields"
 ---| "editor.templates"
+---| "editor.note_type"
 ---| "editor.delete_template"
 ---| "editor.paste_image"
 
@@ -346,6 +345,7 @@ local descriptions = {
 			react = { desc = "Add reaction", label = "react" },
 			toggle_resolved = { desc = "Toggle resolved", label = "resolve" },
 			apply_suggestion = { desc = "Apply suggestion", label = "apply" },
+			add_task = { desc = "Add task", label = "task" },
 			upvote = { desc = "Toggle upvote", label = "upvote" },
 		},
 		toggle_panel = { desc = "Toggle detail panel", label = "panel" },
@@ -400,56 +400,53 @@ local descriptions = {
 			toggle_config = { desc = "Toggle configuration", label = "config" },
 		},
 		review = {
-			show_details = { desc = "Show details", label = "details" },
-			toggle_file_reviewed = { desc = "Toggle reviewed", label = "reviewed" },
-			next_comment = { desc = "Next comment", label = "next comment" },
-			prev_comment = { desc = "Previous comment", label = "previous comment" },
-			next_unresolved = { desc = "Next unresolved thread", label = "next unresolved" },
-			prev_unresolved = { desc = "Previous unresolved thread", label = "previous unresolved" },
-			next_note = { desc = "Next note", label = "next note" },
-			prev_note = { desc = "Previous note", label = "previous note" },
-			next_commit = { desc = "Next commit", label = "next commit" },
-			prev_commit = { desc = "Previous commit", label = "previous commit" },
+			open_actions = { desc = "Open actions", label = "actions" },
+			open_thread = { desc = "Open thread", label = "thread" },
 			add_comment = { desc = "Add pending comment", label = "pending comment" },
 			submit_comment = { desc = "Post comment", label = "comment" },
 			add_suggestion = { desc = "Add pending suggestion", label = "pending suggestion" },
 			submit_suggestion = { desc = "Post suggestion", label = "suggestion" },
 			add_note = { desc = "Add note", label = "note" },
-			note_type = { desc = "Cycle note type", label = "type" },
+			next_thread = { desc = "Next thread", label = "next thread" },
+			prev_thread = { desc = "Previous thread", label = "previous thread" },
+			next_unresolved = { desc = "Next unresolved thread", label = "next unresolved" },
+			prev_unresolved = { desc = "Previous unresolved thread", label = "previous unresolved" },
+			next_note = { desc = "Next note", label = "next note" },
+			prev_note = { desc = "Previous note", label = "previous note" },
+			next_hunk = { desc = "Next hunk", label = "next hunk" },
+			prev_hunk = { desc = "Previous hunk", label = "previous hunk" },
+			toggle_file_reviewed = { desc = "Toggle reviewed", label = "reviewed" },
 			approve = { desc = "Approve", label = "approve" },
 			request_changes = { desc = "Request changes", label = "request changes" },
 			submit_review = { desc = "Submit review", label = "submit review" },
-			add_task = { desc = "Add task", label = "task" },
-			comment_templates = { desc = "Insert template", label = "templates" },
-			view = {
-				external_help = { desc = "Show diff viewer help", label = "viewer help" },
-				toggle_review_panel = { desc = "Toggle review panel", label = "review panel" },
-				toggle_detail_panel = { desc = "Toggle PR details", label = "details" },
-				toggle_comments = { desc = "Toggle comment display", label = "comments" },
-				toggle_overlay = { desc = "Toggle diff overlay", label = "overlay" },
-				toggle_edit = { desc = "Edit the pull request", label = "edit" },
-			},
+			toggle_detail_panel = { desc = "Toggle PR details", label = "details" },
+			toggle_comments = { desc = "Toggle comment display", label = "comments" },
+			toggle_overlay = { desc = "Toggle diff overlay", label = "overlay" },
+			external_help = { desc = "Show diff viewer help", label = "viewer help" },
+			toggle_layout = { desc = "Toggle diff layout", label = "layout" },
+			toggle_compact = { desc = "Toggle compact mode", label = "compact" },
+			open_file = { desc = "Open local file", label = "open file" },
 			explorer = {
-				toggle_commits = { desc = "Toggle commits", label = "commits" },
-				next_unreviewed_file = { desc = "Next unreviewed file", label = "next unreviewed" },
-				prev_unreviewed_file = { desc = "Previous unreviewed file", label = "previous unreviewed" },
-				find_file = { desc = "Find changed file", label = "find file" },
-			},
-			panel = {
-				cycle_filter = { desc = "Cycle filter", label = "filter" },
-			},
-			atlas = {
-				next_file = { desc = "Next file", label = "next file" },
-				prev_file = { desc = "Previous file", label = "previous file" },
 				toggle_explorer = { desc = "Toggle explorer", label = "explorer" },
 				focus_explorer = { desc = "Focus explorer", label = "focus explorer" },
-				open_file = { desc = "Open local file", label = "open file" },
-				discard_changes = { desc = "Discard changes", label = "discard" },
 				toggle_view_mode = { desc = "Toggle explorer mode", label = "tree" },
-				next_hunk = { desc = "Next hunk", label = "next hunk" },
-				prev_hunk = { desc = "Previous hunk", label = "previous hunk" },
-				toggle_layout = { desc = "Toggle diff layout", label = "layout" },
-				toggle_compact = { desc = "Toggle compact mode", label = "compact" },
+				find_file = { desc = "Find changed file", label = "find file" },
+				next_file = { desc = "Next file", label = "next file" },
+				prev_file = { desc = "Previous file", label = "previous file" },
+				next_unreviewed_file = { desc = "Next unreviewed file", label = "next unreviewed" },
+				prev_unreviewed_file = { desc = "Previous unreviewed file", label = "previous unreviewed" },
+				toggle_commits = { desc = "Toggle commits", label = "commits" },
+				next_commit = { desc = "Next commit", label = "next commit" },
+				prev_commit = { desc = "Previous commit", label = "previous commit" },
+			},
+			panel = {
+				toggle_panel = { desc = "Toggle review panel", label = "review panel" },
+				cycle_filter = { desc = "Cycle filter", label = "filter" },
+			},
+			worktree = {
+				commit_changes = { desc = "Commit and push changes", label = "push" },
+				suggest_changes = { desc = "Add your edits as pending suggestions", label = "suggest" },
+				discard_changes = { desc = "Discard changes", label = "discard" },
 			},
 		},
 		filters = {
@@ -481,6 +478,7 @@ local descriptions = {
 		issue_type = { desc = "Change issue type", label = "issue type" },
 		fields = { desc = "Edit fields", label = "fields" },
 		templates = { desc = "Insert template", label = "templates" },
+		note_type = { desc = "Cycle note type", label = "type" },
 		delete_template = { desc = "Delete template", label = "delete" },
 		paste_image = { desc = "Paste image from clipboard", label = "paste image" },
 		complete = { desc = "Complete Atlas references", label = "complete" },

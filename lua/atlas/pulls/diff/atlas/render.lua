@@ -181,7 +181,7 @@ function M.draw_changes(renderer, document)
 	local buf, status = renderer.right.buf, document.file.status
 	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
 	if not renderer.options.overlay then
-		signs.render(namespace, buf, "RIGHT", document.hunks, status)
+		signs.hunks(namespace, buf, "RIGHT", document.hunks, status)
 		return
 	end
 

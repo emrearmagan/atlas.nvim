@@ -1,6 +1,5 @@
 local box = require("atlas.ui.components.box")
 local border = require("atlas.ui.border")
-local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local keymaps = require("atlas.core.keymaps")
 local note_renderer = require("atlas.pulls.notes.ui.renderer")
@@ -24,65 +23,6 @@ local popup
 ---@field thread AtlasCommentThreadNode|nil
 ---@field note AtlasNote|nil
 ---@field outdated boolean|nil
-
----@param ns integer
----@param buf integer
----@param lookup table<integer, AtlasDiffAnnotation[]>
-function M.draw_signs(ns, buf, lookup)
-	local lines = {}
-	for line, items in pairs(lookup) do
-		lines[line] = true
-		for _, item in ipairs(items) do
-			if item.start_line and item.end_line == line then
-				for range_line = item.start_line, line - 1 do
-					lines[range_line] = true
-				end
-			end
-		end
-	end
-
-	for line in pairs(lines) do
-		vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-			sign_text = config.options.pulls.diff.signs.comment,
-			sign_hl_group = "AtlasLogInfo",
-			number_hl_group = "CursorLineNr",
-			priority = 1100,
-		})
-	end
-end
-
--- Dim sign on lines that other commits or your edits change. Comments and notes on lines other commits change are
--- hidden here.
----@param ns integer
----@param buf integer
----@param session AtlasDiffSessionInternal
----@param file AtlasDiffFile
----@param side "LEFT"|"RIGHT"
-function M.draw_changed_lines(ns, buf, session, file, side)
-	local path = side == "LEFT" and file.old_path or file.path
-	local count = vim.api.nvim_buf_line_count(buf)
-	for _, line in ipairs(session:changed_lines(path, side)) do
-		if line <= count then
-			vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-				sign_text = config.options.pulls.diff.signs.changed,
-				sign_hl_group = "AtlasTextMuted",
-				priority = 1000,
-			})
-		end
-	end
-
-	if side == "RIGHT" then
-		for _, line in ipairs(session:outdated_lines(path)) do
-			if line <= count then
-				vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-					sign_text = config.options.pulls.diff.signs.outdated,
-					sign_hl_group = "AtlasLogWarn",
-					priority = 1000,
-				})
-			end
-		end
-	end
-end
 
 ---@param expanded_threads table<string, boolean>|nil
 ---@return AtlasCommentThreadRenderOptions
@@ -110,7 +50,7 @@ local function place(session, file, item)
 	end
 
 	local path = item.side == "LEFT" and file.old_path or file.path
-	local start_line, end_line = session:map_range(path, item.side, item.start_line, line)
+	local start_line, end_line = session:screen_range(path, item.side, item.start_line, line)
 	if not end_line then
 		return false
 	end
@@ -124,6 +64,9 @@ end
 ---@return AtlasDiffAnnotation[]
 function M.for_file(session, file)
 	local items = {}
+	if file.edited then
+		return items
+	end
 	local review = session.review
 	if review then
 		for _, thread in ipairs(review_actions.group_comments(review.comments, review.tasks)) do
@@ -227,7 +170,7 @@ function M.selection(renderer, file, side, lines, position)
 		start_from, from = session:pr_range(file.old_path or file.path, "LEFT", start and start.from, stop.from)
 	end
 	if (side == "RIGHT" and not to) or (side == "LEFT" and not from) then
-		return nil, "These lines can't be found in the pull request"
+		return nil, "Lines not in the PR"
 	end
 
 	return {
@@ -502,7 +445,7 @@ function M.close(owner)
 end
 
 ---@param owner integer
----@param opts { provider: PullsProvider|nil, pr: PullRequest|nil }
+---@param opts { provider: PullsProvider|nil, pr: PullRequest|nil, editable: boolean|nil }
 ---@param path string
 ---@param items AtlasDiffAnnotation[]
 ---@param on_action fun(action: AtlasReviewActionId, target: {comment?: PullsComment, note?: AtlasNote, pending?: boolean}, on_submit: fun())
@@ -521,12 +464,12 @@ function M.open(owner, opts, path, items, on_action)
 	local action_ids = {
 		close = "ui.close",
 		reply = opts.pr and "ui.comments.reply" or nil,
-		add_task = can_add_task and "pulls.review.add_task" or nil,
+		add_task = can_add_task and "ui.comments.add_task" or nil,
 		edit = "ui.comments.edit",
 		delete = "ui.delete",
 		react = can_react and "ui.comments.react" or nil,
 		toggle_resolved = "ui.comments.toggle_resolved",
-		apply_suggestion = "ui.comments.apply_suggestion",
+		apply_suggestion = opts.editable and "ui.comments.apply_suggestion" or nil,
 		preview = "ui.show_details",
 	}
 	local keys, labels = {}, {}
@@ -547,8 +490,9 @@ function M.open(owner, opts, path, items, on_action)
 
 		local content, spans, entries
 		if item.thread then
-			local action_keys = vim.deepcopy(labels)
+			local action_keys = labels
 			if not suggestions.parse(item.thread.comment) then
+				action_keys = vim.deepcopy(labels)
 				action_keys.apply_suggestion = nil
 			end
 			content, spans, entries = thread_ui.render({ item.thread }, width, {

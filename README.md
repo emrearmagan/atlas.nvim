@@ -110,8 +110,9 @@ Run `:Atlas review` in a Git repository to pick a pull request, or pass a PR URL
 - Comment, react, suggest changes, manage threads, or leave notes.
 - Track tasks, checklists, and reviewed files.
 - Submit, approve, request changes, or merge.
-- Edit the pull request's files in a separate worktree, then commit and push them to its branch.
+- Edit the pull request's files right in the review.
 - Apply review suggestions, one from the comment popup or several at once from the actions menu.
+- Turn your edits in the review into pending suggestions.
 
 > [!NOTE]
 > **Alternative viewers:** [CodeDiff](https://github.com/esmuellert/codediff.nvim) requires **v3.0.0 or newer**. [Diffview](https://github.com/sindrets/diffview.nvim) and [Diffview-plus](https://github.com/dlyongemallo/diffview-plus.nvim) are also supported. These viewers can display Atlas comment, task, and note overlays, but their integrations rely on plugin internals and may break after upstream changes.
@@ -151,7 +152,7 @@ My dotfiles include a [Pi extension that wraps this script](https://github.com/e
 
 Use your configured language servers for hover and go-to-definition on the new side of AtlasDiff or CodeDiff.
 
-The diff uses a temporary worktree as the working directory of its tab, removed when the diff closes. Configure it under `pulls.worktree`, for example to reuse your dependencies and generate code for each review:
+The diff uses a worktree as the working directory of its tab, removed when the diff closes unless you keep your edits. Configure it under `pulls.worktree`, for example to reuse your dependencies and generate code for each review:
 
 ```lua
 pulls = {
@@ -505,7 +506,7 @@ pulls = {
     },
   },
 
-  -- Worktrees used by `diff.lsp` and edit mode.
+  -- Worktrees used by `diff.lsp`.
   -- ctx is { dir, repo_root, head_sha, pr }.
   worktree = {
     dir = nil, -- Absolute path or fun(ctx): string|nil. Defaults to the Neovim cache.
@@ -1321,6 +1322,7 @@ keymaps = {
       react = "gr",
       toggle_resolved = "x",
       apply_suggestion = "ga",
+      add_task = "<leader>t",
       upvote = "gu", -- GitHub discussions only.
     },
     toggle_panel = "p",
@@ -1377,6 +1379,7 @@ keymaps = {
     issue_type = "gt", -- Jira, Azure DevOps and GitHub only.
     fields = "gf", -- Jira only.
     templates = "gT",
+    note_type = "!",
     delete_template = "<C-d>",
     -- Uploads the image from your clipboard, or the image path under the cursor, and inserts the link.
     paste_image = "gp", -- Not supported on Bitbucket.
@@ -1390,57 +1393,53 @@ keymaps = {
       prev = "[s",
     },
     review = {
-      show_details = "K", -- File/commit details.
-      toggle_file_reviewed = "-",
-      approve = "<leader>ga",
-      request_changes = "<leader>gr",
-      submit_review = "<leader>gs",
-      add_task = "<leader>t",
-      comment_templates = "gT",
-      next_comment = "]c",
-      prev_comment = "[c",
+      open_actions = "<localleader>a",
+      open_thread = "<CR>",
+      add_comment = "<localleader>c",
+      submit_comment = "<localleader>C",
+      add_suggestion = "<localleader>s",
+      submit_suggestion = "<localleader>S",
+      add_note = "<localleader>n",
+      next_thread = "]t",
+      prev_thread = "[t",
       next_unresolved = "]x",
       prev_unresolved = "[x",
       next_note = "]n",
       prev_note = "[n",
-      next_commit = "]r",
-      prev_commit = "[r",
-      add_comment = "c",
-      submit_comment = "C",
-      add_suggestion = "s",
-      submit_suggestion = "S",
-      add_note = "<leader>n",
-      note_type = "!",
-      view = {
-        external_help = "gA", -- External diff viewer help.
-        toggle_review_panel = "gR",
-        toggle_detail_panel = "gD",
-        toggle_comments = "gH",
-        toggle_overlay = "go",
-        toggle_edit = "gE",
-      },
+      next_hunk = "]c", -- Only AtlasDiff, others use their own
+      prev_hunk = "[c", -- Only AtlasDiff, others use their own
+      toggle_file_reviewed = "-",
+      approve = "<localleader>ga",
+      request_changes = "<localleader>gr",
+      submit_review = "<localleader>gs",
+      toggle_detail_panel = "gK",
+      toggle_comments = "gH",
+      toggle_overlay = "go",
+      external_help = "gA", -- External diff viewer help.
+      toggle_layout = "t", -- Only AtlasDiff, others use their own
+      toggle_compact = "gc", -- Only AtlasDiff, others use their own
+      open_file = "gf", -- Only AtlasDiff, others use their own
       explorer = {
-        toggle_commits = "gC",
+        toggle_explorer = "<leader>b", -- Only AtlasDiff, others use their own
+        focus_explorer = "<leader>e", -- Only AtlasDiff, others use their own
+        toggle_view_mode = "i", -- Only AtlasDiff, others use their own
+        find_file = "<localleader>f",
+        next_file = { "]f", "<Tab>" }, -- Only AtlasDiff, others use their own
+        prev_file = { "[f", "<S-Tab>" }, -- Only AtlasDiff, others use their own
         next_unreviewed_file = "]u",
         prev_unreviewed_file = "[u",
-        find_file = "<leader>f",
+        toggle_commits = "gC",
+        next_commit = "]r",
+        prev_commit = "[r",
       },
       panel = {
+        toggle_panel = "gR",
         cycle_filter = "f",
       },
-      -- Built-in navigation; external viewers use their own keys.
-      atlas = {
-        next_file = { "]f", "<Tab>" },
-        prev_file = { "[f", "<S-Tab>" },
-        toggle_explorer = "<leader>b",
-        focus_explorer = "<leader>e",
-        open_file = "gf",
+      worktree = {
+        commit_changes = "<localleader>gP",
+        suggest_changes = "<localleader>gS",
         discard_changes = "X",
-        toggle_view_mode = "i",
-        next_hunk = "]h",
-        prev_hunk = "[h",
-        toggle_layout = "t",
-        toggle_compact = "gc",
       },
     },
     pipelines = {

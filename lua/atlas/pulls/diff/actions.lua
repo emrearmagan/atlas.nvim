@@ -42,7 +42,6 @@ local note_actions = {}
 ---| "copy_url"
 ---| "open_actions"
 ---| "refresh_review"
----| "edit_files"
 ---| "apply_suggestions"
 ---| "apply_suggestion"
 
@@ -132,7 +131,8 @@ local function comment_draft(context, provider)
 
 	if context.suggestion then
 		local lines = vim.list_slice(selection.source_lines, selection.first, selection.last)
-		draft.initial_text = "\n" .. suggestions.format(lines, provider)
+		local to = assert(selection.inline.to)
+		draft.initial_text = "\n" .. suggestions.format(lines, provider, to - (selection.inline.start_to or to))
 		draft.kind = "suggestion"
 	end
 
@@ -499,7 +499,7 @@ M.refresh_review = {
 	icon = icons.get("retry", "actions"),
 	run = function(context, on_done)
 		notify.loading("Refreshing review...")
-		context.session:reload(function(ok)
+		context.session:reload_review(function(ok)
 			if ok then
 				notify.success("Review refreshed", { timeout = 1200 })
 			end
@@ -586,30 +586,13 @@ M.open_in_browser = {
 }
 
 ---@type AtlasDiffAction
-M.edit_files = {
-	id = "edit_files",
-	label = "Edit files",
-	icon = icons.get("edit", "actions"),
-	is_available = function(context)
-		local pr = context.session.source.pr
-		return pr ~= nil and (pr.state == "open" or pr.state == "draft"), "Pull request is not open"
-	end,
-	run = function(context)
-		local viewer = context.viewer
-		---@cast viewer -nil
-		require("atlas.pulls.diff.edit").start(viewer)
-		return true
-	end,
-}
-
----@type AtlasDiffAction
 M.apply_suggestions = {
 	id = "apply_suggestions",
 	label = "Apply suggestions",
 	icon = icons.get("edit", "actions"),
 	is_available = function(context)
-		if not M.edit_files.is_available(context) then
-			return false, "Pull request is not open"
+		if not context.session:head_worktree() then
+			return false, "Can't apply suggestions in this view"
 		end
 		return #suggestions.list(context.session) > 0, "No suggestions to apply"
 	end,
@@ -635,7 +618,7 @@ M.apply_suggestions = {
 			end,
 			on_done = function(selected)
 				if #selected > 0 then
-					require("atlas.pulls.diff.edit").start(viewer, selected)
+					viewer:apply_suggestions(selected)
 				end
 			end,
 		})
@@ -648,9 +631,6 @@ M.apply_suggestion = {
 	id = "apply_suggestion",
 	label = "Apply suggestion",
 	is_available = function(context)
-		if not M.edit_files.is_available(context) then
-			return false, "Pull request is not open"
-		end
 		return context.comment ~= nil and suggestions.parse(context.comment) ~= nil, "No suggestion to apply"
 	end,
 	run = function(context)
@@ -661,7 +641,7 @@ M.apply_suggestion = {
 		end
 		local suggestion = suggestions.parse(context.comment --[[@as PullsComment]])
 		---@cast suggestion -nil
-		require("atlas.pulls.diff.edit").start(viewer, { suggestion })
+		viewer:apply_suggestions({ suggestion })
 		return true
 	end,
 }
@@ -695,9 +675,6 @@ M.open_actions = {
 		add("discard_review")
 		add("approve")
 		add("request_changes")
-		if action_runner.is_available(M.edit_files, context) then
-			items[#items + 1] = M.edit_files
-		end
 		if action_runner.is_available(M.apply_suggestions, context) then
 			items[#items + 1] = M.apply_suggestions
 		end
@@ -730,7 +707,7 @@ local function finish(session, on_done, result, err)
 		on_done(result, nil)
 		return
 	end
-	session:reload(function()
+	session:reload_review(function()
 		on_done(result, nil)
 	end)
 end

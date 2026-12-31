@@ -195,6 +195,25 @@ function M.run(args, opts, on_done, on_progress)
 	}
 end
 
+---@param args string[]
+---@param opts { cwd?: string, timeout?: integer }|nil
+---@return vim.SystemCompleted|nil
+function M.run_sync(args, opts)
+	opts = opts or {}
+	local command = vim.list_extend({ "git" }, args)
+	local context = { command = vim.tbl_map(redact, command), cwd = opts.cwd }
+	local ok, res = pcall(function()
+		return vim.system(command, { cwd = opts.cwd, text = true }):wait(opts.timeout)
+	end)
+	if not ok then
+		context.error = redact(tostring(res))
+		logger.logerror("git failed", context)
+		return nil
+	end
+	log_failure(res, context)
+	return res
+end
+
 ---@return string
 function M.default_cwd()
 	local buf_name = vim.api.nvim_buf_get_name(0)

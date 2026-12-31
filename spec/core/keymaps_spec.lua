@@ -51,10 +51,10 @@ describe("core.keymaps", function()
 		end)
 
 		it("reports conflicts inside the same table", function()
-			config.options.keymaps.pulls.review.approve = "<leader>gr"
+			config.options.keymaps.pulls.review.approve = "<localleader>gr"
 
 			assert.are.same({
-				["<leader>gr"] = { "pulls.review.approve", "pulls.review.request_changes" },
+				["<localleader>gr"] = { "pulls.review.approve", "pulls.review.request_changes" },
 			}, keymaps.validate()["pulls.review"])
 		end)
 

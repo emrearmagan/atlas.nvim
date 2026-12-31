@@ -46,7 +46,7 @@ function ReviewPanel:render()
 	end
 	local lines, spans, line_map = renderer.render(self.session, self.filter, vim.api.nvim_win_get_width(self.win), {
 		reply = key_label(reply_action),
-		add_task = key_label("pulls.review.add_task"),
+		add_task = key_label("ui.comments.add_task"),
 		edit = key_label("ui.comments.edit"),
 		delete = key_label("ui.delete"),
 		react = can_react and key_label("ui.comments.react") or nil,

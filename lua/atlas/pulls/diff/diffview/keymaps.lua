@@ -28,7 +28,7 @@ end
 function M.setup(renderer, viewer, groups)
 	local explorer = viewer.explorer
 	local native_keys = config.get_config().keymaps
-	local external_help = resolver.resolve("pulls.review.view.external_help")
+	local external_help = resolver.resolve("pulls.review.external_help")
 
 	-- Adapt this view's internal lookup so native file actions see our explorer selection.
 	renderer.diffview.infer_cur_file = function(self, allow_dir)
@@ -78,7 +78,7 @@ function M.setup(renderer, viewer, groups)
 	local shared = vim.tbl_extend("force", navigation, {
 		[diffview_actions.close] = function()
 			if not help.is_open() then
-				viewer:close("user_close")
+				viewer:quit()
 			end
 		end,
 	})
@@ -143,7 +143,7 @@ function M.setup(renderer, viewer, groups)
 		}, { buffer = explorer.buf, index = 2 })
 	end
 
-	local details = resolver.resolve("pulls.review.show_details")
+	local details = resolver.resolve("ui.show_details")
 	if details then
 		help.register("General", {
 			{

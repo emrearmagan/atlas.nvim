@@ -319,7 +319,7 @@ function Renderer:show_file(file, on_done)
 
 	local buf = right_buffer(session, file)
 	local new = read(file.new_blob, file.path, file.status == "deleted")
-	if buf and not session.range.head_revision then
+	if buf then
 		-- Read your buffer instead of the disk, so unsaved edits show up too.
 		new = function(done)
 			local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
@@ -595,8 +595,8 @@ local function setup_autocmds(renderer)
 		callback = function(event)
 			local buf = event.buf
 			local name = vim.api.nvim_buf_get_name(buf)
-			if utils.relative_path(renderer.session.worktree_root, name) and not vim.bo[buf].modified then
-				worktree.protect(buf)
+			if utils.relative_path(renderer.session.worktree_root, name) then
+				worktree.setup_buffer(buf)
 			end
 			local path = utils.relative_path(files_root(renderer), name)
 			if vim.api.nvim_get_current_win() ~= renderer.right.win or buf == renderer.right.buf then

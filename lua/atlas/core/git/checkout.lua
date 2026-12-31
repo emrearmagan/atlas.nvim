@@ -139,6 +139,13 @@ local function source_remote(ref, transport, provider)
 	return nil, nil
 end
 
+---@param pr PullRequest
+---@return string|nil
+---@return string|nil
+function M.source_remote(pr)
+	return source_remote(pr.source, configured_git_transport(), pr.provider)
+end
+
 ---@param root string
 ---@param target AtlasTarget|nil
 ---@param on_done fun(remote: AtlasGitRemote|nil, err: string|nil)

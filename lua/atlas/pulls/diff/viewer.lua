@@ -4,7 +4,9 @@ local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 local actions = require("atlas.pulls.diff.actions")
 local atlas = require("atlas.pulls.diff.atlas")
+local edits = require("atlas.pulls.diff.edits")
 local keymaps = require("atlas.pulls.diff.keymaps")
+local suggestions = require("atlas.pulls.diff.suggestions")
 local annotations = require("atlas.pulls.diff.ui.annotations")
 local commits = require("atlas.pulls.diff.ui.commits")
 local diff_statusline = require("atlas.pulls.diff.ui.statusline")
@@ -12,6 +14,7 @@ local explorer = require("atlas.pulls.diff.ui.explorer")
 local review_panel = require("atlas.pulls.diff.ui.review_panel")
 local winbar = require("atlas.pulls.diff.ui.winbar")
 local watcher = require("atlas.pulls.diff.watcher")
+local diff_worktree = require("atlas.pulls.diff.worktree")
 local virtual_lines = require("atlas.ui.components.virtual_lines")
 local picker = require("atlas.ui.picker")
 local picker_format = require("atlas.ui.picker.format")
@@ -118,7 +121,7 @@ local function open_command(session, command)
 		vim.wo.statuscolumn = vim.go.statuscolumn
 		vim.wo.winbar = vim.go.winbar
 
-		vim.cmd.tcd(vim.fn.fnameescape(session.worktree_root or session.range.root))
+		vim.cmd.tcd(vim.fn.fnameescape(session:root()))
 		local range = session.range
 		vim.api.nvim_cmd({
 			cmd = command,
@@ -142,8 +145,22 @@ local function open_command(session, command)
 	return true
 end
 
+function Viewer:quit()
+	local root = self.session.worktree_root
+	if not root or not diff_worktree.has_edits(root) then
+		self:close("user_close", true)
+		return
+	end
+	prompt.confirm("Discard your edits?", function()
+		self:close("user_close", true)
+	end, function()
+		self:close("user_close")
+	end)
+end
+
 ---@param reason string|nil
-function Viewer:close(reason)
+---@param discard boolean|nil
+function Viewer:close(reason, discard)
 	if self.session.closed then
 		return
 	end
@@ -173,7 +190,7 @@ function Viewer:close(reason)
 		self.explorer:dispose()
 	end
 
-	self.session:close()
+	self.session:close(discard)
 
 	if not self.id then
 		return
@@ -260,7 +277,7 @@ function Viewer:show_details()
 	local file = self.renderer.current_file
 	local items = annotations.at_cursor(self.renderer)
 	if not file or not items then
-		vim.lsp.buf.hover()
+		notify.warn("No comments on this line")
 		return
 	end
 
@@ -269,6 +286,7 @@ function Viewer:show_details()
 		{
 			provider = self.session.provider,
 			pr = self.session.source.pr,
+			editable = self.session:head_worktree() ~= nil,
 		},
 		file.path,
 		items,
@@ -284,25 +302,6 @@ function Viewer:show_details()
 			self:run_action(action, context)
 		end
 	)
-end
-
----@param action "delete_comment"|"toggle_resolved"
-function Viewer:run_annotation_action(action)
-	local items = annotations.at_cursor(self.renderer)
-	if not items or #items == 0 then
-		return
-	end
-	if #items > 1 then
-		self:show_details()
-		return
-	end
-
-	local item = items[1]
-	self:run_action(action, {
-		session = self.session,
-		note = item.note,
-		comment = item.thread and item.thread.comment,
-	})
 end
 
 ---@param direction 1|-1
@@ -368,6 +367,12 @@ local function current_file(viewer)
 	return viewer.renderer.current_file
 end
 
+---@param session AtlasDiffSession
+---@return AtlasDiffFile[]
+local function explorer_files(session)
+	return vim.list_extend(vim.list_slice(session.files), session.edits)
+end
+
 ---@param viewer AtlasDiffViewer
 ---@param file AtlasDiffFile|nil
 ---@return AtlasDiffFile|nil
@@ -375,21 +380,14 @@ local function reloaded_file(viewer, file)
 	if not file then
 		return nil
 	end
-	local editing = viewer.session.source.edit
-	return vim.iter(viewer.session.files):find(function(item)
-		if item.path ~= file.path or item.staged ~= file.staged then
-			return false
-		end
-		if editing then
-			---@cast item AtlasDiffEditFile
-			---@cast file AtlasDiffEditFile
-			return item.edited == file.edited
-		end
-		return true
+	return vim.iter(file.edited and viewer.session.edits or viewer.session.files):find(function(item)
+		---@cast item AtlasDiffFile
+		return item.path == file.path and item.staged == file.staged and item.edited == file.edited
 	end)
 end
 
-function Viewer:reload_files()
+---@param on_done (fun())|nil
+function Viewer:reload_files(on_done)
 	-- A shown commit doesn't change.
 	if self.session:shown_commits() then
 		return
@@ -397,7 +395,7 @@ function Viewer:reload_files()
 
 	local shown = self.renderer.current_file
 	self.session:reload_files(function()
-		self.explorer:set_files(self.session.files)
+		self.explorer:set_files(explorer_files(self.session))
 		self.commits:set_items(self.session.commits)
 		self.commits:resize(self.explorer.win)
 
@@ -420,7 +418,20 @@ function Viewer:reload_files()
 				end
 			end
 		end)
+		if on_done then
+			on_done()
+		end
 	end)
+end
+
+---@param session AtlasDiffSessionInternal
+---@param file AtlasDiffFile
+---@return boolean
+local function discardable(session, file)
+	if session.source.kind == "worktree" and not session.source.base then
+		return not file.staged and not session:shown_commits()
+	end
+	return file.edited == true
 end
 
 ---@param viewer AtlasDiffViewer
@@ -448,7 +459,7 @@ local function show_next_file(viewer, rows, files)
 		end
 	end
 
-	viewer.explorer:set_files(viewer.session.files)
+	viewer.explorer:set_files(explorer_files(viewer.session))
 	select_file(viewer, reloaded_file(viewer, next_file or previous) or viewer.explorer.files[1])
 end
 
@@ -475,6 +486,9 @@ function Viewer:toggle_file_reviewed()
 	if #files == 0 and file then
 		files = { file }
 	end
+	files = vim.tbl_filter(function(item)
+		return not item.edited
+	end, files)
 	if #files == 0 then
 		return
 	end
@@ -518,7 +532,7 @@ function Viewer:discard_changes()
 	if #files == 0 then
 		return
 	end
-	if files[1].staged or self.session:shown_commits() then
+	if not discardable(self.session, files[1]) then
 		notify.info("Only unstaged changes can be discarded")
 		return
 	end
@@ -529,6 +543,76 @@ function Viewer:discard_changes()
 		local rows = self.explorer.rows
 		self.session:discard_changes(files, function()
 			show_next_file(self, rows, files)
+		end)
+	end)
+end
+
+---@param list AtlasDiffSuggestion[]
+function Viewer:apply_suggestions(list)
+	local root = self.session:head_worktree()
+	if not root then
+		return
+	end
+
+	diff_worktree.save(root)
+	self:reload_files(function()
+		local hunks = self.session.hunks
+		suggestions.apply(root, hunks and hunks.head or {}, list)
+		self:reload_files()
+	end)
+end
+
+function Viewer:commit_changes()
+	local root = self.session.worktree_root
+	if not root then
+		return
+	end
+	if self.session:shown_commits() then
+		notify.info("No edits yet")
+		return
+	end
+
+	diff_worktree.save(root)
+	self:reload_files(function()
+		edits.commit(self.session, function(sha)
+			self:reload(sha)
+		end)
+	end)
+end
+
+-- One edit after another, closing the editor stops.
+---@param at { path: string, line: integer }|nil Only the edit at this line.
+---@param pending boolean
+function Viewer:suggest_changes(at, pending)
+	local root = self.session.worktree_root
+	if not root then
+		return
+	end
+	if self.session:shown_commits() then
+		notify.info("No edits yet")
+		return
+	end
+
+	diff_worktree.save(root)
+	self:reload_files(function()
+		edits.suggestions(self.session, at, function(items)
+			local item = items[1]
+			if not item then
+				notify.info(#self.session.edits > 0 and "Some edits couldn't be suggested" or "No edits to suggest")
+				return
+			end
+			self:run_action("add_comment", {
+				session = self.session,
+				selection = item.selection,
+				pending = pending,
+				suggestion = true,
+			}, function()
+				edits.discard_edit(self.session, item, function()
+					if not at then
+						self:suggest_changes(nil, pending)
+					end
+				end)
+			end)
 		end)
 	end)
 end
@@ -742,18 +826,23 @@ local function setup_autocmds(viewer)
 	})
 end
 
-function Viewer:reload()
-	require("atlas.pulls.diff").reopen(self.session)
+---@param head string|nil Wait until the PR is at this commit.
+function Viewer:reload(head)
+	require("atlas.pulls.diff").reopen(self.session, head)
 	self:close("refresh")
 end
 
 ---@param id AtlasReviewActionId
 ---@param context AtlasDiffActionContext|nil
-function Viewer:run_action(id, context)
+---@param on_done fun()|nil
+function Viewer:run_action(id, context, on_done)
 	context = context or { session = self.session }
 	context.viewer = self
 	actions.dispatch(id, context, function()
 		update_review(self)
+		if on_done then
+			on_done()
+		end
 	end)
 end
 
@@ -785,11 +874,21 @@ end
 ---@param pending boolean
 ---@param suggestion boolean|nil
 function Viewer:add_comment(pending, suggestion)
+	local file = current_file(self)
+	if file and file.edited then
+		notify.info("Can't comment on your edits")
+		return
+	end
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
-		local file = self.explorer:current_file()
 		if file then
 			self:run_action("add_comment", { session = self.session, file = file, pending = pending })
 		end
+		return
+	end
+
+	local line = vim.api.nvim_win_get_cursor(0)[1]
+	if suggestion and file and edits.edit_at(self.session, file.path, line) then
+		self:suggest_changes({ path = file.path, line = line }, pending)
 		return
 	end
 
@@ -810,8 +909,12 @@ function Viewer:add_comment(pending, suggestion)
 end
 
 function Viewer:add_note()
+	local file = current_file(self)
+	if file and file.edited then
+		notify.info("Can't add notes to your edits")
+		return
+	end
 	if vim.api.nvim_get_current_buf() == self.explorer.buf then
-		local file = self.explorer:current_file()
 		if file then
 			self:run_action("add_note", { session = self.session, file = file })
 		end
@@ -884,7 +987,7 @@ function Viewer:show_commits(from, to)
 
 	session:show_commits(from, to, function()
 		self.commits:set_active(session:shown_commits())
-		self.explorer:set_files(session.files)
+		self.explorer:set_files(explorer_files(session))
 		update_panels(self)
 		select_file(self, self.explorer.files[1])
 	end)
@@ -1001,7 +1104,7 @@ local function setup(viewer, initial)
 	local explorer_options = options.explorer
 	---@cast explorer_options AtlasPullsDiffExplorerConfig
 
-	vim.cmd.tcd(vim.fn.fnameescape(session.worktree_root or session.range.root))
+	vim.cmd.tcd(vim.fn.fnameescape(session:root()))
 
 	local commits_options = explorer_options.commits
 	---@cast commits_options AtlasPullsDiffCommitsConfig
@@ -1031,12 +1134,11 @@ local function setup(viewer, initial)
 		end,
 	})
 	viewer.explorer = explorer.new({
-		files = session.files,
+		files = explorer_files(session),
 		options = explorer_options,
 		review_context = session.review_context,
 		review_data = session.review,
 		notes = session.notes and session.notes.items,
-		editing = session.source.edit ~= nil,
 		on_select = function(file, focus)
 			select_file(viewer, file, focus)
 		end,
@@ -1051,7 +1153,7 @@ local function setup(viewer, initial)
 	resize(viewer)
 
 	setup_autocmds(viewer)
-	if session.source.kind == "worktree" then
+	if session.source.kind == "worktree" or session.worktree_root then
 		viewer.watcher = watcher.new(viewer)
 	end
 	keymaps.setup(viewer)

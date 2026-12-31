@@ -177,17 +177,14 @@ end
 ---@return string original, string modified
 local function revisions(session, file)
 	local range = session.range
+	if file.edited then
+		return range.head_revision, "WORKING"
+	end
 	if range.head_revision then
 		return range.base_revision, range.head_revision
 	end
 	if file.staged then
 		return range.base_revision, ":0"
-	end
-	if session.source.edit then
-		---@cast file AtlasDiffEditFile
-		if file.edited then
-			return "HEAD", "WORKING"
-		end
 	end
 	if session.source.kind == "worktree" and not session.source.base then
 		return ":0", "WORKING"
@@ -198,14 +195,18 @@ end
 ---@param a AtlasDiffFile
 ---@param b AtlasDiffFile
 local function same_file(a, b)
-	return a.path == b.path and a.status == b.status and a.old_blob == b.old_blob and a.new_blob == b.new_blob
+	return a.path == b.path
+		and a.edited == b.edited
+		and a.status == b.status
+		and a.old_blob == b.old_blob
+		and a.new_blob == b.new_blob
 end
 
 ---@param file AtlasDiffFile
 ---@param on_done fun(err?: string)
 function Renderer:show_file(file, on_done)
 	-- CodeDiff keeps the working tree side up to date itself, so a reload only needs a new diff for new blobs.
-	local working_tree = not self.session.range.head_revision
+	local working_tree = not self.session.range.head_revision or self.session:head_worktree() ~= nil
 	if working_tree and self.current_file and same_file(self.current_file, file) then
 		self.on_file(file)
 		self.on_done = on_done
@@ -217,7 +218,7 @@ function Renderer:show_file(file, on_done)
 	annotation_ui.close(self.tabpage)
 	annotations.clear(self)
 
-	local root = self.session.worktree_root or self.session.range.root
+	local root = self.session:root()
 	local original_revision, modified_revision = revisions(self.session, file)
 	local head_worktree = self.session:head_worktree()
 	local head_buf
@@ -302,8 +303,8 @@ local function setup_worktree(renderer)
 			local buf = event.buf
 			local name = vim.api.nvim_buf_get_name(buf)
 			local relative = utils.relative_path(root, name)
-			if relative and not vim.bo[buf].modified then
-				worktree.protect(buf)
+			if relative then
+				worktree.setup_buffer(buf)
 			end
 			if
 				vim.api.nvim_get_current_win() ~= renderer.right.win
@@ -379,7 +380,7 @@ end
 function Renderer.new(session, options, on_file)
 	local codediff_options = {
 		panel = { name = "explorer" },
-		git_root = session.worktree_root or session.range.root,
+		git_root = session:root(),
 		original = path.empty(),
 		modified = path.empty(),
 		original_revision = session.range.base_revision,

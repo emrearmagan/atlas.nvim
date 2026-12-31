@@ -1,20 +1,36 @@
 -- Some helper functions for when lsp is enabled
 local config = require("atlas.config")
+local git_diff = require("atlas.core.git.diff")
 local notify = require("atlas.core.notify")
 local utils = require("atlas.core.utils")
 local worktree = require("atlas.core.git.worktree")
 
 local M = {}
 
+---@class AtlasDiffFile
+---@field edited boolean|nil
+
+---@param range AtlasDiffRange
+---@param pr PullRequest|nil
+---@param force boolean|nil
+---@param on_done fun(root: string|nil, err: string|"stale"|nil)
+---@return { cancel: fun() }|nil
+function M.open(range, pr, force, on_done)
+	return worktree.open(range.root, range.head_revision, pr, config.options.pulls.worktree, force, function(dir, err)
+		if not dir and err ~= "stale" then
+			notify.warn("LSP worktree unavailable: " .. err)
+		end
+		on_done(dir, err)
+	end)
+end
+
 ---@param buf integer
-function M.protect(buf)
+function M.setup_buffer(buf)
 	-- Keep the filename and buftype so the user's LSP can attach.
 	vim.b[buf].atlas_diff = true
 	vim.bo[buf].buflisted = false
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
-	vim.bo[buf].readonly = true
-	vim.bo[buf].modifiable = false
 end
 
 ---@param root string
@@ -40,48 +56,68 @@ end
 ---@return integer|nil
 function M.load(root, path)
 	local buf = M.file_buffer(root, path)
-	if not buf or vim.bo[buf].modified then
-		return
+	if buf then
+		M.setup_buffer(buf)
 	end
-
-	M.protect(buf)
 	return buf
 end
 
----@param range AtlasDiffRange
----@param pr PullRequest|nil
----@param on_done fun(root: string|nil)
----@return { cancel: fun() }|nil
-function M.prepare(range, pr, on_done)
-	local options = config.options.pulls.worktree
-	local ctx, claim_err = worktree.claim(range.root, range.head_revision, pr, options)
-	if not ctx then
-		notify.warn("LSP worktree unavailable: " .. claim_err)
-		on_done(nil)
-		return nil
-	end
-
-	local handle = worktree.ensure(ctx, options, function(path, err)
-		if not path then
-			worktree.discard(range.root, ctx.dir)
-			notify.warn("LSP worktree unavailable: " .. err)
-		end
-		on_done(path)
-	end)
-	return {
-		cancel = function()
-			handle.cancel()
-			worktree.discard(range.root, ctx.dir)
-		end,
-	}
+---@param root string
+---@return integer[]
+function M.unsaved_buffers(root)
+	return vim.tbl_filter(function(buf)
+		return vim.api.nvim_buf_is_loaded(buf)
+			and vim.bo[buf].modified
+			and utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) ~= nil
+	end, vim.api.nvim_list_bufs())
 end
 
--- Clear file buffers before removing their checkout.
+---@param root string
+function M.save(root)
+	for _, buf in ipairs(M.unsaved_buffers(root)) do
+		vim.api.nvim_buf_call(buf, function()
+			vim.cmd("silent write")
+		end)
+	end
+end
+
+---@param root string
+---@return boolean
+function M.has_edits(root)
+	return #M.unsaved_buffers(root) > 0 or worktree.is_dirty(root, config.options.pulls.worktree)
+end
+
+---@param root string
+---@param on_done fun(files: AtlasDiffFile[]|nil, err: string|nil)
+---@return { cancel: fun() }
+function M.edits(root, on_done)
+	local links = {}
+	for _, entry in ipairs(config.options.pulls.worktree.link or {}) do
+		links[(vim.trim(entry):gsub("/+$", ""))] = true
+	end
+	return git_diff.load(root, "HEAD", nil, function(result, err)
+		if not result then
+			on_done(nil, err)
+			return
+		end
+		on_done(vim.tbl_filter(function(file)
+			return not links[file.path]
+		end, result.files))
+	end)
+end
+
 ---@param repo_root string
 ---@param root string
-function M.discard(repo_root, root)
+---@param discard boolean|nil
+function M.close(repo_root, root, discard)
+	if not discard and M.has_edits(root) then
+		worktree.release(root)
+		return
+	end
+
+	-- Clear file buffers before removing their checkout.
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-		if not vim.bo[buf].modified and utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) then
+		if utils.relative_path(root, vim.api.nvim_buf_get_name(buf)) then
 			vim.api.nvim_buf_delete(buf, { force = true })
 		end
 	end

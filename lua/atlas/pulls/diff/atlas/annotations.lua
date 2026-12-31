@@ -1,6 +1,7 @@
 local diff = require("atlas.core.git.diff")
 local render = require("atlas.pulls.diff.atlas.render")
 local annotation_ui = require("atlas.pulls.diff.ui.annotations")
+local signs = require("atlas.pulls.diff.ui.signs")
 
 local M = {}
 local namespace = vim.api.nvim_create_namespace("atlas.diff.annotations")
@@ -55,7 +56,7 @@ end
 ---@param renderer AtlasDiffNativeRenderer
 local function draw_annotations(renderer, lookup, placed, hunks, expanded, comment_options)
 	for buf, by_line in pairs(lookup) do
-		annotation_ui.draw_signs(namespace, buf, by_line)
+		signs.annotations(namespace, buf, by_line)
 	end
 
 	local topfill = {}
@@ -118,9 +119,10 @@ end
 function M.render(renderer, document)
 	M.clear(renderer.left.buf)
 	M.clear(renderer.right.buf)
-	annotation_ui.draw_changed_lines(namespace, renderer.right.buf, renderer.session, document.file, "RIGHT")
+	signs.changed(namespace, renderer.right.buf, renderer.session, document.file, "RIGHT")
+	signs.outdated(namespace, renderer.right.buf, renderer.session, document.file)
 	if renderer.left.win then
-		annotation_ui.draw_changed_lines(namespace, renderer.left.buf, renderer.session, document.file, "LEFT")
+		signs.changed(namespace, renderer.left.buf, renderer.session, document.file, "LEFT")
 	end
 
 	local contents = {

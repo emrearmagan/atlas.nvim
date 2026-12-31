@@ -328,7 +328,7 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
           { label = "Nitpick", text = "nitpick: " },
         },
       },
-      -- Worktrees used by `diff.lsp` and edit mode; see |atlas-pulls-lsp|.
+      -- Worktrees used by `diff.lsp`; see |atlas-pulls-lsp|.
       worktree = {
         dir = nil,       -- absolute path or fun(ctx): string|nil
         link = {},       -- e.g. { "node_modules", ".venv" }
@@ -446,7 +446,7 @@ hover and go-to-definition on the new side of AtlasDiff or CodeDiff. This is off
 by default.
 
 The diff uses a detached worktree at the head revision, removed when the diff
-closes. The default directory is
+closes unless you keep your edits. The default directory is
 `stdpath("cache")/atlas/worktrees/<repo>/pr-<id>`, or
 `stdpath("cache")/atlas/worktrees/<repo>/<sha>` without a pull request. The
 diff tab uses the worktree as its working directory, so tools such as task
@@ -1219,6 +1219,7 @@ These `User` events fire after setup or cleanup completes:
           react            = "gr",
           toggle_resolved  = "x",
           apply_suggestion = "ga",
+          add_task         = "<leader>t",
           upvote           = "gu", -- GitHub discussions only.
         },
         toggle_panel            = "p",
@@ -1275,6 +1276,7 @@ These `User` events fire after setup or cleanup completes:
         issue_type = "gt", -- Jira, Azure DevOps and GitHub only.
         fields     = "gf", -- Jira only.
         templates  = "gT",
+        note_type  = "!",
         delete_template = "<C-d>",
         -- Uploads the image from your clipboard, or the image path under the
         -- cursor, and inserts the link.
@@ -1297,57 +1299,53 @@ These `User` events fire after setup or cleanup completes:
           toggle_config        = "gC",
         },
         review = {
-          show_details = "K", -- File/commit details.
-          toggle_file_reviewed = "-",
-          approve = "<leader>ga",
-          request_changes = "<leader>gr",
-          submit_review = "<leader>gs",
-          add_task = "<leader>t",
-          comment_templates = "gT",
-          next_comment = "]c",
-          prev_comment = "[c",
+          open_actions = "<localleader>a",
+          open_thread = "<CR>",
+          add_comment = "<localleader>c",
+          submit_comment = "<localleader>C",
+          add_suggestion = "<localleader>s",
+          submit_suggestion = "<localleader>S",
+          add_note = "<localleader>n",
+          next_thread = "]t",
+          prev_thread = "[t",
           next_unresolved = "]x",
           prev_unresolved = "[x",
           next_note = "]n",
           prev_note = "[n",
-          next_commit = "]r",
-          prev_commit = "[r",
-          add_comment = "c",
-          submit_comment = "C",
-          add_suggestion = "s",
-          submit_suggestion = "S",
-          add_note = "<leader>n",
-          note_type = "!",
-          view = {
-            external_help = "gA", -- External diff viewer help.
-            toggle_review_panel = "gR",
-            toggle_detail_panel = "gD",
-            toggle_comments = "gH",
-            toggle_overlay = "go",
-            toggle_edit = "gE",
-          },
+          next_hunk = "]c", -- Only AtlasDiff, others use their own
+          prev_hunk = "[c", -- Only AtlasDiff, others use their own
+          toggle_file_reviewed = "-",
+          approve = "<localleader>ga",
+          request_changes = "<localleader>gr",
+          submit_review = "<localleader>gs",
+          toggle_detail_panel = "gK",
+          toggle_comments = "gH",
+          toggle_overlay = "go",
+          external_help = "gA", -- External diff viewer help.
+          toggle_layout = "t", -- Only AtlasDiff, others use their own
+          toggle_compact = "gc", -- Only AtlasDiff, others use their own
+          open_file = "gf", -- Only AtlasDiff, others use their own
           explorer = {
-            toggle_commits = "gC",
+            toggle_explorer = "<leader>b", -- Only AtlasDiff, others use their own
+            focus_explorer = "<leader>e", -- Only AtlasDiff, others use their own
+            toggle_view_mode = "i", -- Only AtlasDiff, others use their own
+            find_file = "<localleader>f",
+            next_file = { "]f", "<Tab>" }, -- Only AtlasDiff, others use their own
+            prev_file = { "[f", "<S-Tab>" }, -- Only AtlasDiff, others use their own
             next_unreviewed_file = "]u",
             prev_unreviewed_file = "[u",
-            find_file = "<leader>f",
+            toggle_commits = "gC",
+            next_commit = "]r",
+            prev_commit = "[r",
           },
           panel = {
+            toggle_panel = "gR",
             cycle_filter = "f",
           },
-          -- Built-in navigation; external viewers use their own keys.
-          atlas = {
-            next_file = { "]f", "<Tab>" },
-            prev_file = { "[f", "<S-Tab>" },
-            toggle_explorer = "<leader>b",
-            focus_explorer = "<leader>e",
-            open_file = "gf",
+          worktree = {
+            commit_changes = "<localleader>gP",
+            suggest_changes = "<localleader>gS",
             discard_changes = "X",
-            toggle_view_mode = "i",
-            next_hunk = "]h",
-            prev_hunk = "[h",
-            toggle_layout = "t",
-            toggle_compact = "gc",
           },
         },
         filters = {

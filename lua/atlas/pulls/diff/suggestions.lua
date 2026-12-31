@@ -15,14 +15,16 @@ local M = {}
 -- Returns the lines fenced as a suggestion for a review comment.
 ---@param lines string[]
 ---@param provider string
+---@param above integer How many lines above the commented one it replaces.
 ---@return string
-function M.format(lines, provider)
+function M.format(lines, provider, above)
 	local fence = "suggestion"
 	if provider == "gitlab" then
 		-- GitLab comments sit on the last line, so reach up to the first.
-		fence = string.format("suggestion:-%d+0", #lines - 1)
+		fence = string.format("suggestion:-%d+0", above)
 	end
-	return string.format("```%s\n%s\n```", fence, table.concat(lines, "\n"))
+	local code = #lines > 0 and table.concat(lines, "\n") .. "\n" or ""
+	return string.format("```%s\n%s```", fence, code)
 end
 
 ---@param comment PullsComment
@@ -63,6 +65,28 @@ function M.list(session)
 	return suggestions
 end
 
+-- Turns one hunk of your edits into a suggestion on the PR head lines it replaces. A suggestion needs at least one
+-- line, so added lines also take the line above, or the one below at the top of the file.
+---@param hunk DiffHunk From the PR head to the worktree.
+---@param lines string[] The file in the worktree.
+---@return { first: integer, last: integer, new_first: integer, new_last: integer, lines: string[] }
+function M.from_edit(hunk, lines)
+	local first, last = hunk.old_start, hunk.old_start + hunk.old_count - 1
+	local new_first, new_last = hunk.new_start, hunk.new_start + hunk.new_count - 1
+	if hunk.old_count == 0 and first > 0 then
+		last, new_first = first, new_first - 1
+	elseif hunk.old_count == 0 then
+		first, last, new_last = 1, 1, new_last + 1
+	end
+	return {
+		first = first,
+		last = last,
+		new_first = new_first,
+		new_last = new_last,
+		lines = vim.list_slice(lines, new_first, new_last),
+	}
+end
+
 ---@param lines string[]
 ---@param suggestion AtlasDiffSuggestion
 ---@return string[]
@@ -73,41 +97,67 @@ local function replace(lines, suggestion)
 	)
 end
 
+-- Suggestions move with the lines added or removed above them and are skipped when their own lines changed.
+-- Applied bottom up, so the line numbers of the ones above stay valid.
+---@param lines string[] The file in the worktree.
+---@param hunks DiffHunk[] From the PR head to lines.
+---@param suggestions AtlasDiffSuggestion[] All for this file.
+---@return string[] lines, integer applied
+function M.apply_lines(lines, hunks, suggestions)
+	local moved = {}
+	for _, suggestion in ipairs(suggestions) do
+		local first, last = git_diff.map_range(hunks, "LEFT", suggestion.first, suggestion.last)
+		if first then
+			moved[#moved + 1] = vim.tbl_extend("force", suggestion, { first = first, last = last })
+		end
+	end
+	table.sort(moved, function(a, b)
+		return a.first > b.first
+	end)
+
+	local applied, applied_from = 0, math.huge
+	for _, suggestion in ipairs(moved) do
+		if suggestion.last < applied_from then
+			lines = replace(lines, suggestion)
+			applied, applied_from = applied + 1, suggestion.first
+		end
+	end
+	return lines, applied
+end
+
 ---@param root string
+---@param hunks table<string, DiffHunk[]> Your edits per file, from the PR head to the worktree.
 ---@param suggestions AtlasDiffSuggestion[]
-function M.apply(root, suggestions)
+function M.apply(root, hunks, suggestions)
 	local by_path = {}
 	for _, suggestion in ipairs(suggestions) do
-		if utils.relative_path(root, vim.fs.joinpath(root, suggestion.path)) then
-			by_path[suggestion.path] = by_path[suggestion.path] or {}
-			table.insert(by_path[suggestion.path], suggestion)
+		local path = suggestion.path
+		if utils.relative_path(root, vim.fs.joinpath(root, path)) then
+			by_path[path] = by_path[path] or {}
+			table.insert(by_path[path], suggestion)
 		else
-			notify.warn("Skipped a suggestion for a file outside the repository: " .. suggestion.path)
+			notify.warn("Skipped a suggestion for a file outside the repository: " .. path)
 		end
 	end
 
-	local skipped = 0
+	local applied, skipped = 0, 0
 	for path, list in pairs(by_path) do
-		-- Bottom up, so the line numbers of the ones above stay valid.
-		table.sort(list, function(a, b)
-			return a.first > b.first
-		end)
 		local file = vim.fs.joinpath(root, path)
-		local lines = vim.fn.readfile(file, "b")
-		local applied_from = math.huge
-		for _, suggestion in ipairs(list) do
-			if suggestion.last >= applied_from or suggestion.last > #lines then
-				skipped = skipped + 1
-			else
-				lines = replace(lines, suggestion)
-				applied_from = suggestion.first
-			end
+		local lines, count = M.apply_lines(vim.fn.readfile(file, "b"), hunks[path] or {}, list)
+		if count > 0 then
+			vim.fn.writefile(lines, file, "b")
 		end
-		vim.fn.writefile(lines, file, "b")
+		applied = applied + count
+		skipped = skipped + #list - count
 	end
 
+	if applied > 0 then
+		vim.cmd.checktime()
+	end
 	if skipped > 0 then
-		notify.warn(string.format("Skipped %d overlapping suggestions", skipped))
+		notify.warn(string.format("Applied %d, skipped %d whose lines changed", applied, skipped))
+	elseif applied > 0 then
+		notify.info("Suggestions applied")
 	end
 end
 
