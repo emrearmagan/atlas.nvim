@@ -1,49 +1,26 @@
-local dependencies = {
-	"atlas.providers.linear.client",
-	"atlas.config",
-	"atlas.core.http",
-	"atlas.core.memory_cache",
-	"atlas.core.logger",
-}
+local client = require("atlas.providers.linear.client")
+local config = require("atlas.config")
+local http = require("atlas.core.http")
+local logger = require("atlas.core.logger")
 
 describe("Linear client", function()
-	local saved, options, calls, logs, client, response, handle
+	local options, calls, logs, response, response_error, handle
 
 	before_each(function()
-		saved = {}
-		for _, name in ipairs(dependencies) do
-			saved[name] = { loaded = package.loaded[name], preload = package.preload[name] }
-			package.loaded[name] = nil
-			package.preload[name] = nil
-		end
 		options, calls, logs = { token = "lin_api_secret" }, {}, {}
-		response = { data = { viewer = { id = "user-1" } } }
+		config.options = { providers = { linear = options } }
+		response, response_error = { data = { viewer = { id = "user-1" } } }, nil
 		handle = { job_id = 42, cancel = function() end }
-		package.loaded["atlas.config"] = {
-			provider_options = function(id)
-				assert.equal("linear", id)
-				return options
-			end,
-		}
-		package.loaded["atlas.core.http"] = {
-			curl_request = function(method, url, headers, body, on_done)
-				table.insert(calls, { method = method, url = url, headers = headers, body = body })
-				on_done(response, nil)
-				return handle
-			end,
-		}
+		stub(http, "curl_request", function(method, url, headers, body, on_done, opts)
+			table.insert(calls, { method = method, url = url, headers = headers, body = body, opts = opts })
+			on_done(response, response_error)
+			return handle
+		end)
 		local function log(message, fields)
 			table.insert(logs, { message = message, fields = fields })
 		end
-		package.loaded["atlas.core.logger"] = { loginfo = log, logerror = log }
-		client = require("atlas.providers.linear.client")
-	end)
-
-	after_each(function()
-		for _, name in ipairs(dependencies) do
-			package.loaded[name] = saved[name].loaded
-			package.preload[name] = saved[name].preload
-		end
+		stub(logger, "loginfo", log)
+		stub(logger, "logerror", log)
 	end)
 
 	it("posts structured variables with a personal API key and unwraps data", function()
@@ -80,7 +57,7 @@ describe("Linear client", function()
 		end
 		options.token = nil
 		client.graphql("query { viewer { id } }", nil, function(_, err)
-			assert.matches("providers.linear.token", err, 1, true)
+			assert.matches("providers.linear.token", assert(err), 1, true)
 		end)
 		assert.equal(0, #calls)
 	end)
@@ -94,9 +71,7 @@ describe("Linear client", function()
 	end)
 
 	it("reports the GraphQL errors of a non-2xx response", function()
-		package.loaded["atlas.core.http"].curl_request = function(_, _, _, _, on_done)
-			on_done({ errors = { { message = "Argument Validation Error" } } }, 'HTTP 400: {"errors":[]}')
-		end
+		response, response_error = { errors = { { message = "Argument Validation Error" } } }, 'HTTP 400: {"errors":[]}'
 		client.graphql("query { viewer { id } }", nil, function(result, err)
 			assert.is_nil(result)
 			assert.equal("Argument Validation Error", err)
@@ -105,11 +80,11 @@ describe("Linear client", function()
 
 	it("sends the API key only to Linear upload URLs", function()
 		local downloads = {}
-		package.loaded["atlas.core.http"].download = function(url, headers, on_done)
+		stub(http, "download", function(url, headers, on_done)
 			table.insert(downloads, { url = url, headers = headers })
 			on_done("png")
 			return handle
-		end
+		end)
 		client.download_image("https://uploads.linear.app/a/b/c", "ENG-1", function() end)
 		client.download_image("https://example.com/c.png", "ENG-1", function() end)
 		assert.equal("lin_api_secret", downloads[1].headers.Authorization)
@@ -117,15 +92,7 @@ describe("Linear client", function()
 	end)
 
 	it("uploads an image to the signed URL and returns the asset URL", function()
-		local fn = vim.fn
-		vim.fn = setmetatable({
-			fnamemodify = function(path, modifier)
-				return modifier == ":e" and "PNG" or path:match("[^/]+$")
-			end,
-			getfsize = function()
-				return 68
-			end,
-		}, { __index = fn })
+		stub(vim.fn, "getfsize", 68)
 		response = {
 			data = {
 				fileUpload = {
@@ -139,19 +106,13 @@ describe("Linear client", function()
 			},
 		}
 		local url, err
-		package.loaded["atlas.core.http"].curl_request = function(method, target, headers, body, on_done, opts)
-			table.insert(calls, { method = method, url = target, headers = headers, body = body, opts = opts })
-			on_done(method == "PUT" and {} or response, nil)
-			return handle
-		end
-		client.upload_image("/tmp/shot.png", { issue = { key = "ENG-1" } }, function(value, message)
+		client.upload_image("/tmp/shot.PNG", { issue = { key = "ENG-1" } }, function(value, message)
 			url, err = value, message
 		end)
-		vim.fn = fn
 
 		assert.is_nil(err)
 		assert.equal("https://uploads.linear.app/asset", url)
-		for _, field in ipairs({ '"contentType":"image/png"', '"filename":"shot.png"', '"size":68' }) do
+		for _, field in ipairs({ '"contentType":"image/png"', '"filename":"shot.PNG"', '"size":68' }) do
 			assert.truthy(calls[1].body:find(field, 1, true))
 		end
 		assert.equal("PUT", calls[2].method)
@@ -159,6 +120,6 @@ describe("Linear client", function()
 		assert.equal("image/png", calls[2].headers["Content-Type"])
 		assert.equal("1", calls[2].headers["x-goog-meta"])
 		assert.is_nil(calls[2].headers.Authorization)
-		assert.same({ path = "/tmp/shot.png" }, calls[2].opts.file)
+		assert.same({ path = "/tmp/shot.PNG" }, calls[2].opts.file)
 	end)
 end)

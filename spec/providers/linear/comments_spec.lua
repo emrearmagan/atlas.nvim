@@ -1,9 +1,8 @@
-local api_name = "atlas.issues.providers.linear.api.comments"
-local client_name = "atlas.providers.linear.client"
+local api = require("atlas.issues.providers.linear.api.comments")
+local client = require("atlas.providers.linear.client")
 
 describe("Linear comments", function()
-	local previous_api, previous_client
-	local api, calls, cache
+	local calls
 	local issue = { key = "ROB-1", reporter = { id = "u-alice", name = "Alice" } }
 
 	local function page(nodes, next_cursor)
@@ -23,29 +22,11 @@ describe("Linear comments", function()
 	end
 
 	before_each(function()
-		previous_api = package.loaded[api_name]
-		previous_client = package.loaded[client_name]
 		calls = {}
-		cache = {}
-		package.loaded[client_name] = {
-			graphql = function(query, variables, done)
-				table.insert(calls, { query = query, variables = variables, done = done })
-				return { cancel = function() end }
-			end,
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-		}
-		package.loaded[api_name] = nil
-		api = require(api_name)
-	end)
-
-	after_each(function()
-		package.loaded[api_name] = previous_api
-		package.loaded[client_name] = previous_client
+		stub(client, "graphql", function(query, variables, done)
+			table.insert(calls, { query = query, variables = variables, done = done })
+			return { cancel = function() end }
+		end)
 	end)
 
 	it("pages through comments, nests replies and names bot authors", function()
@@ -106,7 +87,7 @@ describe("Linear comments", function()
 		assert.equal("c1", reply.thread_id)
 		assert.same({ id = "GitHub", name = "GitHub", username = "GitHub" }, reply.author)
 		assert.is_nil(reply.author_roles)
-		assert.equal(result, cache["linear:comments:ROB-1"])
+		assert.equal(result, (client.get_cache("linear:comments:ROB-1")))
 	end)
 
 	it("replies to the thread root", function()
@@ -165,6 +146,7 @@ describe("Linear comments", function()
 
 	it("fails to remove a reaction whose id is unknown, without a request", function()
 		local ok, failure
+		---@diagnostic disable-next-line: missing-fields
 		api.remove_reaction(issue, { id = "c1" }, "heart", function(value, err)
 			ok, failure = value, err
 		end)

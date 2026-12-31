@@ -1,5 +1,5 @@
-local client_name = "atlas.providers.linear.client"
-local notifications_name = "atlas.providers.linear.notifications"
+local client = require("atlas.providers.linear.client")
+local notifications = require("atlas.providers.linear.notifications")
 
 ---@param id string
 ---@param type_name string
@@ -21,32 +21,14 @@ local function issue_notification(id, type_name, read_at)
 end
 
 describe("Linear notifications", function()
-	local original_client, original_notifications
-	local notifications, calls, cache, response
+	local calls, response
 
 	before_each(function()
-		original_client = package.loaded[client_name]
-		original_notifications = package.loaded[notifications_name]
-		calls, cache, response = {}, {}, {}
-		package.loaded[client_name] = {
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			graphql = function(query, variables, on_done)
-				table.insert(calls, { query = query, variables = variables })
-				on_done(response, nil)
-			end,
-		}
-		package.loaded[notifications_name] = nil
-		notifications = require(notifications_name)
-	end)
-
-	after_each(function()
-		package.loaded[client_name] = original_client
-		package.loaded[notifications_name] = original_notifications
+		calls, response = {}, {}
+		stub(client, "graphql", function(query, variables, on_done)
+			table.insert(calls, { query = query, variables = variables })
+			on_done(response, nil)
+		end)
 	end)
 
 	it("groups issue notifications per issue and keeps other notifications as rows", function()
@@ -83,7 +65,7 @@ describe("Linear notifications", function()
 			},
 			{ id = "n3", title = "Workspace welcome", timestamp = "2026-12-15T10:00:00.000Z", unread = false },
 		}, result)
-		assert.are.equal(result, cache["linear:notifications"])
+		assert.are.equal(result, (client.get_cache("linear:notifications")))
 
 		notifications.fetch(nil, function() end)
 		assert.are.equal(1, #calls)

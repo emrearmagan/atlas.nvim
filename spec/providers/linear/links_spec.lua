@@ -1,7 +1,6 @@
+local client = require("atlas.providers.linear.client")
 local config = require("atlas.config")
-
-local client_name = "atlas.providers.linear.client"
-local links_name = "atlas.providers.linear.links"
+local links = require("atlas.providers.linear.links")
 
 ---@param key string
 local function issue(key)
@@ -9,36 +8,8 @@ local function issue(key)
 end
 
 describe("Linear links", function()
-	local original_options, original_client, original_links
-	local links, calls, cache, response
-
 	before_each(function()
-		original_options = config.options
-		original_client = package.loaded[client_name]
-		original_links = package.loaded[links_name]
 		config.options = { providers = { linear = { token = "token" }, github = {} } }
-		calls, cache = {}, {}
-		response = { issue = {} }
-		package.loaded[client_name] = {
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			graphql = function(query, variables, on_done)
-				table.insert(calls, { query = query, variables = variables })
-				on_done(response, nil)
-			end,
-		}
-		package.loaded[links_name] = nil
-		links = require(links_name)
-	end)
-
-	after_each(function()
-		config.options = original_options
-		package.loaded[client_name] = original_client
-		package.loaded[links_name] = original_links
 	end)
 
 	it("maps parent, sub-issues, relations both ways and attachments", function()
@@ -93,8 +64,11 @@ describe("Linear links", function()
 	end)
 
 	it("reports a missing issue", function()
-		response = { issue = vim.NIL }
-		local result, err = {}, nil
+		stub(client, "graphql", function(_, _, on_done)
+			on_done({ issue = vim.NIL }, nil)
+		end)
+		local result, err
+		---@diagnostic disable-next-line: missing-fields
 		links.fetch("issue", { key = "ENG-9" }, nil, function(value, message)
 			result, err = value, message
 		end)

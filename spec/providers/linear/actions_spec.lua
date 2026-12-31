@@ -1,18 +1,14 @@
-local registry_name = "atlas.issues.providers.linear.actions.registry"
-local api_name = "atlas.issues.providers.linear.api.issues"
-local metadata_name = "atlas.issues.providers.linear.api.metadata"
-local users_name = "atlas.providers.linear.users"
-local state_name = "atlas.issues.state"
-local controller_name = "atlas.issues.ui.dashboard.controller"
-local notify_name = "atlas.core.notify"
-local picker_name = "atlas.ui.picker"
-local module_names =
-	{ registry_name, api_name, metadata_name, users_name, state_name, controller_name, notify_name, picker_name }
+local controller = require("atlas.issues.ui.dashboard.controller")
+local issues_api = require("atlas.issues.providers.linear.api.issues")
+local issues_state = require("atlas.issues.state")
+local metadata = require("atlas.issues.providers.linear.api.metadata")
+local notify = require("atlas.core.notify")
+local picker = require("atlas.ui.picker")
+local registry = require("atlas.issues.providers.linear.actions.registry")
+local users = require("atlas.providers.linear.users")
 
 describe("Linear quick actions", function()
-	local original = {}
-	local original_input
-	local registry, updates, subscriptions, pick, picked_labels, refreshed, view, input
+	local updates, pick, picked_labels, view, input
 	local issue = {
 		key = "ROB-2",
 		title = "Test",
@@ -42,85 +38,50 @@ describe("Linear quick actions", function()
 	end
 
 	before_each(function()
-		for _, name in ipairs(module_names) do
-			original[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
-		original_input = vim.ui and vim.ui.input
-		vim.ui = vim.ui or {}
-		updates, subscriptions, pick, picked_labels, refreshed, input = {}, {}, nil, nil, false, nil
+		updates, pick, picked_labels, input = {}, nil, nil, nil
 		view = { name = "Assigned", filter = { team = { key = { eq = "ROB" } } } }
-		package.loaded[notify_name] = setmetatable({}, {
-			__index = function()
-				return function() end
-			end,
-		})
-		package.loaded[picker_name] = {
-			select = function(opts)
-				pick = opts
-			end,
-			multi_select = function(opts)
-				picked_labels = opts
-			end,
-		}
-		package.loaded[state_name] = {
-			search_view = function()
-				return view
-			end,
-		}
-		package.loaded[controller_name] = {
-			refresh_view = function()
-				refreshed = true
-			end,
-		}
-		vim.ui.input = function(opts, on_confirm)
+		stub(notify, "loading")
+		stub(notify, "clear")
+		stub(notify, "success")
+		stub(picker, "select", function(opts)
+			pick = opts
+		end)
+		stub(picker, "multi_select", function(opts)
+			picked_labels = opts
+		end)
+		stub(issues_state, "search_view", function()
+			return view
+		end)
+		stub(vim.ui, "input", function(opts, on_confirm)
 			input = { opts = opts, confirm = on_confirm }
-		end
-		package.loaded[users_name] = {
-			fetch_user = function(done)
-				done({ id = "me", name = "Me" })
-			end,
-		}
-		package.loaded[metadata_name] = {
-			list_transitions = function(team_id, done)
-				assert.equal("team-uuid", team_id)
-				done({
-					{ id = "state-todo", name = "Todo", to_status_name = "Todo", icon = { icon = "o" } },
-					{ id = "state-done", name = "Done", to_status_name = "Done", icon = { icon = "x" } },
-				})
-			end,
-			list_members = function(_, done)
-				done({
-					{ id = "me", name = "Me" },
-					{ id = "user-2", name = "Other" },
-					{ id = "user-3", name = "Third" },
-				})
-			end,
-			list_labels = function(_, done)
-				done({ { id = "label-a", name = "Bug" }, { id = "label-b", name = "Feature" } })
-			end,
-		}
-		package.loaded[api_name] = {
-			update_issue = function(key, fields, done)
-				table.insert(updates, { key = key, input = fields })
-				done({ key = key })
-			end,
-			set_subscription = function(key, subscribe, done)
-				table.insert(subscriptions, { key = key, subscribe = subscribe })
-				done(subscribe)
-			end,
-			fetch_issue = function(_, _, done)
-				done({ labels = { { id = "label-a", name = "Bug" } }, is_subscribed = false })
-			end,
-		}
-		registry = require(registry_name)
-	end)
-
-	after_each(function()
-		vim.ui.input = original_input
-		for _, name in ipairs(module_names) do
-			package.loaded[name] = original[name]
-		end
+		end)
+		stub(users, "fetch_user", function(done)
+			done({ id = "me", name = "Me" })
+		end)
+		stub(metadata, "list_transitions", function(team_id, done)
+			assert.equal("team-uuid", team_id)
+			done({
+				{ id = "state-todo", name = "Todo", to_status_name = "Todo", icon = { icon = "o" } },
+				{ id = "state-done", name = "Done", to_status_name = "Done", icon = { icon = "x" } },
+			})
+		end)
+		stub(metadata, "list_members", function(_, done)
+			done({
+				{ id = "me", name = "Me" },
+				{ id = "user-2", name = "Other" },
+				{ id = "user-3", name = "Third" },
+			})
+		end)
+		stub(metadata, "list_labels", function(_, done)
+			done({ { id = "label-a", name = "Bug" }, { id = "label-b", name = "Feature" } })
+		end)
+		stub(issues_api, "update_issue", function(key, fields, done)
+			table.insert(updates, { key = key, input = fields })
+			done({ key = key })
+		end)
+		stub(issues_api, "fetch_issue", function(_, _, done)
+			done({ labels = { { id = "label-a", name = "Bug" } }, is_subscribed = false })
+		end)
 	end)
 
 	it("transitions to a workflow state other than the current one", function()
@@ -163,6 +124,11 @@ describe("Linear quick actions", function()
 	end)
 
 	it("toggles the subscription and updates loaded details", function()
+		local subscriptions = {}
+		stub(issues_api, "set_subscription", function(key, subscribe, done)
+			table.insert(subscriptions, { key = key, subscribe = subscribe })
+			done(subscribe)
+		end)
 		local details = { is_subscribed = true }
 		local result = run("toggle_subscription", { details = details })
 		assert.same({ { key = "ROB-2", subscribe = false } }, subscriptions)
@@ -172,26 +138,26 @@ describe("Linear quick actions", function()
 		result = run("toggle_subscription")
 		assert.same({ key = "ROB-2", subscribe = true }, subscriptions[2])
 		assert.same({ issue_key = "ROB-2" }, result())
+	end)
 
-		local warned
-		package.loaded[notify_name].warn = function(message)
-			warned = message
-		end
-		package.loaded[api_name].set_subscription = function(_, _, done)
+	it("warns when Linear keeps the assignee subscribed", function()
+		local warn = stub(notify, "warn")
+		stub(issues_api, "set_subscription", function(_, _, done)
 			done(true)
-		end
-		details.is_subscribed = true
+		end)
+		local details = { is_subscribed = true }
 		run("toggle_subscription", { details = details })
 		assert.is_true(details.is_subscribed)
-		assert.equal("Linear keeps the assignee subscribed to ROB-2", warned)
+		assert.stub(warn).was.called_with("Linear keeps the assignee subscribed to ROB-2")
 	end)
 
 	it("edits the search text and keeps the view's filter", function()
+		local refresh = stub(controller, "refresh_view")
 		run("edit_search")
 		assert.equal("", input.opts.default)
 		input.confirm("  login bug ")
 		assert.equal("login bug", view.search)
 		assert.same({ team = { key = { eq = "ROB" } } }, view.filter)
-		assert.is_true(refreshed)
+		assert.stub(refresh).was.called(1)
 	end)
 end)

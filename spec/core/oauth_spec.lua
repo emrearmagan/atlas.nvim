@@ -1,6 +1,8 @@
+local http = require("atlas.core.http")
+local storage = require("atlas.core.storage")
+
 describe("core.oauth", function()
-	local original_vim, original_modules
-	local requests, timers, files, chmods
+	local oauth, requests, timers
 
 	local source = {
 		id = "github",
@@ -11,102 +13,51 @@ describe("core.oauth", function()
 		token_url = "https://github.test/login/oauth/access_token",
 	}
 
-	local token_path = "/data/atlas-oauth/github-github.test.json"
+	local function token_path()
+		return oauth.path(source)
+	end
 
-	local function install_http()
-		package.loaded["atlas.core.http"] = {
-			curl_request = function(method, url, headers, data, callback)
-				local request = {
-					method = method,
-					url = url,
-					headers = headers,
-					data = data,
-					callback = callback,
-					cancelled = false,
-				}
-				table.insert(requests, request)
-				return {
-					job_id = #requests,
-					cancel = function()
-						request.cancelled = true
-					end,
-				}
-			end,
-		}
+	local function stored()
+		return (storage.read(token_path()))
+	end
+
+	local function store(token)
+		storage.write(token_path(), token)
 	end
 
 	before_each(function()
-		original_vim = vim
-		original_modules = {}
-		for _, name in ipairs({
-			"atlas.core.oauth",
-			"atlas.core.http",
-			"atlas.core.logger",
-			"atlas.core.storage",
-		}) do
-			original_modules[name] = { loaded = package.loaded[name], preload = package.preload[name] }
-			package.loaded[name] = nil
-			package.preload[name] = nil
-		end
+		package.loaded["atlas.core.oauth"] = nil
+		oauth = require("atlas.core.oauth")
+		requests, timers = {}, {}
+		stub(vim, "defer_fn", function(fn, ms)
+			table.insert(timers, { fn = fn, ms = ms })
+			return {
+				stop = function() end,
+				close = function() end,
+			}
+		end)
 
-		requests, timers, files, chmods = {}, {}, {}, {}
-		_G.vim = vim.tbl_extend("force", vim, {
-			defer_fn = function(fn, ms)
-				table.insert(timers, { fn = fn, ms = ms })
-				return {
-					stop = function() end,
-					close = function() end,
-				}
-			end,
-			uv = {
-				fs_chmod = function(path, mode)
-					table.insert(chmods, { path = path, mode = mode })
+		stub(http, "curl_request", function(method, url, headers, data, callback)
+			local request = {
+				method = method,
+				url = url,
+				headers = headers,
+				data = data,
+				callback = callback,
+				cancelled = false,
+			}
+			table.insert(requests, request)
+			return {
+				job_id = #requests,
+				cancel = function()
+					request.cancelled = true
 				end,
-			},
-			fn = vim.tbl_extend("force", vim.fn, {
-				mkdir = function()
-					return 1
-				end,
-				filereadable = function(path)
-					return files[path] ~= nil and 1 or 0
-				end,
-				delete = function(path)
-					files[path] = nil
-					return 0
-				end,
-			}),
-		})
-
-		package.loaded["atlas.core.logger"] = {
-			loginfo = function() end,
-			logwarn = function() end,
-			logerror = function() end,
-		}
-		package.loaded["atlas.core.storage"] = {
-			root = function()
-				return "/data/atlas"
-			end,
-			read = function(path)
-				return files[path], nil
-			end,
-			write = function(path, value)
-				files[path] = value
-				return nil
-			end,
-		}
-		install_http()
-	end)
-
-	after_each(function()
-		_G.vim = original_vim
-		for name, saved in pairs(original_modules) do
-			package.loaded[name] = saved.loaded
-			package.preload[name] = saved.preload
-		end
+			}
+		end)
+		vim.fn.delete(token_path())
 	end)
 
 	it("runs the device flow and stores the token with owner-only permissions", function()
-		local oauth = require("atlas.core.oauth")
 		local code
 		local token, err
 
@@ -161,14 +112,12 @@ describe("core.oauth", function()
 		assert.equal("client-123", token.client_id)
 		assert.truthy(token.expires_at > os.time())
 
-		local stored = files[token_path]
-		assert.equal("access-1", stored.access_token)
-		assert.equal("refresh-1", stored.refresh_token)
-		assert.equal(384, chmods[1].mode)
+		assert.equal("access-1", stored().access_token)
+		assert.equal("refresh-1", stored().refresh_token)
+		assert.equal(384, vim.uv.fs_stat(token_path()).mode % 512)
 	end)
 
 	it("waits longer after slow_down", function()
-		local oauth = require("atlas.core.oauth")
 		oauth.login(source, {}, function() end)
 		requests[1].callback({
 			device_code = "device-1",
@@ -184,7 +133,6 @@ describe("core.oauth", function()
 	end)
 
 	it("stops polling when the login is cancelled", function()
-		local oauth = require("atlas.core.oauth")
 		local called = false
 		local handle = oauth.login(source, {}, function()
 			called = true
@@ -206,7 +154,6 @@ describe("core.oauth", function()
 	end)
 
 	it("reports an expired device code", function()
-		local oauth = require("atlas.core.oauth")
 		local err
 		oauth.login(source, {}, function(_, login_err)
 			err = login_err
@@ -225,12 +172,11 @@ describe("core.oauth", function()
 	end)
 
 	it("returns a stored token without a request", function()
-		local oauth = require("atlas.core.oauth")
-		files[token_path] = {
+		store({
 			access_token = "cached",
 			client_id = "client-123",
 			expires_at = os.time() + 3600,
-		}
+		})
 
 		local token
 		oauth.ensure(source, function(value)
@@ -242,13 +188,12 @@ describe("core.oauth", function()
 	end)
 
 	it("refreshes an expired token once for concurrent callers", function()
-		local oauth = require("atlas.core.oauth")
-		files[token_path] = {
+		store({
 			access_token = "old",
 			refresh_token = "refresh-1",
 			client_id = "client-123",
 			expires_at = os.time() - 10,
-		}
+		})
 
 		local tokens = {}
 		oauth.ensure(source, function(value)
@@ -266,18 +211,17 @@ describe("core.oauth", function()
 		}, nil, 200)
 
 		assert.same({ "new", "new" }, tokens)
-		assert.equal("new", files[token_path].access_token)
-		assert.equal("refresh-2", files[token_path].refresh_token)
+		assert.equal("new", stored().access_token)
+		assert.equal("refresh-2", stored().refresh_token)
 	end)
 
 	it("clears a rejected refresh token and asks for a new login", function()
-		local oauth = require("atlas.core.oauth")
-		files[token_path] = {
+		store({
 			access_token = "old",
 			refresh_token = "refresh-1",
 			client_id = "client-123",
 			expires_at = os.time() - 10,
-		}
+		})
 
 		local err
 		oauth.ensure(source, function(_, value)
@@ -286,17 +230,16 @@ describe("core.oauth", function()
 		requests[1].callback({ error = "bad_refresh_token" }, "HTTP 400: bad_refresh_token", 400)
 
 		assert.equal("OAuth session expired. Run :Atlas auth github", err)
-		assert.is_nil(files[token_path])
+		assert.is_nil(stored())
 	end)
 
 	it("keeps a shared refresh alive when one caller cancels", function()
-		local oauth = require("atlas.core.oauth")
-		files[token_path] = {
+		store({
 			access_token = "old",
 			refresh_token = "refresh-1",
 			client_id = "client-123",
 			expires_at = os.time() - 10,
-		}
+		})
 
 		local first, second
 		local handle = oauth.ensure(source, function(value)
@@ -314,13 +257,12 @@ describe("core.oauth", function()
 	end)
 
 	it("cancels the refresh when every caller cancels", function()
-		local oauth = require("atlas.core.oauth")
-		files[token_path] = {
+		store({
 			access_token = "old",
 			refresh_token = "refresh-1",
 			client_id = "client-123",
 			expires_at = os.time() - 10,
-		}
+		})
 
 		local first = oauth.ensure(source, function() end)
 		local second = oauth.ensure(source, function() end)
@@ -331,12 +273,11 @@ describe("core.oauth", function()
 	end)
 
 	it("reports an expired token that cannot be refreshed", function()
-		local oauth = require("atlas.core.oauth")
-		files[token_path] = {
+		store({
 			access_token = "old",
 			client_id = "client-123",
 			expires_at = os.time() - 10,
-		}
+		})
 
 		local err
 		oauth.ensure(source, function(_, value)

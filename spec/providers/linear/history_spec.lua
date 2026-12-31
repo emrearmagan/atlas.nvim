@@ -1,5 +1,5 @@
-local api_name = "atlas.issues.providers.linear.api.history"
-local client_name = "atlas.providers.linear.client"
+local api = require("atlas.issues.providers.linear.api.history")
+local client = require("atlas.providers.linear.client")
 local mapper = require("atlas.issues.providers.linear.api.mapper")
 
 local ALICE = { id = "u-alice", name = "Alice", displayName = "alice" }
@@ -121,8 +121,7 @@ describe("Linear history mapper", function()
 end)
 
 describe("Linear history", function()
-	local previous_api, previous_client
-	local api, calls, cache
+	local calls
 	local issue = { key = "ROB-1" }
 
 	local function page(nodes, next_cursor)
@@ -137,29 +136,11 @@ describe("Linear history", function()
 	end
 
 	before_each(function()
-		previous_api = package.loaded[api_name]
-		previous_client = package.loaded[client_name]
 		calls = {}
-		cache = {}
-		package.loaded[client_name] = {
-			graphql = function(query, variables, done)
-				table.insert(calls, { query = query, variables = variables, done = done })
-				return { cancel = function() end }
-			end,
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-		}
-		package.loaded[api_name] = nil
-		api = require(api_name)
-	end)
-
-	after_each(function()
-		package.loaded[api_name] = previous_api
-		package.loaded[client_name] = previous_client
+		stub(client, "graphql", function(query, variables, done)
+			table.insert(calls, { query = query, variables = variables, done = done })
+			return { cancel = function() end }
+		end)
 	end)
 
 	it("pages through the history and lists it oldest first", function()
@@ -183,6 +164,6 @@ describe("Linear history", function()
 				return entry.body or entry.label
 			end, result)
 		)
-		assert.equal(result, cache["linear:history:ROB-1"])
+		assert.equal(result, (client.get_cache("linear:history:ROB-1")))
 	end)
 end)

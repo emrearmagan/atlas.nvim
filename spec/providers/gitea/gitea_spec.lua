@@ -1,20 +1,8 @@
+local gitea = require("atlas.pulls.providers.forge.gitea.api")
 local config = require("atlas.config")
-local mapper = require("atlas.pulls.providers.forge.api.mapper").new("gitea")
-local pull_requests = require("atlas.pulls.providers.forge.api.pullrequests")
-local reviews_api = require("atlas.pulls.providers.forge.api.reviews")
+local service = require("atlas.providers.forge.gitea.api")
 
 describe("Gitea", function()
-	local old_config
-	before_each(function()
-		old_config = config.domain_options
-		config.domain_options = function()
-			return { draft_prefix = "Draft:" }
-		end
-	end)
-	after_each(function()
-		config.domain_options = old_config
-	end)
-
 	it("expands closed searches into merged and declined while preserving literal text", function()
 		local query = require("atlas.pulls.providers.forge.query")
 		local view = {}
@@ -63,53 +51,38 @@ describe("Gitea", function()
 	end)
 
 	it("searches a scoped repository view by owner and keeps only that repository", function()
-		local endpoint, params
-		local service = {
-			id = "gitea",
-			name = "Gitea",
-			url_encode = tostring,
-			base_url = function()
-				return "https://forge.example"
-			end,
-			query = function(values)
-				params = values
-				return ""
-			end,
-			get_persistent_cache = function()
-				return nil, false
-			end,
-			set_persistent_cache = function() end,
-			request = function(_, path, _, done)
-				endpoint = path
-				local user = { id = 1, login = "alice" }
-				done({
-					{
-						number = 1,
-						state = "open",
-						user = user,
-						pull_request = {},
-						repository = { full_name = "Owner/Repo" },
-					},
-					{
-						number = 2,
-						state = "open",
-						user = user,
-						pull_request = {},
-						repository = { full_name = "owner/other" },
-					},
-				}, nil)
-			end,
-		}
+		service.clear_cache()
+		local request = stub(service, "request", function(_, _, _, done)
+			local user = { id = 1, login = "alice" }
+			done({
+				{
+					number = 1,
+					state = "open",
+					user = user,
+					pull_request = {},
+					repository = { full_name = "Owner/Repo" },
+				},
+				{
+					number = 2,
+					state = "open",
+					user = user,
+					pull_request = {},
+					repository = { full_name = "owner/other" },
+				},
+			}, nil)
+		end)
 		local result
-		pull_requests
-			.new(service, mapper)
-			.list({ repo = "owner/repo", scope = "review_requested" }, { "OPEN" }, {}, function(page, err)
-				assert.is_nil(err)
-				result = page.items
-			end)
-		assert.equal("/repos/issues/search", endpoint)
-		assert.is_true(params.review_requested)
-		assert.equal("owner", params.owner)
+		gitea.pullrequests.list({ repo = "owner/repo", scope = "review_requested" }, { "OPEN" }, {}, function(page, err)
+			assert.is_nil(err)
+			result = page.items
+		end)
+		assert.stub(request).was.called_with(
+			"GET",
+			"/repos/issues/search?limit=50&owner=owner&page=1&review_requested=true&state=open&type=pulls",
+			nil,
+			match._,
+			match._
+		)
 		assert.same(
 			{ "1" },
 			vim.tbl_map(function(pr)
@@ -126,33 +99,26 @@ describe("Gitea", function()
 	}
 
 	it("groups comments by review position and keeps pending state separate from resolution", function()
-		local service = {
-			id = "gitea",
-			name = "Gitea",
-			url_encode = tostring,
-			notifications = {},
-			fetch_all = function(_, _, _, done)
+		stub(service, "request", function(_, endpoint, _, done)
+			if endpoint:match("/reviews%?") then
 				done({
 					{ id = 10, state = "COMMENT", comments_count = 3, stale = true },
 					{ id = 12, state = "PENDING", comments_count = 1 },
 				}, nil)
-			end,
-			request = function(_, endpoint, _, done)
-				if endpoint:match("/10/comments$") then
-					done({
-						{ id = 102, path = "main.lua", position = 7 },
-						{ id = 103, path = "main.lua", position = 9 },
-						{ id = 101, path = "main.lua", position = 7 },
-					}, nil)
-				else
-					done({
-						{ id = 121, path = "main.lua", original_position = 4, resolver = { id = 1, login = "alice" } },
-					}, nil)
-				end
-			end,
-		}
+			elseif endpoint:match("/10/comments$") then
+				done({
+					{ id = 102, path = "main.lua", position = 7 },
+					{ id = 103, path = "main.lua", position = 9 },
+					{ id = 101, path = "main.lua", position = 7 },
+				}, nil)
+			else
+				done({
+					{ id = 121, path = "main.lua", original_position = 4, resolver = { id = 1, login = "alice" } },
+				}, nil)
+			end
+		end)
 		local result
-		reviews_api.new(service, mapper).fetch(review_pr, nil, function(value, err)
+		gitea.reviews.fetch(review_pr, nil, function(value, err)
 			assert.is_nil(err)
 			result = value.comments
 		end)
@@ -171,27 +137,22 @@ describe("Gitea", function()
 	end)
 
 	it("posts a multiline comment on the last selected line", function()
-		local posted
-		local service = {
-			id = "gitea",
-			name = "Gitea",
-			url_encode = tostring,
-			request = function(method, _, data, done)
-				if method == "POST" then
-					posted = data.comments[1]
-					done({ id = 5, commit_id = "head" }, nil)
-				else
-					done({ { id = 6, path = "main.lua", position = 4 } }, nil)
-				end
-			end,
-		}
+		local request = stub(service, "request", function(method, _, _, done)
+			if method == "POST" then
+				done({ id = 5, commit_id = "head" }, nil)
+			else
+				done({ { id = 6, path = "main.lua", position = 4 } }, nil)
+			end
+		end)
 		local created
-		reviews_api
-			.new(service, mapper)
-			.add(review_pr, "Range", { path = "main.lua", start_to = 2, to = 4 }, nil, function(comment)
-				created = comment
-			end)
-		assert.same({ body = "Range", path = "main.lua", new_position = 4 }, posted)
+		gitea.reviews.add(review_pr, "Range", { path = "main.lua", start_to = 2, to = 4 }, nil, function(comment)
+			created = comment
+		end)
+		assert.stub(request).was.called_with("POST", "/repos/owner/repo/pulls/3/reviews", {
+			event = "COMMENT",
+			commit_id = "head",
+			comments = { { body = "Range", path = "main.lua", new_position = 4 } },
+		}, match._, match._)
 		assert.equal(6, created.id)
 	end)
 
@@ -206,31 +167,24 @@ describe("Gitea", function()
 			base = { ref = "main", sha = "base", repo = { full_name = "owner/repo" } },
 		}
 		local writes = {}
-		local service = {
-			id = "gitea",
-			name = "Gitea",
-			url_encode = tostring,
-			base_url = function()
-				return "https://forge.example"
-			end,
-			fetch_all = function(_, _, _, done)
+		stub(service, "request", function(method, _, data, done)
+			if method == "GET" then
 				done({
 					{ id = 1, state = "REQUEST_REVIEW", user = { id = 2, login = "keep" } },
 					{ id = 2, state = "REQUEST_REVIEW", user = { id = 3, login = "remove" } },
 				}, nil)
-			end,
-			request = function(method, _, data, done)
-				writes[#writes + 1] = { method = method, data = data }
-				if method == "PATCH" then
-					for key, value in pairs(data) do
-						raw[key] = value
-					end
-					raw.draft = accept_draft and raw.title:sub(1, 6) == "Draft:"
+				return
+			end
+			writes[#writes + 1] = { method = method, data = data }
+			if method == "PATCH" then
+				for key, value in pairs(data) do
+					raw[key] = value
 				end
-				done(vim.deepcopy(raw), nil)
-			end,
-		}
-		return pull_requests.new(service, mapper), mapper.to_pull_request(raw), writes
+				raw.draft = accept_draft and raw.title:sub(1, 6) == "Draft:"
+			end
+			done(vim.deepcopy(raw), nil)
+		end)
+		return gitea.pullrequests, gitea.mapper.to_pull_request(raw), writes
 	end
 
 	local function saved(ok, err)
@@ -239,6 +193,7 @@ describe("Gitea", function()
 	end
 
 	it("preserves the configured draft prefix on rename and removes it when ready", function()
+		stub(config, "domain_options", { draft_prefix = "Draft:" })
 		local api, pr = editing_api(true)
 		api.update_pr(pr, { title = "Renamed" }, saved)
 		assert.equal("Draft: Renamed", pr.title)
@@ -249,6 +204,7 @@ describe("Gitea", function()
 	end)
 
 	it("restores the title without changing the body when the server rejects draft state", function()
+		stub(config, "domain_options", { draft_prefix = "Draft:" })
 		local api, pr, writes = editing_api(false)
 		pr.title, pr.state = "Original", "open"
 		api.update_pr(pr, { draft = true, body = "Must not change" }, function(ok, err)

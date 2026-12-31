@@ -1,36 +1,18 @@
-local function fresh_module()
-	package.loaded["atlas.pulls.providers.bitbucket.api.pullrequests"] = nil
-	return require("atlas.pulls.providers.bitbucket.api.pullrequests")
-end
-
-local function stub_service(request)
-	package.preload["atlas.providers.bitbucket.client"] = function()
-		return {
-			request = request,
-		}
-	end
-end
+local api = require("atlas.pulls.providers.bitbucket.api.pullrequests")
+local client = require("atlas.providers.bitbucket.client")
 
 describe("bitbucket pull request updates", function()
 	local calls
 
 	before_each(function()
 		calls = {}
-		package.loaded["atlas.providers.bitbucket.client"] = nil
-	end)
-
-	after_each(function()
-		package.preload["atlas.providers.bitbucket.client"] = nil
-		package.loaded["atlas.providers.bitbucket.client"] = nil
-		package.loaded["atlas.pulls.providers.bitbucket.api.pullrequests"] = nil
-	end)
-
-	it("combines the merge title and body", function()
-		stub_service(function(_, _, body, callback)
+		stub(client, "request", function(_, _, body, callback)
 			table.insert(calls, body)
 			callback({}, nil)
 		end)
-		local api = fresh_module()
+	end)
+
+	it("combines the merge title and body", function()
 		local pr = {
 			id = 5,
 			links = { merge = "https://api.bitbucket.org/2.0/repositories/ws/repo/pullrequests/5/merge" },
@@ -54,11 +36,6 @@ describe("bitbucket pull request updates", function()
 	end)
 
 	it("preserves explicit empty selections and false draft", function()
-		stub_service(function(_, _, body, callback)
-			table.insert(calls, body)
-			callback({}, nil)
-		end)
-		local api = fresh_module()
 		local pr = { id = 5, links = { self = "url" } }
 
 		api.update_pr(pr, { body = "", draft = false, reviewers = {} }, function(ok, err)

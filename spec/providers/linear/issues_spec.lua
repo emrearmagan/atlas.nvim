@@ -1,9 +1,8 @@
-local api_name = "atlas.issues.providers.linear.api.issues"
-local client_name = "atlas.providers.linear.client"
+local api = require("atlas.issues.providers.linear.api.issues")
+local client = require("atlas.providers.linear.client")
 
 describe("Linear issues", function()
-	local previous_api, previous_client
-	local api, calls, cache
+	local calls
 
 	local function raw_issue(key)
 		return { id = key .. "-uuid", identifier = key, title = key .. " title", description = "Details" }
@@ -18,35 +17,19 @@ describe("Linear issues", function()
 	end
 
 	before_each(function()
-		previous_api = package.loaded[api_name]
-		previous_client = package.loaded[client_name]
 		calls = {}
-		cache = {}
-		package.loaded[client_name] = {
-			graphql = function(query, variables, done)
-				local call = { query = query, variables = variables, done = done, handle = { cancel = function() end } }
-				table.insert(calls, call)
-				return call.handle
-			end,
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-		}
-		package.loaded[api_name] = nil
-		api = require(api_name)
-	end)
-
-	after_each(function()
-		package.loaded[api_name] = previous_api
-		package.loaded[client_name] = previous_client
+		stub(client, "get_cache")
+		stub(client, "graphql", function(query, variables, done)
+			local call = { query = query, variables = variables, done = done, handle = { cancel = function() end } }
+			table.insert(calls, call)
+			return call.handle
+		end)
 	end)
 
 	it("passes native filters and pagination as variables and preserves cancellation", function()
 		local filter = { team = { key = { eq = "ENG" } }, assignee = { isMe = { eq = true } } }
 		local result, failure
+		---@diagnostic disable-next-line: missing-fields
 		local handle = api.list_issues({ filter = filter, order_by = "updatedAt", include_archived = true }, {
 			pagelen = 20,
 			cursor = "previous-page",
@@ -87,6 +70,7 @@ describe("Linear issues", function()
 	it("uses text search without interpolating search terms into GraphQL", function()
 		local term = 'login "quoted" \\ backslash'
 		local result
+		---@diagnostic disable-next-line: missing-fields
 		api.list_issues({ search = term, filter = { priority = { eq = 1 } } }, { pagelen = 10 }, function(page)
 			result = page
 		end)
@@ -103,6 +87,7 @@ describe("Linear issues", function()
 	end)
 
 	it("omits empty filters so Neovim does not encode them as JSON arrays", function()
+		---@diagnostic disable-next-line: missing-fields
 		api.list_issues({ filter = {} }, { pagelen = 10 }, function() end)
 		assert.is_nil(calls[1].variables.filter)
 	end)

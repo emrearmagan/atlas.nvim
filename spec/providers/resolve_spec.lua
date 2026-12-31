@@ -2,10 +2,7 @@ local config = require("atlas.config")
 local providers = require("atlas.providers")
 
 describe("providers.resolve", function()
-	local original_options
-
 	before_each(function()
-		original_options = config.options
 		config.options = {
 			providers = {
 				azure = { base_url = "https://dev.azure.com/acme", token = "token" },
@@ -34,10 +31,6 @@ describe("providers.resolve", function()
 				linear = {},
 			},
 		}
-	end)
-
-	after_each(function()
-		config.options = original_options
 	end)
 
 	describe("GitHub", function()
@@ -484,7 +477,7 @@ describe("providers.resolve", function()
 				"https://linear.app.evil.test/acme/issue/ENG-123",
 				"git@linear.app:acme/issue/ENG-123",
 			}) do
-				assert.is_nil(providers.resolve(value), value)
+				assert.is_nil(providers.resolve(value))
 			end
 		end)
 	end)
@@ -496,7 +489,7 @@ describe("providers.resolve", function()
 		end
 
 		it("go to the configured issue provider, Jira first", function()
-			local providers_options = config.options.providers
+			local providers_options = assert(config.options.providers)
 			local jira_options, linear_options = providers_options.jira, providers_options.linear
 
 			providers_options.jira = nil

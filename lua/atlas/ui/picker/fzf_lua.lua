@@ -206,6 +206,7 @@ function M.open(request)
 		end)
 	end
 
+	opts = picker.backend_opts("fzf-lua", opts, request)
 	if request.fetch then
 		opts.query_delay = request.debounce_ms
 		local first = true

@@ -1,11 +1,5 @@
-local modules = {
-	"atlas.providers.azure.client",
-	"atlas.providers.azure.repositories",
-	"atlas.pulls.providers.azure.api.mapper",
-	"atlas.pulls.providers.azure.api.reviews",
-	"atlas.pulls.providers.azure.api.changes",
-	"atlas.pulls.providers.azure.api.comments",
-}
+local client = require("atlas.providers.azure.client")
+local changes = require("atlas.pulls.providers.azure.api.changes")
 local pr = {
 	id = 1,
 	repo_full_name = "Platform/api",
@@ -19,47 +13,28 @@ local function comment(id, parent)
 end
 
 describe("Azure review mapping", function()
-	local saved, threads, reviewers, files
+	local threads, reviewers, files
 
 	before_each(function()
-		saved, threads, reviewers, files = {}, {}, {}, {}
-		for _, name in ipairs(modules) do
-			saved[name], package.loaded[name] = package.loaded[name], nil
-		end
-		local client = require(modules[1])
-		package.loaded[modules[1]] = {
-			url_encode = client.url_encode,
-			build_query = client.build_query,
-			get_cache = function() end,
-			set_cache = function() end,
-			get_persistent_cache = function()
-				return { id = "me" }, true
-			end,
-			request = function(_, endpoint, _, done)
-				if endpoint:match("/reviewers$") then
-					done({ value = reviewers }, nil)
-				else
-					assert.matches("/threads?$baseIteration=0&$iteration=2", endpoint, 1, true)
-					done({ value = threads }, nil)
-				end
-			end,
-		}
-		package.loaded["atlas.pulls.providers.azure.api.changes"] = {
-			fetch_iteration = function(_, commit, done)
-				assert.equal("head", commit)
-				done(2, nil)
-			end,
-			fetch_file_diffs = function(_, iteration, _, done)
-				assert.equal(2, iteration)
-				done(files, nil)
-			end,
-		}
-	end)
-
-	after_each(function()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
+		threads, reviewers, files = {}, {}, {}
+		stub(client, "get_cache")
+		stub(client, "get_persistent_cache", { id = "me" }, true)
+		stub(client, "request", function(_, endpoint, _, done)
+			if endpoint:match("/reviewers$") then
+				done({ value = reviewers }, nil)
+			else
+				assert.matches("/threads?$baseIteration=0&$iteration=2", endpoint, 1, true)
+				done({ value = threads }, nil)
+			end
+		end)
+		stub(changes, "fetch_iteration", function(_, commit, done)
+			assert.equal("head", commit)
+			done(2, nil)
+		end)
+		stub(changes, "fetch_file_diffs", function(_, iteration, _, done)
+			assert.equal(2, iteration)
+			done(files, nil)
+		end)
 	end)
 
 	it("uses fresh reviewer votes and preserves raw mention tokens", function()

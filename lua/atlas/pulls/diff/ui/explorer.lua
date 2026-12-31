@@ -1,4 +1,5 @@
 local config = require("atlas.config")
+local notify = require("atlas.core.notify")
 local icons = require("atlas.ui.shared.icons")
 local info = require("atlas.ui.popups.info")
 local utils = require("atlas.ui.shared.utils")
@@ -449,6 +450,16 @@ function Explorer:current_file()
 	return row and row.file
 end
 
+function Explorer:copy_path()
+	local file = self:current_file()
+	if not file then
+		return
+	end
+
+	vim.fn.setreg("+", file.path)
+	notify.success("Copied file path")
+end
+
 ---@return integer|nil
 function Explorer:current_index()
 	local current = self.selected
@@ -619,7 +630,7 @@ function Explorer:toggle()
 
 	local selected_row = self.rows[self.cursor_row]
 	self.win = vim.api.nvim_open_win(self.buf, false, {
-		split = "left",
+		split = self.options.position == "right" and "right" or "left",
 		win = -1,
 		width = width(self),
 	})

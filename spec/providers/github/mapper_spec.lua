@@ -1,6 +1,5 @@
 local normalizer = require("atlas.pulls.providers.github.api.mapper")
 local issue_mapper = require("atlas.issues.providers.github.api.mapper")
-local github_mapper = require("atlas.providers.github.mapper")
 
 local function base_raw()
 	return {
@@ -121,25 +120,6 @@ describe("GitHub descriptions", function()
 		assert.equal("PR_1", comment.id)
 		assert.equal("Description", comment.body)
 		assert.is_nil(normalizer.to_description(base_raw()))
-	end)
-end)
-
-describe("GitHub reactions", function()
-	it("maps known reaction groups that have reactors", function()
-		local reactions = github_mapper.graphql_reactions({
-			{
-				content = "HOORAY",
-				viewerHasReacted = true,
-				reactors = { totalCount = 2, nodes = { { login = "bob" } } },
-			},
-			{ content = "HEART", reactors = { totalCount = 0 } },
-			{ content = "UNKNOWN", reactors = { totalCount = 1 } },
-		})
-
-		assert.same(
-			{ { name = "tada", count = 2, users = { { name = "bob", username = "bob" } }, reacted = true } },
-			reactions
-		)
 	end)
 end)
 

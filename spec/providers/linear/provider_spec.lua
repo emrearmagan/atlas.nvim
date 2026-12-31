@@ -2,19 +2,9 @@ local config = require("atlas.config")
 local providers = require("atlas.providers")
 
 describe("Linear issues provider", function()
-	local original_options, provider
-
-	before_each(function()
-		original_options = config.options
-		config.options = { providers = { linear = { token = "token" } }, issues = { linear = {} } }
-		provider = assert(providers.load("linear", "issues"))
-	end)
-
-	after_each(function()
-		config.options = original_options
-	end)
-
 	it("builds search views from a query and a team key", function()
+		config.options = { providers = { linear = { token = "token" } }, issues = { linear = {} } }
+		local provider = assert(providers.load("linear", "issues"))
 		local open_states = { type = { ["in"] = { "triage", "backlog", "unstarted", "started" } } }
 		assert.same(
 			{ name = "Search", layout = "compact", filter = { state = open_states } },

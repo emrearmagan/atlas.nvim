@@ -1,44 +1,19 @@
-local module_name = "atlas.pulls.providers.gitlab.api.pullrequests"
-
-local function fresh_module()
-	package.loaded[module_name] = nil
-	return require(module_name)
-end
-
----@param request fun(method: string, endpoint: string, payload: table|nil, callback: function, ctx: table|nil)
-local function stub_service(request)
-	rawset(package.preload, "atlas.providers.gitlab.client", function()
-		return {
-			request = request,
-			url_encode = function(value)
-				return (tostring(value):gsub("/", "%%2F"))
-			end,
-		}
-	end)
-end
+local client = require("atlas.providers.gitlab.client")
+local api = require("atlas.pulls.providers.gitlab.api.pullrequests")
 
 describe("gitlab pull request updates", function()
 	local calls
 
 	before_each(function()
 		calls = {}
-		package.loaded[module_name] = nil
-		package.loaded["atlas.providers.gitlab.client"] = nil
-	end)
-
-	after_each(function()
-		package.preload["atlas.providers.gitlab.client"] = nil
-		package.loaded["atlas.providers.gitlab.client"] = nil
-		package.loaded[module_name] = nil
 	end)
 
 	it("PUTs descriptions including an empty body and accepts empty responses", function()
 		local response
-		stub_service(function(method, endpoint, payload, callback)
+		stub(client, "request", function(method, endpoint, payload, callback)
 			table.insert(calls, { method = method, endpoint = endpoint, payload = payload })
 			callback(response, nil)
 		end)
-		local api = fresh_module()
 		local pr = { id = 12, repo_full_name = "group/project" }
 
 		for index, case in ipairs({
@@ -63,11 +38,10 @@ describe("gitlab pull request updates", function()
 	end)
 
 	it("uses the merge or squash message field", function()
-		stub_service(function(_, _, payload, callback)
+		stub(client, "request", function(_, _, payload, callback)
 			table.insert(calls, payload)
 			callback({}, nil)
 		end)
-		local api = fresh_module()
 		local pr = { id = 12, repo_full_name = "group/project" }
 		for _, case in ipairs({ { method = "merge", body = "Body" }, { method = "squash", body = "" } }) do
 			api.merge(pr, {
@@ -85,11 +59,10 @@ describe("gitlab pull request updates", function()
 	end)
 
 	it("clears selections and removes draft from a changed title", function()
-		stub_service(function(_, _, payload, callback)
+		stub(client, "request", function(_, _, payload, callback)
 			table.insert(calls, payload)
 			callback({}, nil)
 		end)
-		local api = fresh_module()
 		local pr = { id = 12, repo_full_name = "group/project", title = "Draft: Old title", state = "draft" }
 
 		api.update_pr(pr, {

@@ -17,7 +17,7 @@ end
 ---@param content string
 ---@return string|nil
 local function image_file(path, content)
-	local key = vim.fn.sha256(content)
+	local key = vim.fn.sha256(vim.base64.encode(content))
 	local file = directory .. "/" .. key .. "." .. vim.fn.fnamemodify(path, ":e")
 	if vim.fn.filereadable(file) == 0 then
 		vim.fn.mkdir(directory, "p")

@@ -6,28 +6,6 @@ local bamboo = require("atlas.pulls.pipelines.bamboo.parser")
 local azure = require("atlas.pulls.pipelines.azure.parser")
 
 describe("pipeline logs", function()
-	local original_strptime, original_hlexists
-
-	before_each(function()
-		original_strptime, original_hlexists = vim.fn.strptime, vim.fn.hlexists
-		rawset(vim.fn, "strptime", function(_, value)
-			local times = {
-				["2026-09-20T14:30:12+0000"] = 100,
-				["2026-09-20T14:30:15+0000"] = 103,
-				["20-Sep-2026 14:30:12"] = 100,
-				["20-Sep-2026 14:30:15"] = 103,
-			}
-			return assert(times[value], value)
-		end)
-		rawset(vim.fn, "hlexists", function(name)
-			return name == "CustomLog" and 1 or 0
-		end)
-	end)
-
-	after_each(function()
-		vim.fn.strptime, vim.fn.hlexists = original_strptime, original_hlexists
-	end)
-
 	it("strips BOM, ANSI colors, hyperlinks and controls without changing the raw log", function()
 		local raw = "\239\187\191\27[31mError\27[0m\r\n\r\n"
 			.. "\27]8;;https://example.com\7link\27]8;;\7\n"
@@ -208,12 +186,12 @@ describe("pipeline logs", function()
 		local invalid_rule = { pattern = ".*", level = "invalid" }
 		local format, counts = highlights.new({
 			{ pattern = "^Error:", level = "warn" },
-			{ pattern = "^Error:", level = "info", hl_group = "CustomLog" },
+			{ pattern = "^Error:", level = "info", hl_group = "Title" },
 			{ pattern = "[", level = "error" },
 			invalid_rule,
 			{ pattern = ".*", hl_group = "MissingHighlight" },
 		})
-		assert.same({ "Error: Broken", { { start_col = 0, end_col = 13, hl_group = "CustomLog" } } }, {
+		assert.same({ "Error: Broken", { { start_col = 0, end_col = 13, hl_group = "Title" } } }, {
 			format("##[error]Broken", false),
 		})
 		assert.same({ error = 0, warn = 0, success = 0, canceled = 0, skipped = 0 }, counts)

@@ -1,82 +1,64 @@
-local editor_name = "atlas.issues.providers.linear.ui.editor"
-local api_name = "atlas.issues.providers.linear.api.issues"
-local metadata_name = "atlas.issues.providers.linear.api.metadata"
-local form_name = "atlas.ui.form"
-local notify_name = "atlas.core.notify"
-local picker_name = "atlas.ui.picker"
-local module_names = { editor_name, api_name, metadata_name, form_name, notify_name, picker_name }
+local editor = require("atlas.issues.providers.linear.ui.editor")
+local form = require("atlas.ui.form")
+local issues = require("atlas.issues.providers.linear.api.issues")
+local metadata = require("atlas.issues.providers.linear.api.metadata")
+local notify = require("atlas.core.notify")
+local picker = require("atlas.ui.picker")
 
 describe("Linear issue editor", function()
-	local original = {}
-	local original_bo
-	local content, options, created, updated, pick
-	local handle
+	local buf, handle, content, options, created, updated, pick
 
 	local team = { id = "team-uuid", key = "ROB", name = "Robson" }
 
 	before_each(function()
-		for _, name in ipairs(module_names) do
-			original[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
-		original_bo = vim.bo
-		vim.bo = { [1] = { modifiable = true } }
+		buf = vim.api.nvim_create_buf(false, true)
 		created, updated, pick = nil, nil, nil
-		handle = { editor_buf = 1, statusline = { notify = function() end, clear_notice = function() end } }
-		package.loaded[notify_name] = { loading = function() end, clear = function() end, error = function() end }
-		package.loaded[picker_name] = {
-			select = function(opts)
-				pick = opts
-			end,
-		}
-		package.loaded[metadata_name] = {
-			list_members = function(_, done)
-				done({ { id = "user-2", name = "Other" } })
-			end,
-		}
-		package.loaded[form_name] = {
-			open = function(opts)
-				options = opts
-				content = { title = opts.initial_title, body = opts.initial_body }
-				return handle
-			end,
-			get_content = function()
-				return content
-			end,
-			render_meta = function() end,
-			close = function() end,
-		}
-		package.loaded[api_name] = {
-			fetch_issue = function(_, _, done)
-				done({
-					title = "Title",
-					description = "Body",
-					team = team,
-					state = { id = "state-1", name = "Todo", type = "unstarted" },
-					assignees = { { id = "user-1", name = "Me" } },
-					priority_value = 3,
-					labels = { { id = "label-b", name = "Bug" }, { id = "label-a", name = "Feature" } },
-					parent = { key = "ROB-1" },
-					story_points = 2,
-					duedate = "2027-01-15",
-				})
-			end,
-			create_issue = function(input, done)
-				created = input
-				done({ key = "ROB-9" })
-			end,
-			update_issue = function(key, input, done)
-				updated = { key = key, input = input }
-				done({ key = key })
-			end,
-		}
+		handle = { editor_buf = buf, statusline = { notify = function() end, clear_notice = function() end } }
+		stub(notify, "loading")
+		stub(notify, "clear")
+		stub(notify, "error")
+		stub(picker, "select", function(opts)
+			pick = opts
+		end)
+		stub(metadata, "list_members", function(_, done)
+			done({ { id = "user-2", name = "Other" } })
+		end)
+		stub(form, "open", function(opts)
+			options = opts
+			content = { title = opts.initial_title, body = opts.initial_body }
+			return handle
+		end)
+		stub(form, "get_content", function()
+			return content
+		end)
+		stub(form, "render_meta")
+		stub(form, "close")
+		stub(issues, "fetch_issue", function(_, _, done)
+			done({
+				title = "Title",
+				description = "Body",
+				team = team,
+				state = { id = "state-1", name = "Todo", type = "unstarted" },
+				assignees = { { id = "user-1", name = "Me" } },
+				priority_value = 3,
+				labels = { { id = "label-b", name = "Bug" }, { id = "label-a", name = "Feature" } },
+				parent = { key = "ROB-1" },
+				story_points = 2,
+				duedate = "2027-01-15",
+			})
+		end)
+		stub(issues, "create_issue", function(input, done)
+			created = input
+			done({ key = "ROB-9" })
+		end)
+		stub(issues, "update_issue", function(key, input, done)
+			updated = { key = key, input = input }
+			done({ key = key })
+		end)
 	end)
 
 	after_each(function()
-		vim.bo = original_bo
-		for _, name in ipairs(module_names) do
-			package.loaded[name] = original[name]
-		end
+		vim.api.nvim_buf_delete(buf, { force = true })
 	end)
 
 	---@param id string
@@ -90,7 +72,7 @@ describe("Linear issue editor", function()
 
 	it("maps a new issue to issueCreate input", function()
 		local result
-		require(editor_name).open(team, function(issue)
+		editor.open(team, function(issue)
 			result = issue
 		end)
 		content = { title = "  New issue  ", body = "Some **markdown**" }
@@ -103,14 +85,15 @@ describe("Linear issue editor", function()
 	end)
 
 	it("requires a title", function()
-		require(editor_name).open(team, function() end)
+		editor.open(team, function() end)
 		content = { title = " ", body = "" }
 		options.submit(handle)
 		assert.is_nil(created)
 	end)
 
 	it("sends only the changed fields to issueUpdate", function()
-		require(editor_name).edit({ key = "ROB-5" }, function() end)
+		---@diagnostic disable-next-line: missing-fields
+		editor.edit({ key = "ROB-5" }, function() end)
 		assert.is_false(options.is_modified(handle))
 		content = { title = "New title", body = "New body" }
 		options.submit(handle)
@@ -118,7 +101,8 @@ describe("Linear issue editor", function()
 	end)
 
 	it("sends null to clear a field and the new value for picked fields", function()
-		require(editor_name).edit({ key = "ROB-5" }, function() end)
+		---@diagnostic disable-next-line: missing-fields
+		editor.edit({ key = "ROB-5" }, function() end)
 
 		keymap("editor.assignees")(handle)
 		pick.on_select(pick.items[1]) -- "Unassigned"

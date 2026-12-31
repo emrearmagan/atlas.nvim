@@ -1,36 +1,18 @@
-local api_name = "atlas.issues.providers.linear.api.metadata"
-local client_name = "atlas.providers.linear.client"
+local api = require("atlas.issues.providers.linear.api.metadata")
+local client = require("atlas.providers.linear.client")
 
 describe("Linear issue metadata", function()
-	local previous_api, previous_client
-	local api, calls, cache
+	local calls
 
 	local function page(nodes, cursor)
 		return { nodes = nodes, pageInfo = { hasNextPage = cursor ~= nil, endCursor = cursor } }
 	end
 
 	before_each(function()
-		previous_api = package.loaded[api_name]
-		previous_client = package.loaded[client_name]
-		calls, cache = {}, {}
-		package.loaded[client_name] = {
-			graphql = function(_, variables, done)
-				table.insert(calls, { variables = vim.deepcopy(variables), done = done })
-			end,
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-		}
-		package.loaded[api_name] = nil
-		api = require(api_name)
-	end)
-
-	after_each(function()
-		package.loaded[api_name] = previous_api
-		package.loaded[client_name] = previous_client
+		calls = {}
+		stub(client, "graphql", function(_, variables, done)
+			table.insert(calls, { variables = vim.deepcopy(variables), done = done })
+		end)
 	end)
 
 	it("fetches all state pages and sorts them in workflow order", function()

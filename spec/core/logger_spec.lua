@@ -1,19 +1,14 @@
 describe("core.logger", function()
-	local logger, path
+	local logger
 
 	before_each(function()
 		package.loaded["atlas.core.logger"] = nil
 		logger = require("atlas.core.logger")
-		path = os.tmpname()
-		logger.path = path
-	end)
-
-	after_each(function()
-		os.remove(path)
+		logger.clear()
 	end)
 
 	local function logged()
-		local file = assert(io.open(path, "r"))
+		local file = assert(io.open(logger.path, "r"))
 		local text = file:read("*a")
 		file:close()
 		return text

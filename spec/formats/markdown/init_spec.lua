@@ -35,18 +35,8 @@ local function has_group(result, group, line)
 end
 
 describe("Markdown parsing", function()
-	local original_code_render, original_devicons, original_filetype_match
-
-	before_each(function()
-		original_code_render = code_preview.render
-		original_devicons = package.loaded["nvim-web-devicons"]
-		original_filetype_match = vim.filetype.match
-	end)
-
 	after_each(function()
-		code_preview.render = original_code_render
-		package.loaded["nvim-web-devicons"] = original_devicons
-		vim.filetype.match = original_filetype_match
+		package.loaded["nvim-web-devicons"] = nil
 	end)
 
 	it("preserves plain text, blank lines and trailing newlines", function()
@@ -230,7 +220,7 @@ describe("Markdown parsing", function()
 
 	it("reuses code preview syntax and offsets past preceding Markdown", function()
 		local received
-		code_preview.render = function(opts)
+		stub(code_preview, "render", function(opts)
 			received = opts
 			return {
 				lines = { '      local name = "é"  ', "  return name  " },
@@ -241,7 +231,7 @@ describe("Markdown parsing", function()
 					span(1, 2, 8, "@keyword.return.lua"),
 				},
 			}
-		end
+		end)
 		local result = markdown.parse('Intro\n\n```lua title\n    local name = "é"\nreturn name\n```\n\nDone')
 		assert.equal("lua", result.lines[3]:match("^%s*(.-)%s*$"))
 		assert.equal('      local name = "é"  ', result.lines[4])
@@ -594,7 +584,7 @@ describe("Markdown parsing", function()
 		local unlabeled = markdown.parse("```\nx\n```", { width = 14 })
 		local icons = {
 			lua = { "", "DevIconLua" },
-			bash = { "", "DevIconBash" },
+			sh = { "", "DevIconSh" },
 			javascript = { "", "DevIconJavascript" },
 		}
 		package.loaded["nvim-web-devicons"] = {
@@ -605,11 +595,7 @@ describe("Markdown parsing", function()
 				end
 			end,
 		}
-		vim.filetype.match = function(opts)
-			return opts.filename == "code.js" and "javascript" or nil
-		end
-
-		for _, language in ipairs({ "lua", "bash", "js" }) do
+		for _, language in ipairs({ "lua", "sh", "js" }) do
 			local filetype = language == "js" and "javascript" or language
 			local icon, group = icons[filetype][1], icons[filetype][2]
 			local source = "```" .. language .. "\nx\n```"

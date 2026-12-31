@@ -1,29 +1,21 @@
-local MODULES = {
-	"atlas.issues.providers.jira.completion.search",
-	"atlas.ui.prompt",
-	"atlas.issues.providers.jira.api.autocomplete",
-}
+local autocomplete = require("atlas.issues.providers.jira.api.autocomplete")
+local prompt = require("atlas.ui.prompt")
+local search = require("atlas.issues.providers.jira.completion.search")
 
 describe("Jira JQL completion", function()
-	local previous = {}
 	local cached
 
 	---@return fun(query: string): string[]
 	local function open()
 		local complete
-		package.loaded["atlas.ui.prompt"] = {
-			open = function(opts)
-				complete = opts.complete
-			end,
-		}
-		package.loaded["atlas.issues.providers.jira.api.autocomplete"] = {
-			get_data = function() end,
-			get_cached_data = function()
-				return cached
-			end,
-		}
-		package.loaded["atlas.issues.providers.jira.completion.search"] = nil
-		require("atlas.issues.providers.jira.completion.search").edit(nil, function() end)
+		stub(prompt, "open", function(opts)
+			complete = opts.complete
+		end)
+		stub(autocomplete, "get_data")
+		stub(autocomplete, "get_cached_data", function()
+			return cached
+		end)
+		search.edit(nil, function() end)
 		return function(query)
 			local cmdline = "AtlasJqlSearch " .. query
 			return complete("", cmdline, #cmdline)
@@ -32,15 +24,6 @@ describe("Jira JQL completion", function()
 
 	before_each(function()
 		cached = nil
-		for _, name in ipairs(MODULES) do
-			previous[name] = package.loaded[name]
-		end
-	end)
-
-	after_each(function()
-		for _, name in ipairs(MODULES) do
-			package.loaded[name] = previous[name]
-		end
 	end)
 
 	it("completes a field, its operators, a matching function and the next clause", function()
