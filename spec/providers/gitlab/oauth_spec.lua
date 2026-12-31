@@ -1,53 +1,19 @@
+local config = require("atlas.config")
+
 describe("gitlab oauth adapter", function()
-	local original_vim, original_modules
-	local options
-
-	local function save_module(name)
-		original_modules[name] = { loaded = package.loaded[name], preload = package.preload[name] }
-		package.loaded[name] = nil
-		package.preload[name] = nil
-	end
-
 	before_each(function()
-		original_vim = vim
-		original_modules = {}
-		for _, name in ipairs({
-			"atlas.providers.gitlab.oauth",
-			"atlas.providers.gitlab.client",
-			"atlas.config",
-			"atlas.core.oauth",
-		}) do
-			save_module(name)
-		end
-
-		options = { auth_method = "oauth", base_url = "https://gitlab.test:8443", oauth = { client_id = "client-123" } }
-
-		package.loaded["atlas.config"] = {
-			provider_options = function()
-				return options
-			end,
+		config.options = {
+			providers = {
+				gitlab = {
+					auth_method = "oauth",
+					base_url = "https://gitlab.test:8443",
+					oauth = { client_id = "client-123" },
+				},
+			},
 		}
-		package.loaded["atlas.core.oauth"] = {
-			login = function(_, _, callback)
-				callback(nil, "access_denied: The resource owner or authorization server denied the request.")
-			end,
-			ensure = function() end,
-			load = function() end,
-			clear = function() end,
-		}
-		package.loaded["atlas.providers.gitlab.client"] = {
-			base_url = function()
-				return options.base_url
-			end,
-		}
-	end)
-
-	after_each(function()
-		_G.vim = original_vim
-		for name, saved in pairs(original_modules) do
-			package.loaded[name] = saved.loaded
-			package.preload[name] = saved.preload
-		end
+		stub(require("atlas.core.oauth"), "login", function(_, _, callback)
+			callback(nil, "access_denied: The resource owner or authorization server denied the request.")
+		end)
 	end)
 
 	it("builds endpoints from the configured base url", function()
@@ -64,7 +30,7 @@ describe("gitlab oauth adapter", function()
 	end)
 
 	it("reports missing oauth configuration", function()
-		options = { base_url = "https://gitlab.test", oauth = { client_id = "client-123" } }
+		config.options.providers.gitlab = { base_url = "https://gitlab.test", oauth = { client_id = "client-123" } }
 		local oauth = require("atlas.providers.gitlab.oauth")
 		local source, err = oauth.source()
 
@@ -73,7 +39,8 @@ describe("gitlab oauth adapter", function()
 	end)
 
 	it("reports a missing client id", function()
-		options.oauth = {}
+		---@diagnostic disable-next-line: missing-fields
+		config.options.providers.gitlab.oauth = {}
 		local oauth = require("atlas.providers.gitlab.oauth")
 		local source, err = oauth.source()
 
@@ -97,94 +64,35 @@ describe("gitlab oauth adapter", function()
 end)
 
 describe("gitlab oauth client", function()
-	local original_vim, original_modules
-	local options, requests, downloads, oauth_ensure
-
-	local function save_module(name)
-		original_modules[name] = { loaded = package.loaded[name], preload = package.preload[name] }
-		package.loaded[name] = nil
-		package.preload[name] = nil
-	end
+	local requests, downloads, oauth_ensure
 
 	before_each(function()
-		original_vim = vim
-		original_modules = {}
-		for _, name in ipairs({
-			"atlas.providers.gitlab.oauth",
-			"atlas.providers.gitlab.client",
-			"atlas.config",
-			"atlas.core.http",
-			"atlas.core.logger",
-		}) do
-			save_module(name)
-		end
-
-		options = { base_url = "https://gitlab.test", token = "pat-1", auth_method = "token" }
+		config.options =
+			{ providers = { gitlab = { base_url = "https://gitlab.test", token = "pat-1", auth_method = "token" } } }
 		requests, downloads = {}, {}
 		oauth_ensure = function(callback)
 			callback("oauth-token")
 		end
 
-		_G.vim = vim.tbl_extend("force", vim, {
-			islist = function(value)
-				return type(value) == "table" and #value > 0
-			end,
-			json = {
-				encode = function()
-					return "{}"
-				end,
-				decode = function()
-					return {}
-				end,
-			},
-			fn = vim.tbl_extend("force", vim.fn, {
-				json_encode = function()
-					return "{}"
-				end,
-			}),
-		})
-
-		package.loaded["atlas.config"] = {
-			provider_options = function()
-				return options
-			end,
-		}
-		package.loaded["atlas.core.logger"] = {
-			loginfo = function() end,
-			logwarn = function() end,
-			logerror = function() end,
-		}
-		package.loaded["atlas.core.http"] = {
-			curl_request = function(method, url, headers, data, callback)
-				local request = { method = method, url = url, headers = headers, data = data, callback = callback }
-				table.insert(requests, request)
-				return {
-					job_id = #requests,
-					cancel = function() end,
-				}
-			end,
-			curl_text_request = function() end,
-			download = function(url, headers, callback)
-				table.insert(downloads, { url = url, headers = headers, callback = callback })
-				return {
-					job_id = #downloads,
-					cancel = function() end,
-				}
-			end,
-		}
-		package.loaded["atlas.providers.gitlab.oauth"] = {
-			ensure = function(callback)
-				return oauth_ensure(callback)
-			end,
-		}
-	end)
-
-	after_each(function()
-		_G.vim = original_vim
-		for name, saved in pairs(original_modules) do
-			package.loaded[name] = saved.loaded
-			package.preload[name] = saved.preload
-		end
+		local http = require("atlas.core.http")
+		stub(http, "curl_request", function(method, url, headers, _, callback)
+			local request = { method = method, url = url, headers = headers, callback = callback }
+			table.insert(requests, request)
+			return {
+				job_id = #requests,
+				cancel = function() end,
+			}
+		end)
+		stub(http, "download", function(url, headers, callback)
+			table.insert(downloads, { url = url, headers = headers, callback = callback })
+			return {
+				job_id = #downloads,
+				cancel = function() end,
+			}
+		end)
+		stub(require("atlas.providers.gitlab.oauth"), "ensure", function(callback)
+			return oauth_ensure(callback)
+		end)
 	end)
 
 	it("keeps the personal access token header by default", function()
@@ -205,7 +113,7 @@ describe("gitlab oauth client", function()
 	end)
 
 	it("uses a bearer token when oauth is enabled", function()
-		options = { base_url = "https://gitlab.test", auth_method = "oauth" }
+		config.options.providers.gitlab = { base_url = "https://gitlab.test", auth_method = "oauth" }
 		local client = require("atlas.providers.gitlab.client")
 
 		client.request("GET", "/user", nil, function() end)
@@ -216,7 +124,7 @@ describe("gitlab oauth client", function()
 	end)
 
 	it("reports a missing oauth session without a request", function()
-		options = { base_url = "https://gitlab.test", auth_method = "oauth" }
+		config.options.providers.gitlab = { base_url = "https://gitlab.test", auth_method = "oauth" }
 		oauth_ensure = function(callback)
 			callback(nil, "Not signed in to gitlab. Run :Atlas auth gitlab")
 		end
@@ -232,7 +140,7 @@ describe("gitlab oauth client", function()
 	end)
 
 	it("reports missing credentials in token mode", function()
-		options = { base_url = "https://gitlab.test" }
+		config.options.providers.gitlab = { base_url = "https://gitlab.test" }
 		local client = require("atlas.providers.gitlab.client")
 		local err
 
@@ -245,7 +153,7 @@ describe("gitlab oauth client", function()
 	end)
 
 	it("downloads upload images with the oauth bearer token", function()
-		options = { base_url = "https://gitlab.test", auth_method = "oauth" }
+		config.options.providers.gitlab = { base_url = "https://gitlab.test", auth_method = "oauth" }
 		local client = require("atlas.providers.gitlab.client")
 
 		client.download_image(

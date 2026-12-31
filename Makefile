@@ -13,7 +13,7 @@ help:
 check: lint test
 
 test:
-	busted
+	eval "$$(luarocks --lua-version=5.1 path)" && luarocks --lua-version=5.1 test --local
 
 lint: lint-stylua lint-selene
 

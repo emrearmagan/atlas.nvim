@@ -8,20 +8,13 @@ end
 
 describe("pulls.notes", function()
 	describe("locate", function()
-		local original_hunks, changes, calls
+		local changes, hunks
 
 		before_each(function()
-			original_hunks = diff.hunks
-			changes, calls = {}, 0
-			---@diagnostic disable-next-line: duplicate-set-field
-			diff.hunks = function(_, _, _, done)
-				calls = calls + 1
+			changes = {}
+			hunks = stub(diff, "hunks", function(_, _, _, done)
 				done(changes)
-			end
-		end)
-
-		after_each(function()
-			diff.hunks = original_hunks
+			end)
 		end)
 
 		it("does not fetch changes for file notes", function()
@@ -30,7 +23,7 @@ describe("pulls.notes", function()
 				result = positions
 			end)
 			assert.same({ note_1 = { outdated = false } }, result)
-			assert.equal(0, calls)
+			assert.stub(hunks).was.called(0)
 		end)
 
 		it("keeps file notes current when a line note's commit is unavailable", function()

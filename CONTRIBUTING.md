@@ -22,11 +22,13 @@ Thanks for contributing to Atlas.nvim.
 - Avoid redundant tests, excessive mocking, and tests that merely verify implementation details.
 - Extend existing tests where possible instead of duplicating coverage.
 
-Install Lua, [Busted](https://github.com/lunarmodules/busted), [StyLua](https://github.com/JohnnyMorganz/StyLua), and [Selene](https://github.com/Kampfkarren/selene), then run from the repository root:
+Install Neovim, [LuaRocks](https://luarocks.org) with Lua 5.1 or LuaJIT, [StyLua](https://github.com/JohnnyMorganz/StyLua), and [Selene](https://github.com/Kampfkarren/selene), then run from the repository root:
 
 ```bash
 make check
 ```
+
+`make test` runs the specs inside Neovim with [Busted](https://github.com/lunarmodules/busted) and [nlua](https://github.com/mfussenegger/nlua). On the first run, LuaRocks installs both into `~/.luarocks`.
 
 CI uses these Make targets too. You can also run `make test`, `make lint`, or `make format` separately.
 

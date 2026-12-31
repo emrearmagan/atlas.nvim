@@ -1,5 +1,4 @@
 local core_git = require("atlas.core.git")
-local logger = require("atlas.core.logger")
 
 local CACHE = vim.fn.stdpath("cache") .. "/atlas/worktrees"
 local DEFAULT = CACHE .. "/owner-repo/abcdef012345"
@@ -29,7 +28,7 @@ end
 ---@return { calls: string[][] }
 local function fake_git(responses)
 	local recorder = { calls = {} }
-	core_git.run = function(args, _, on_done)
+	stub(core_git, "run", function(args, _, on_done)
 		table.insert(recorder.calls, args)
 		local key = args[3] .. (args[4] and (" " .. args[4]) or "")
 		local response = responses[key] or responses[args[3]] or { code = 1, stderr = "unexpected: " .. key }
@@ -40,7 +39,7 @@ local function fake_git(responses)
 			signal = 0,
 		})
 		return { cancel = function() end }
-	end
+	end)
 	return recorder
 end
 
@@ -48,7 +47,7 @@ end
 ---@return string[] removed
 local function locked_git()
 	local removed = {}
-	core_git.run = function(args, _, on_done)
+	stub(core_git, "run", function(args, _, on_done)
 		local forced = #vim.tbl_filter(function(arg)
 			return arg == "--force"
 		end, args) == 2
@@ -57,7 +56,7 @@ local function locked_git()
 		end
 		on_done({ code = forced and 0 or 128, stdout = "", stderr = forced and "" or "worktree is locked" })
 		return { cancel = function() end }
-	end
+	end)
 	return removed
 end
 
@@ -194,40 +193,19 @@ describe("worktree", function()
 	end)
 
 	describe("remove and ensure on existing directories", function()
-		local original_run = core_git.run
-		local original_fn = vim.fn
-		local original_uv = vim.uv
-		local original_logwarn = logger.logwarn
-		local original_loginfo = logger.loginfo
-		local deleted
+		local tmp, reviews
 
 		before_each(function()
-			deleted = {}
-			vim.fn = setmetatable({
-				isdirectory = function()
-					return 1
-				end,
-				mkdir = function() end,
-				delete = function(path)
-					table.insert(deleted, path)
-					return 0
-				end,
-			}, { __index = original_fn })
-			vim.uv = setmetatable({
-				fs_realpath = function(path)
-					return path
-				end,
-			}, { __index = original_uv or {} })
-			logger.logwarn = function() end
-			logger.loginfo = function() end
+			local dir = vim.fn.tempname()
+			vim.fn.mkdir(dir .. "/reviews", "p")
+			tmp = assert(vim.uv.fs_realpath(dir))
+			reviews = tmp .. "/reviews"
 		end)
 
 		after_each(function()
-			core_git.run = original_run
-			vim.fn = original_fn
-			vim.uv = original_uv
-			logger.logwarn = original_logwarn
-			logger.loginfo = original_loginfo
+			vim.fn.delete(tmp, "rf")
+			vim.fn.delete(CACHE .. "/repo", "rf")
+			vim.fn.delete(CACHE .. "-other", "rf")
 		end)
 
 		it("isolates simultaneous sessions and reuses a directory only after discard", function()
@@ -245,41 +223,45 @@ describe("worktree", function()
 
 		it("remove deletes by hand only below the cache root", function()
 			local inside = CACHE .. "/repo/pr-1"
-			local outside = "/home/dev/reviews"
+			vim.fn.mkdir(inside, "p")
 			fake_git({
 				["worktree remove"] = { code = 128, stderr = "not a working tree" },
 				["worktree prune"] = { code = 0 },
 			})
 
 			worktree.discard("/home/dev/code/repo.nvim", inside)
-			worktree.discard("/home/dev/code/repo.nvim", outside)
+			worktree.discard("/home/dev/code/repo.nvim", reviews)
 
-			assert.same({ inside }, deleted)
+			assert.equal(0, vim.fn.isdirectory(inside))
+			assert.equal(1, vim.fn.isdirectory(reviews))
 		end)
 
 		it("removes locked worktrees only below the cache root and never deletes the others", function()
 			local removed = locked_git()
-
-			for _, dir in ipairs({
+			local dirs = {
 				CACHE .. "/repo/pr-1",
 				CACHE .. "/repo/pr-2/",
 				CACHE,
 				CACHE .. "/",
 				CACHE .. "-other/repo",
-				"/home/dev/reviews",
-			}) do
+				reviews,
+			}
+			for _, dir in ipairs(dirs) do
+				vim.fn.mkdir(dir, "p")
+			end
+
+			for _, dir in ipairs(dirs) do
 				worktree.discard("/home/dev/code/repo.nvim", dir)
 			end
 
 			assert.same({ CACHE .. "/repo/pr-1", CACHE .. "/repo/pr-2/" }, removed)
-			assert.same({}, deleted)
+			for _, dir in ipairs(dirs) do
+				assert.equal(1, vim.fn.isdirectory(dir))
+			end
 		end)
 
 		it("ensure takes over a locked worktree path only below the cache root", function()
 			locked_git()
-			vim.fn.isdirectory = function()
-				return 0
-			end
 			local function ensure(dir)
 				local result, err
 				worktree.ensure(
@@ -297,7 +279,7 @@ describe("worktree", function()
 			end
 
 			assert.equal(CACHE .. "/repo/pr-1", (ensure(CACHE .. "/repo/pr-1")))
-			local dir, err = ensure("/home/dev/reviews")
+			local dir, err = ensure(tmp .. "/new")
 			assert.is_nil(dir)
 			assert.matches("locked", assert(err))
 		end)
@@ -315,7 +297,7 @@ describe("worktree", function()
 				{
 					repo_root = "/home/dev/code/repo.nvim",
 					head_sha = "abcdef0123456789abcdef0123456789abcdef01",
-					dir = "/home/dev/reviews",
+					dir = reviews,
 				},
 				nil,
 				function(dir, ensure_err)
@@ -325,13 +307,14 @@ describe("worktree", function()
 
 			assert.is_nil(result)
 			assert.is_truthy(err and err:find("not a worktree", 1, true))
-			assert.same({}, deleted)
+			assert.equal(1, vim.fn.isdirectory(reviews))
 			assert.is_false(ran(calls.calls, "add"))
 			assert.is_false(ran(calls.calls, "remove"))
 		end)
 
 		it("ensure rebuilds an unregistered directory below the cache root", function()
 			local dir = CACHE .. "/repo/pr-1"
+			vim.fn.mkdir(dir, "p")
 			local calls = fake_git({
 				["worktree list"] = { code = 0, stdout = "worktree /home/dev/code/repo.nvim\n\n" },
 				["worktree remove"] = { code = 128, stderr = "not a working tree" },
@@ -353,12 +336,12 @@ describe("worktree", function()
 			)
 
 			assert.equal(dir, result)
-			assert.same({ dir }, deleted)
+			assert.equal(0, vim.fn.isdirectory(dir))
 			assert.is_true(ran(calls.calls, "add"))
 		end)
 
 		it("ensure reuses a registered worktree at the same head", function()
-			local dir = "/home/dev/reviews"
+			local dir = reviews
 			local calls = fake_git({
 				["worktree list"] = {
 					code = 0,
@@ -382,14 +365,14 @@ describe("worktree", function()
 			end)
 
 			assert.equal(dir, result)
-			assert.same({}, deleted)
+			assert.equal(1, vim.fn.isdirectory(dir))
 			assert.is_false(ran(calls.calls, "add"))
 			assert.is_false(ran(calls.calls, "remove"))
 			assert.is_false(hooked)
 		end)
 
 		it("ensure recreates a registered worktree at a different head", function()
-			local dir = "/home/dev/reviews"
+			local dir = reviews
 			local calls = fake_git({
 				["worktree list"] = { code = 0, stdout = "worktree " .. dir .. "\ndetached\n\n" },
 				["rev-parse"] = { code = 0, stdout = "0123456789abcdef0123456789abcdef01234567\n" },
@@ -412,9 +395,10 @@ describe("worktree", function()
 			}, function(created)
 				result = created
 			end)
+			vim.wait(0)
 
 			assert.equal(dir, result)
-			assert.same({}, deleted)
+			assert.equal(1, vim.fn.isdirectory(dir))
 			assert.is_true(ran(calls.calls, "remove"))
 			assert.is_true(ran(calls.calls, "add"))
 			assert.same({
@@ -427,11 +411,13 @@ describe("worktree", function()
 
 		describe("with a custom create and remove", function()
 			local root, head = "/home/dev/code/repo.nvim", "abcdef0123456789abcdef0123456789abcdef01"
-			local calls, removed, finish_create, cfg
+			local calls, removed, finish_create, cfg, created
 
 			before_each(function()
 				calls = fake_git({})
 				removed = {}
+				created = tmp .. "/worktrees/pr-1"
+				vim.fn.mkdir(created, "p")
 				cfg = {
 					create = function(_, done)
 						finish_create = done
@@ -450,13 +436,15 @@ describe("worktree", function()
 				worktree.ensure(ctx, cfg, function(dir)
 					result = dir
 				end)
-				finish_create("/home/dev/worktrees/pr-1/")
+				finish_create(created .. "/")
+				vim.wait(0)
 
-				assert.equal("/home/dev/worktrees/pr-1", result)
+				assert.equal(created, result)
 				assert.equal(name .. "-2", worktree.claim(root, head, nil, cfg).dir)
 
 				worktree.discard(root, result)
-				assert.same({ "/home/dev/worktrees/pr-1" }, removed)
+				vim.wait(0)
+				assert.same({ created }, removed)
 				assert.equal(name, worktree.claim(root, head, nil, cfg).dir)
 				assert.same({}, calls.calls)
 			end)
@@ -474,9 +462,10 @@ describe("worktree", function()
 				assert.same({}, removed)
 				assert.equal(name .. "-2", worktree.claim(root, head, nil, cfg).dir)
 
-				finish_create("/home/dev/worktrees/pr-1")
+				finish_create(created)
+				vim.wait(0)
 				assert.is_false(completed)
-				assert.same({ "/home/dev/worktrees/pr-1" }, removed)
+				assert.same({ created }, removed)
 				assert.equal(name, worktree.claim(root, head, nil, cfg).dir)
 			end)
 
@@ -488,7 +477,9 @@ describe("worktree", function()
 					result, message = dir, err
 				end)
 				finish_create(nil, "branch already exists\n")
+				vim.wait(0)
 				worktree.discard(root, ctx.dir)
+				vim.wait(0)
 
 				assert.is_nil(result)
 				assert.equal("branch already exists", message)
@@ -499,23 +490,26 @@ describe("worktree", function()
 		end)
 
 		it("cancels recreation during removal or fallback pruning", function()
-			for _, stage in ipairs({ "remove", "prune" }) do
-				local calls, pending, cancelled = {}, nil, false
-				local completed = false
-				core_git.run = function(args, _, on_done)
-					table.insert(calls, args[4])
-					if args[4] == stage then
-						pending = on_done
-					else
-						on_done({ code = args[4] == "remove" and 128 or 0, stdout = "", stderr = "" })
-					end
-					return {
-						cancel = function()
-							assert.equal(stage, args[4])
-							cancelled = true
-						end,
-					}
+			local stage, calls, pending, cancelled
+			stub(core_git, "run", function(args, _, on_done)
+				table.insert(calls, args[4])
+				if args[4] == stage then
+					pending = on_done
+				else
+					on_done({ code = args[4] == "remove" and 128 or 0, stdout = "", stderr = "" })
 				end
+				return {
+					cancel = function()
+						assert.equal(stage, args[4])
+						cancelled = true
+					end,
+				}
+			end)
+
+			for _, current in ipairs({ "remove", "prune" }) do
+				stage, calls, pending, cancelled = current, {}, nil, false
+				local completed = false
+				vim.fn.mkdir(CACHE .. "/repo/pr-1", "p")
 
 				local handle = worktree.ensure(
 					{

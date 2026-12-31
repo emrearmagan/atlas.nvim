@@ -1,4 +1,4 @@
-local github_client = require("spec.support.github_client_stub")
+local client = require("atlas.providers.github.client")
 
 local MODULE = "atlas.providers.github.notifications"
 
@@ -14,12 +14,10 @@ local function raw(subject_type, subject_url, title)
 end
 
 local function fetch(items)
-	github_client.install({
-		gh = function(_, callback)
-			callback(items, nil)
-		end,
-	})
-	package.loaded[MODULE] = nil
+	stub(client, "hostname", "github.com")
+	stub(client, "gh", function(_, callback)
+		callback(items, nil)
+	end)
 	local result
 	require(MODULE).fetch({ force_refresh = true }, function(notifications)
 		result = notifications
@@ -28,11 +26,6 @@ local function fetch(items)
 end
 
 describe("GitHub notifications", function()
-	after_each(function()
-		github_client.uninstall()
-		package.loaded[MODULE] = nil
-	end)
-
 	it("builds web URLs for every subject type", function()
 		local api = "https://api.github.com/repos/owner/repo/"
 		local notifications = fetch({

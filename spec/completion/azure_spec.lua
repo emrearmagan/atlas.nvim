@@ -1,92 +1,53 @@
 local timers = require("spec.support.timers")
-
-local modules = {
-	"atlas.providers.azure.client",
-	"atlas.providers.azure.users",
-	"atlas.providers.azure.completion",
-	"atlas.issues.providers.azure.api.issues",
-	"atlas.issues.providers.azure.api.comments",
-	"atlas.providers.azure.completion.users",
-	"atlas.providers.azure.completion.issues",
-	"atlas.providers.azure.completion.pulls",
-	"atlas.ui.shared.icons",
-}
+local client = require("atlas.providers.azure.client")
+local comments = require("atlas.issues.providers.azure.api.comments")
+local icons = require("atlas.ui.shared.icons")
+local work_items = require("atlas.issues.providers.azure.api.issues")
 
 describe("Azure mention completion", function()
-	local saved, source, calls, cache, requests
+	local source, requests
 	local pr = { pr = { id = 7, repo_full_name = "Team Project/api" } }
 	local author = { id = "author", displayName = "Avery" }
 	local reviewer = { id = "reviewer", displayName = "Robin" }
 	local commenter = { id = "commenter", displayName = "Chris" }
 
 	before_each(function()
-		saved, calls, cache, requests = {}, 0, {}, {}
-		for _, name in ipairs(modules) do
-			saved[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
-		local build_query = require(modules[1]).build_query
-		package.loaded[modules[1]] = {
-			url_encode = require("atlas.core.utils").url_encode,
-			build_query = build_query,
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			request = function(method, endpoint, payload, done)
-				calls = calls + 1
-				requests[#requests + 1] = { method = method, endpoint = endpoint, payload = payload }
-				if endpoint:find("/_apis/wit/wiql", 1, true) then
-					done({ workItems = { { id = 42 } } })
-				elseif endpoint:match("/_apis/git/pullrequests/%d+$") then
-					done({ pullRequestId = 1234, title = "Old change", status = "abandoned", isDraft = false })
-				elseif endpoint:find("pullrequests?", 1, true) then
-					done({
-						value = {
-							{ pullRequestId = 7, title = "Fix login", status = "active", isDraft = true },
-							{ pullRequestId = 8, title = "Add search", status = "completed", isDraft = false },
-						},
-					})
-				elseif endpoint:match("/threads$") then
-					done({ value = { { comments = { { author = commenter }, { author = author } } } } })
-				else
-					done({ createdBy = author, reviewers = { reviewer } })
-				end
-			end,
-		}
-		package.loaded[modules[4]] = {
-			fetch_by_refs = function(_, _, done)
+		requests = {}
+		client.clear_cache()
+		stub(client, "request", function(method, endpoint, payload, done)
+			requests[#requests + 1] = { method = method, endpoint = endpoint, payload = payload }
+			if endpoint:find("/_apis/wit/wiql", 1, true) then
+				done({ workItems = { { id = 42 } } })
+			elseif endpoint:match("/_apis/git/pullrequests/%d+$") then
+				done({ pullRequestId = 1234, title = "Old change", status = "abandoned", isDraft = false })
+			elseif endpoint:find("pullrequests?", 1, true) then
 				done({
-					{
-						key = "42",
-						title = "Login fails",
-						project = "Team",
-						reporter = { id = "author", name = "Avery" },
+					value = {
+						{ pullRequestId = 7, title = "Fix login", status = "active", isDraft = true },
+						{ pullRequestId = 8, title = "Add search", status = "completed", isDraft = false },
 					},
 				})
-			end,
-		}
-		package.loaded["atlas.ui.shared.icons"] = {
-			get = function(name)
-				return name, "hl_" .. name
-			end,
-		}
-		package.loaded[modules[5]] = {
-			fetch_conversation = function(_, _, done)
-				done({ comments = { { author = { id = "commenter", name = "Chris" } } }, activities = {} })
-			end,
-		}
+			elseif endpoint:match("/threads$") then
+				done({ value = { { comments = { { author = commenter }, { author = author } } } } })
+			else
+				done({ createdBy = author, reviewers = { reviewer } })
+			end
+		end)
+		stub(work_items, "fetch_by_refs", function(_, _, done)
+			done({
+				{
+					key = "42",
+					title = "Login fails",
+					project = "Team",
+					reporter = { id = "author", name = "Avery" },
+				},
+			})
+		end)
+		stub(comments, "fetch_conversation", function(_, _, done)
+			done({ comments = { { author = { id = "commenter", name = "Chris" } } }, activities = {} })
+		end)
 		source = require("atlas.providers.azure.completion").users
 		timers.install()
-	end)
-
-	after_each(function()
-		timers.restore()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
 	end)
 
 	it("formats mentions with an identity and never falls back to an email address", function()
@@ -111,9 +72,9 @@ describe("Azure mention completion", function()
 		source.complete(pr, "RO", done)
 		assert.equal(1, #items)
 		assert.equal("@<reviewer>", items[1].insert_text)
-		assert.equal(2, calls)
+		assert.equal(2, #requests)
 		source.complete({ pr = { id = 7, repo_full_name = "Team Project/other" } }, "", done)
-		assert.equal(4, calls)
+		assert.equal(4, #requests)
 	end)
 
 	it("includes work-item comment authors in filtered mention candidates", function()
@@ -128,6 +89,7 @@ describe("Azure mention completion", function()
 
 	it("completes work items of the project, or of the organization without one", function()
 		local issues = require("atlas.providers.azure.completion").issues
+		local icon, icon_hl = icons.get("issue")
 		local items
 		issues.complete(pr, "", function(result, err)
 			assert.is_nil(err)
@@ -139,8 +101,8 @@ describe("Azure mention completion", function()
 		assert.same({
 			{
 				label = "#42 Login fails",
-				icon = "issue",
-				icon_hl = "hl_issue",
+				icon = icon,
+				icon_hl = icon_hl,
 				insert_text = "#42",
 				filter_text = "42 Login fails",
 			},
@@ -159,7 +121,7 @@ describe("Azure mention completion", function()
 			items = result
 		end)
 		assert.truthy(requests[1].endpoint:find("^/Team%%20Project/_apis/git/repositories/api/pullrequests%?"))
-		assert.same({ "draft_pr !7", "merged_pr !8" }, {
+		assert.same({ icons.get("draft_pr") .. " !7", icons.get("merged_pr") .. " !8" }, {
 			items[1].icon .. " " .. items[1].label:match("^%S+"),
 			items[2].icon .. " " .. items[2].label:match("^%S+"),
 		})
@@ -218,7 +180,7 @@ describe("Azure mention completion", function()
 		timers.fire()
 		assert.same({ "!1234", "!7", "!8" }, texts(items))
 		assert.equal("!1234 Old change", items[1].label)
-		assert.equal("declined_pr", items[1].icon)
+		assert.equal(icons.get("declined_pr"), items[1].icon)
 		assert.equal("/Team%20Project/_apis/git/pullrequests/1234", requests[2].endpoint)
 	end)
 end)

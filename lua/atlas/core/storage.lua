@@ -111,7 +111,13 @@ function M.write(path, value)
 	if not mkdir_ok or (created == 0 and vim.fn.isdirectory(directory) == 0) then
 		return "Unable to create " .. directory
 	end
-	local ok, encoded = pcall(vim.json.encode, value, { indent = "  " })
+	-- indent is 0.12+, and 0.10 errors on any options argument, even nil
+	local ok, encoded
+	if vim.fn.has("nvim-0.12") == 1 then
+		ok, encoded = pcall(vim.json.encode, value, { indent = "  " })
+	else
+		ok, encoded = pcall(vim.json.encode, value)
+	end
 	if not ok then
 		return "Unable to encode " .. path
 	end

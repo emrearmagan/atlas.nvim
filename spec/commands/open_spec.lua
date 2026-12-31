@@ -1,36 +1,20 @@
-local providers = require("atlas.providers")
+local browse = require("atlas.commands.browse")
+local command = require("atlas.commands.open")
+local config = require("atlas.config")
+local git = require("atlas.core.git")
+local issue_detail = require("atlas.issues.ui.detail")
+local notify = require("atlas.core.notify")
+local pipelines = require("atlas.commands.pipelines")
+local pull_detail = require("atlas.pulls.ui.detail")
+
+local issues = require("atlas.issues.providers.github")
+local pulls = require("atlas.pulls.providers.github")
 
 describe("commands.open", function()
-	local command
-	local repository
-	local resolved
-	local pull_result
-	local pull_error
-	local issue_result
-	local issue_error
-	local branch_pulls
-	local configured
-	local calls
-	local original_loaded
-	local original_load
-
-	local mocked_modules = {
-		"atlas.commands.open",
-		"atlas.config",
-		"atlas.core.git",
-		"atlas.core.notify",
-		"atlas.providers",
-		"atlas.pulls.ui.detail",
-		"atlas.issues.ui.detail",
-		"atlas.commands.pipelines",
-		"atlas.commands.browse",
-	}
+	local repository, pull_result, pull_error, issue_result, issue_error, branch_pulls
+	local search_view, fetch_pull_refs, fetch_issue_refs, notify_error, open_pull, open_issue, open_pipeline, open_browse
 
 	before_each(function()
-		original_loaded = {}
-		for _, name in ipairs(mocked_modules) do
-			original_loaded[name] = package.loaded[name]
-		end
 		repository = {
 			provider = "github",
 			domain = "pulls",
@@ -39,137 +23,35 @@ describe("commands.open", function()
 			repo_full_name = "owner/repo",
 			url = "https://github.com/owner/repo",
 		}
-		resolved = {}
-		pull_result = nil
-		pull_error = "Pull request not found"
-		issue_result = nil
-		issue_error = "Issue not found"
+		pull_result, pull_error = nil, "Pull request not found"
+		issue_result, issue_error = nil, "Issue not found"
 		branch_pulls = {}
-		configured = true
-		calls = {
-			fetch = {},
-			pull_detail = {},
-			issue_detail = {},
-			errors = {},
-			infos = {},
-		}
+		config.options = { providers = { github = {} } }
 
-		local pull_provider = {
-			search_view = function(opts)
-				return opts
-			end,
-			capabilities = {
-				core = {
-					fetch_pullrequests = function(view, opts, done)
-						table.insert(calls.fetch, { domain = "pulls", view = view, opts = opts })
-						done({ items = branch_pulls }, nil)
-					end,
-					fetch_by_refs = function(refs, opts, done)
-						local ref = refs[1]
-						table.insert(calls.fetch, { domain = "pulls", ref = ref, opts = opts })
-						done(pull_result and { pull_result } or {}, pull_error)
-					end,
-				},
-			},
-		}
-		local issue_provider = {
-			issue_ref = function(target)
-				return { key = "ISSUE-" .. tostring(target.id) }
-			end,
-			capabilities = {
-				core = {
-					fetch_by_refs = function(refs, opts, done)
-						local ref = refs[1]
-						table.insert(calls.fetch, { domain = "issues", ref = ref, opts = opts })
-						done(issue_result and { issue_result } or {}, issue_error)
-					end,
-				},
-			},
-		}
-
-		local function load(_, domain)
-			return domain == "pulls" and pull_provider or issue_provider
-		end
-		original_load = providers.load
-		providers.load = load
-
-		package.loaded["atlas.core.git"] = {
-			default_cwd = function()
-				return "/repo"
-			end,
-			local_repository = function(_, on_done)
-				on_done(repository, nil)
-			end,
-			current_branch = function(_, on_done)
-				on_done("feature/x", nil)
-			end,
-		}
-		package.loaded["atlas.core.notify"] = {
-			error = function(message)
-				table.insert(calls.errors, message)
-			end,
-			info = function(message)
-				table.insert(calls.infos, message)
-			end,
-			loading = function() end,
-			clear = function() end,
-		}
-		package.loaded["atlas.config"] = {
-			provider_options = function()
-				return configured and {} or nil
-			end,
-		}
-		package.loaded["atlas.providers"] = {
-			github = { name = "GitHub" },
-			reference = providers.reference,
-			find = function(value, opts, on_done)
-				if resolved[value] then
-					on_done(resolved[value])
-					return
-				end
-				local context = opts.repository or repository
-				if not context then
-					on_done(nil, "No supported Git repository found for " .. value)
-					return
-				end
-				local target, err = providers.reference(value, context, opts.domain)
-				on_done(target, err, context)
-			end,
-			domain = function(_, domain)
-				return domain == "pulls" or domain == "issues"
-			end,
-			load = load,
-			find_item = providers.find_item,
-		}
-		package.loaded["atlas.pulls.ui.detail"] = {
-			open = function(entity, opts)
-				table.insert(calls.pull_detail, { entity = entity, opts = opts })
-			end,
-		}
-		package.loaded["atlas.issues.ui.detail"] = {
-			open = function(entity, opts)
-				table.insert(calls.issue_detail, { entity = entity, opts = opts })
-			end,
-		}
-		package.loaded["atlas.commands.pipelines"] = {
-			open = function(value)
-				calls.pipelines = value
-			end,
-		}
-		package.loaded["atlas.commands.browse"] = {
-			open = function(value, page)
-				calls.browse = { value, page }
-			end,
-		}
-		package.loaded["atlas.commands.open"] = nil
-		command = require("atlas.commands.open")
-	end)
-
-	after_each(function()
-		for _, name in ipairs(mocked_modules) do
-			package.loaded[name] = original_loaded[name]
-		end
-		providers.load = original_load
+		search_view = spy.on(pulls, "search_view")
+		stub(pulls.capabilities.core, "fetch_pullrequests", function(_, _, done)
+			done({ items = branch_pulls }, nil)
+		end)
+		fetch_pull_refs = stub(pulls.capabilities.core, "fetch_by_refs", function(_, _, done)
+			done(pull_result and { pull_result } or {}, pull_error)
+		end)
+		fetch_issue_refs = stub(issues.capabilities.core, "fetch_by_refs", function(_, _, done)
+			done(issue_result and { issue_result } or {}, issue_error)
+		end)
+		stub(git, "default_cwd", "/repo")
+		stub(git, "local_repository", function(_, on_done)
+			on_done(repository, nil)
+		end)
+		stub(git, "current_branch", function(_, on_done)
+			on_done("feature/x", nil)
+		end)
+		notify_error = stub(notify, "error")
+		stub(notify, "loading")
+		stub(notify, "clear")
+		open_pull = stub(pull_detail, "open")
+		open_issue = stub(issue_detail, "open")
+		open_pipeline = stub(pipelines, "open")
+		open_browse = stub(browse, "open")
 	end)
 
 	it("opens each link in the view that shows it", function()
@@ -177,26 +59,15 @@ describe("commands.open", function()
 		local checks = pr .. "/checks"
 		local run = "https://github.com/owner/repo/actions/runs/9"
 		local releases = "https://github.com/owner/repo/releases"
-		resolved[pr] = { provider = "github", domain = "pulls", entity = "pr", id = 42, repo_full_name = "owner/repo" }
-		resolved[checks] = vim.tbl_extend("force", resolved[pr], { url = checks, page = "builds" })
-		resolved[run] = { provider = "github", domain = "pulls", entity = "pipeline", url = run }
-		resolved[releases] = {
-			provider = "github",
-			domain = "pulls",
-			entity = "repo",
-			url = "https://github.com/owner/repo",
-			page = "releases",
-		}
-
 		command.open(pr)
-		assert.same({ id = 42, repo_full_name = "owner/repo" }, calls.pull_detail[1].entity)
+		assert.stub(open_pull).was.called_with({ id = 42, repo_full_name = "owner/repo" }, match._)
 		command.open(checks)
-		assert.are.equal(checks, calls.pipelines)
+		assert.stub(open_pipeline).was.called_with(checks)
 		command.open(run)
-		assert.are.equal(run, calls.pipelines)
+		assert.stub(open_pipeline).was.called_with(run)
 		command.open(releases)
-		assert.same({ "https://github.com/owner/repo", "releases" }, calls.browse)
-		assert.are.equal(1, #calls.pull_detail)
+		assert.stub(open_browse).was.called_with(releases, "releases")
+		assert.stub(open_pull).was.called(1)
 	end)
 
 	it("opens the pull request of the current branch for dot", function()
@@ -205,9 +76,8 @@ describe("commands.open", function()
 
 		command.open(".")
 
-		assert.are.equal("feature/x", calls.fetch[1].view.branch)
-		assert.are.equal("owner/repo", calls.fetch[1].view.repository)
-		assert.are.equal(pr, calls.pull_detail[1].entity)
+		assert.spy(search_view).was.called_with({ repository = "owner/repo", branch = "feature/x" })
+		assert.stub(open_pull).was.called_with(pr, match._)
 	end)
 
 	it("reports a branch without an open pull request", function()
@@ -215,67 +85,58 @@ describe("commands.open", function()
 
 		command.open(".")
 
-		assert.are.equal(0, #calls.pull_detail)
-		assert.same({ "No open pull request for branch feature/x" }, calls.errors)
+		assert.stub(open_pull).was.called(0)
+		assert.stub(notify_error).was.called(1)
+		assert.stub(notify_error).was.called_with("No open pull request for branch feature/x", match._)
 	end)
 
 	it("opens the pull request when a number matches one", function()
-		pull_result = { id = 42, title = "PR" }
-		pull_error = nil
+		pull_result, pull_error = { id = 42, title = "PR" }, nil
 
 		command.open("#42")
 
-		assert.are.equal(pull_result, calls.pull_detail[1].entity)
-		assert.are.equal(0, #calls.issue_detail)
+		assert.stub(open_pull).was.called_with(pull_result, match._)
+		assert.stub(open_issue).was.called(0)
 	end)
 
 	it("falls back from a missing PR to the issue in the same repository", function()
-		issue_result = { key = "ISSUE-42", title = "Issue" }
-		issue_error = nil
+		issue_result, issue_error = { key = "owner/repo#42", title = "Issue" }, nil
 
 		command.open("42")
 
-		assert.are.equal(issue_result, calls.issue_detail[1].entity)
-		assert.are.equal(0, #calls.pull_detail)
+		assert.stub(open_issue).was.called_with(issue_result, match._)
+		assert.stub(open_pull).was.called(0)
 	end)
 
 	it("opens other/project#7 in that project, on the host of the given repository", function()
 		local given = repository
 		repository = nil
-		pull_result = { id = 7, title = "PR" }
-		pull_error = nil
+		pull_result, pull_error = { id = 7, title = "PR" }, nil
 		local back = function() end
 
 		command.open("other/project#7", { repository = given, back = back })
 
-		assert.are.same({ id = 7, repo_full_name = "other/project" }, calls.fetch[1].ref)
-		assert.are.equal(pull_result, calls.pull_detail[1].entity)
-		assert.are.equal(back, calls.pull_detail[1].opts.back)
+		assert.stub(fetch_pull_refs).was.called_with({ { id = 7, repo_full_name = "other/project" } }, match._, match._)
+		assert.stub(open_pull).was.called_with(pull_result, { provider = pulls, back = back })
 	end)
 
 	it("requires local repository context for a number", function()
 		repository = nil
 		command.open("42")
 
-		assert.are.equal("No supported Git repository found for 42", calls.errors[1])
+		assert.stub(notify_error).was.called_with("No supported Git repository found for 42", match._)
 	end)
 
 	it("reports a provider that is not configured", function()
-		local value = "https://github.com/owner/repo/pull/42"
-		resolved[value] = {
-			provider = "github",
-			domain = "pulls",
-			entity = "pr",
-			id = 42,
-			repo_full_name = "owner/repo",
-		}
-		configured = false
+		config.options = { providers = {} }
 
-		command.open(value)
+		command.open("https://github.com/owner/repo/pull/42")
 		command.open("#42")
 
-		assert.same({ "GitHub is not configured", "GitHub is not configured" }, calls.errors)
-		assert.are.equal(0, #calls.fetch)
-		assert.are.equal(0, #calls.pull_detail)
+		assert.stub(notify_error).was.called(2)
+		assert.stub(notify_error).was.called_with("GitHub is not configured", match._)
+		assert.stub(fetch_pull_refs).was.called(0)
+		assert.stub(fetch_issue_refs).was.called(0)
+		assert.stub(open_pull).was.called(0)
 	end)
 end)

@@ -36,6 +36,8 @@ local shared_actions = {
 
 M.action_ids = {
 	view = vim.list_extend({
+		"ui.comments.reply",
+		"ui.comments.edit",
 		"ui.delete",
 		"pulls.review.show_details",
 		"pulls.review.add_suggestion",
@@ -43,7 +45,7 @@ M.action_ids = {
 		"pulls.review.add_note",
 		"ui.comments.toggle_resolved",
 	}, shared_actions),
-	explorer = vim.list_extend({ "ui.copy_url", "pulls.review.add_note" }, shared_actions),
+	explorer = vim.list_extend({ "ui.copy_id", "ui.copy_url", "pulls.review.add_note" }, shared_actions),
 }
 
 ---@class AtlasDiffKeymapGroup
@@ -207,6 +209,9 @@ function M.setup(viewer)
 	end)
 
 	local explorer_items = vim.list_extend({}, shared_items)
+	add(explorer_items, "ui.copy_id", 90, function()
+		viewer.explorer:copy_path()
+	end, nil, "Copy file path")
 	if session.source.kind == "pr" then
 		add(explorer_items, "ui.copy_url", 91, function()
 			viewer:run_action("copy_url")
@@ -266,6 +271,15 @@ function M.setup(viewer)
 		end, { "n", "x" })
 	end
 	if session.source.kind == "pr" then
+		add(diff_comment_items, "ui.comments.reply", 36, function()
+			local handled = viewer:run_annotation_action("add_comment", pending_reviews)
+			if not handled and pending_reviews then
+				viewer:add_comment(true)
+			end
+		end)
+		add(diff_comment_items, "ui.comments.edit", 37, function()
+			viewer:run_annotation_action("edit_comment")
+		end)
 		add(diff_comment_items, "ui.comments.toggle_resolved", 40, function()
 			viewer:run_annotation_action("toggle_resolved")
 		end)

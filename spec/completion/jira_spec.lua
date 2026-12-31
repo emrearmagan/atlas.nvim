@@ -1,17 +1,10 @@
 local timers = require("spec.support.timers")
-
-local modules = {
-	"atlas.providers.jira.client",
-	"atlas.providers.jira.users",
-	"atlas.providers.jira.completion",
-	"atlas.providers.jira.completion.users",
-	"atlas.providers.jira.completion.issues",
-	"atlas.ui.shared.icons",
-	"atlas.config",
-}
+local client = require("atlas.providers.jira.client")
+local completion = require("atlas.providers.jira.completion")
+local config = require("atlas.config")
 
 describe("Jira completion", function()
-	local saved, source, calls, response, failure, server
+	local source, calls, response, failure
 	local issue_source
 	local alice = { accountId = "account:alice", name = "alice", displayName = "Alice Smith", active = true }
 
@@ -25,60 +18,30 @@ describe("Jira completion", function()
 	end
 
 	before_each(function()
-		saved, calls = {}, {}
-		for _, name in ipairs(modules) do
-			saved[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
-		response, failure, server = { alice }, nil, false
+		calls = {}
+		response, failure = { alice }, nil
 		timers.install()
-		package.loaded["atlas.ui.shared.icons"] = {
-			get = function(name)
-				return name, "hl_" .. name
-			end,
-		}
-		package.loaded["atlas.config"] = {
-			options = {
-				issues = {
-					jira = {
-						project_config = { status_icons = { ["To Do"] = "todo", new = "new", done = "done" } },
-					},
+		config.options = {
+			providers = { jira = { base_url = "https://jira.example/jira", token = "token" } },
+			issues = {
+				jira = {
+					project_config = { status_icons = { ["To Do"] = "todo", new = "new", done = "done" } },
 				},
 			},
 		}
-		local cache = {}
-		package.loaded["atlas.providers.jira.client"] = {
-			base_url = function()
-				return "https://jira.example/jira"
-			end,
-			is_server = function()
-				return server
-			end,
-			get_cache = function(key)
-				return cache[key]
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			request = function(method, endpoint, data, done)
-				calls[#calls + 1] = { method = method, endpoint = endpoint, data = data }
-				done(response, failure)
-			end,
-		}
-		source = require("atlas.providers.jira.completion").users
-		issue_source = require("atlas.providers.jira.completion").issues
-	end)
-
-	after_each(function()
-		timers.restore()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
+		client.clear_cache()
+		stub(client, "request", function(method, endpoint, data, done)
+			calls[#calls + 1] = { method = method, endpoint = endpoint, data = data }
+			done(response, failure)
+		end)
+		source = completion.users
+		issue_source = completion.issues
 	end)
 
 	for _, api_type in ipairs({ "cloud", "server" }) do
 		it("formats " .. api_type .. " mentions and searches users in the issue", function()
-			server = api_type == "server"
+			local server = api_type == "server"
+			config.options.providers.jira.api_type = api_type
 			response[2] = { accountId = "inactive", name = "inactive", displayName = "Inactive", active = false }
 			local items, err =
 				complete({ provider = "jira", issue = { key = "KAN-42" }, project = "KAN" }, "Alice Smith")
@@ -162,7 +125,7 @@ describe("Jira completion", function()
 				endpoint = "/search",
 			},
 		}) do
-			server = case.server
+			config.options.providers.jira.api_type = case.server and "server" or "cloud"
 			local key = case.project .. "-7"
 			response = {
 				issues = {
@@ -178,7 +141,7 @@ describe("Jira completion", function()
 			issue_source.complete(case.context, "", function(items, err)
 				assert.is_nil(err)
 				assert.equal(
-					server and key or "[" .. key .. "](https://jira.example/jira/browse/" .. key .. ")",
+					case.server and key or "[" .. key .. "](https://jira.example/jira/browse/" .. key .. ")",
 					items[1].insert_text
 				)
 			end)

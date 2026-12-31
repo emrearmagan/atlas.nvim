@@ -1,31 +1,17 @@
+local client = require("atlas.providers.bitbucket.client")
+local api = require("atlas.pulls.providers.bitbucket.api.checks")
+
 describe("Bitbucket merge checks", function()
-	local api, previous_service, previous_api, complete, cache
+	local complete
 	local handle = { cancel = function() end }
 	local pr = { repo_full_name = "workspace/repo", id = 42 }
 
 	before_each(function()
-		previous_service = package.loaded["atlas.providers.bitbucket.client"]
-		previous_api = package.loaded["atlas.pulls.providers.bitbucket.api.checks"]
-		cache, complete = {}, nil
-		package.loaded["atlas.providers.bitbucket.client"] = {
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			request = function(_, _, _, done)
-				complete = done
-				return handle
-			end,
-		}
-		package.loaded["atlas.pulls.providers.bitbucket.api.checks"] = nil
-		api = require("atlas.pulls.providers.bitbucket.api.checks")
-	end)
-
-	after_each(function()
-		package.loaded["atlas.providers.bitbucket.client"] = previous_service
-		package.loaded["atlas.pulls.providers.bitbucket.api.checks"] = previous_api
+		complete = nil
+		stub(client, "request", function(_, _, _, done)
+			complete = done
+			return handle
+		end)
 	end)
 
 	local function fetch(values)

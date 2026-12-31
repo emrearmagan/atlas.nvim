@@ -46,10 +46,6 @@ describe("core.keymaps", function()
 	end)
 
 	describe("conflicts", function()
-		before_each(function()
-			config.options.keymaps = vim.deepcopy(shipped_keymaps)
-		end)
-
 		it("reports no conflicts for the shipped defaults", function()
 			assert.are.same({}, keymaps.validate())
 		end)

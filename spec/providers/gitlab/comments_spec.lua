@@ -1,46 +1,27 @@
-local module_name = "atlas.pulls.providers.gitlab.api.comments"
-local client_name = "atlas.providers.gitlab.client"
-local reactions_name = "atlas.providers.gitlab.reactions"
+local client = require("atlas.providers.gitlab.client")
+local api = require("atlas.pulls.providers.gitlab.api.comments")
 
 describe("GitLab merge request comments", function()
-	local api, notes, previous
+	local notes
 	local pr = { id = 12, repo_full_name = "group/project", author = { username = "alice" } }
 
 	before_each(function()
-		previous = {}
-		for _, name in ipairs({ module_name, client_name, reactions_name }) do
-			previous[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
 		notes = {}
-		package.loaded[client_name] = {
-			graphql = function(_, _, callback)
-				callback({
-					currentUser = { username = "alice" },
-					project = {
-						mergeRequest = {
-							id = "gid://gitlab/MergeRequest/12",
-							description = "Description",
-							notes = { nodes = notes, pageInfo = { hasNextPage = false } },
-						},
+		stub(client, "graphql", function(_, _, callback)
+			callback({
+				currentUser = { username = "alice" },
+				project = {
+					mergeRequest = {
+						id = "gid://gitlab/MergeRequest/12",
+						description = "Description",
+						notes = { nodes = notes, pageInfo = { hasNextPage = false } },
 					},
-				}, nil)
-			end,
-			fetch_all_pages = function(_, callback)
-				callback({}, nil)
-			end,
-			url_encode = function(value)
-				return (value:gsub("/", "%%2F"))
-			end,
-			set_cache = function() end,
-		}
-		api = require(module_name)
-	end)
-
-	after_each(function()
-		for _, name in ipairs({ module_name, client_name, reactions_name }) do
-			package.loaded[name] = previous[name]
-		end
+				},
+			}, nil)
+		end)
+		stub(client, "fetch_all_pages", function(_, callback)
+			callback({}, nil)
+		end)
 	end)
 
 	for _, method in ipairs({ "fetch_review_threads", "fetch_conversation_comments" }) do

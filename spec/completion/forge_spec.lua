@@ -1,14 +1,10 @@
 local timers = require("spec.support.timers")
-
-local modules = {
-	"atlas.providers.forge.completion",
-	"atlas.providers.forge.completion.users",
-	"atlas.providers.forge.completion.references",
-	"atlas.ui.shared.icons",
-}
+local completion = require("atlas.providers.forge.completion")
+local icons = require("atlas.ui.shared.icons")
+local service = require("atlas.providers.forge.gitea.api")
 
 describe("Gitea and Forgejo completion", function()
-	local saved, calls, responses, issue_source, pull_source
+	local calls, responses, issue_source, pull_source
 	local context = { provider = "gitea", repository = "acme/repo" }
 
 	local function issue(number, title, state)
@@ -36,17 +32,7 @@ describe("Gitea and Forgejo completion", function()
 	end
 
 	before_each(function()
-		saved = {}
-		for _, name in ipairs(modules) do
-			saved[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
 		timers.install()
-		package.loaded["atlas.ui.shared.icons"] = {
-			get = function(name)
-				return name, "hl_" .. name
-			end,
-		}
 
 		calls = {}
 		responses = {
@@ -61,57 +47,25 @@ describe("Gitea and Forgejo completion", function()
 				pull(6, "Closed PR", "closed"),
 			},
 		}
-		local cache = {}
-		local service = {
-			id = "gitea",
-			name = "Gitea",
-			base_url = function()
-				return "https://gitea.example.com"
-			end,
-			url_encode = function(value)
-				return value
-			end,
-			query = function(values)
-				local keys = vim.tbl_keys(values)
-				table.sort(keys)
-				return "?"
-					.. table.concat(
-						vim.tbl_map(function(key)
-							return key .. "=" .. values[key]
-						end, keys),
-						"&"
-					)
-			end,
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			request = function(method, endpoint, _, done)
-				assert.equal("GET", method)
-				calls[#calls + 1] = endpoint
-				local response = responses[endpoint]
-				done(response, response == nil and "404 Not Found" or nil)
-			end,
-		}
-		local sources = require("atlas.providers.forge.completion").new(service)
+		service.clear_cache()
+		stub(service, "request", function(method, endpoint, _, done)
+			assert.equal("GET", method)
+			calls[#calls + 1] = endpoint
+			local response = responses[endpoint]
+			done(response, response == nil and "404 Not Found" or nil)
+		end)
+		local sources = completion.new(service)
 		issue_source, pull_source = sources.issues, sources.pulls
 	end)
 
-	after_each(function()
-		timers.restore()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
-	end)
-
 	it("lists recent issues and pull requests in their own sources", function()
-		assert.same({ "issue #1", "success #2" }, labels(complete(issue_source, "")))
-		assert.same(
-			{ "pr #3", "draft_pr #4", "merged_pr #5", "declined_pr #6" },
-			labels(complete(pull_source, "", { provider = "gitea", issue = { key = "acme/repo#9" } }))
-		)
+		assert.same({ icons.get("issue") .. " #1", icons.get("success") .. " #2" }, labels(complete(issue_source, "")))
+		assert.same({
+			icons.get("pr") .. " #3",
+			icons.get("draft_pr") .. " #4",
+			icons.get("merged_pr") .. " #5",
+			icons.get("declined_pr") .. " #6",
+		}, labels(complete(pull_source, "", { provider = "gitea", issue = { key = "acme/repo#9" } })))
 		complete(issue_source, "", { provider = "gitea", pr = { id = 3, repo_full_name = "acme/repo" } })
 		assert.same({
 			"/repos/acme/repo/issues?limit=50&state=all&type=issues",

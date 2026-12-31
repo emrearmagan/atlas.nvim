@@ -1,40 +1,9 @@
-local module_name = "atlas.pulls.providers.gitlab.api.changes"
-
-local function fresh_module()
-	package.loaded[module_name] = nil
-	return require(module_name)
-end
-
----@param fetch_all_pages fun(endpoint: string, callback: function, ctx: table|nil)
-local function stub_service(fetch_all_pages)
-	rawset(package.preload, "atlas.providers.gitlab.client", function()
-		return {
-			fetch_all_pages = fetch_all_pages,
-			url_encode = function(value)
-				return (tostring(value):gsub("/", "%%2F"))
-			end,
-			get_cache = function()
-				return nil, false
-			end,
-			set_cache = function() end,
-		}
-	end)
-end
+local client = require("atlas.providers.gitlab.client")
+local api = require("atlas.pulls.providers.gitlab.api.changes")
 
 describe("gitlab pulls.fetch_commits", function()
-	before_each(function()
-		package.loaded[module_name] = nil
-		package.loaded["atlas.providers.gitlab.client"] = nil
-	end)
-
-	after_each(function()
-		package.preload["atlas.providers.gitlab.client"] = nil
-		package.loaded["atlas.providers.gitlab.client"] = nil
-		package.loaded[module_name] = nil
-	end)
-
 	it("keeps full commit messages and falls back to the title when absent", function()
-		stub_service(function(endpoint, callback)
+		stub(client, "fetch_all_pages", function(endpoint, callback)
 			assert.equal("/projects/group%2Fproject/merge_requests/12/commits", endpoint)
 			callback({
 				{
@@ -48,9 +17,9 @@ describe("gitlab pulls.fetch_commits", function()
 				{ id = "def456", title = "Title only" },
 			}, nil)
 		end)
-		local api = fresh_module()
 
 		local commits
+		---@diagnostic disable-next-line: missing-fields
 		api.fetch_commits({ id = 12, repo_full_name = "group/project" }, nil, function(c)
 			commits = c
 		end)

@@ -2,10 +2,7 @@ local config = require("atlas.config")
 local providers = require("atlas.providers")
 
 describe("providers.resolve", function()
-	local original_options
-
 	before_each(function()
-		original_options = config.options
 		config.options = {
 			providers = {
 				azure = { base_url = "https://dev.azure.com/acme", token = "token" },
@@ -32,10 +29,6 @@ describe("providers.resolve", function()
 				jira = {},
 			},
 		}
-	end)
-
-	after_each(function()
-		config.options = original_options
 	end)
 
 	describe("GitHub", function()

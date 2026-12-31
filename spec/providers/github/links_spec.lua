@@ -1,6 +1,5 @@
-local github_client = require("spec.support.github_client_stub")
-
-local MODULE = "atlas.providers.github.links"
+local api = require("atlas.providers.github.links")
+local client = require("atlas.providers.github.client")
 
 local function subject(kind, slug, number)
 	return {
@@ -34,33 +33,12 @@ local function response(fields)
 end
 
 describe("GitHub related issues and pull requests", function()
-	local handler
-
-	before_each(function()
-		github_client.install({
-			gh = function(args, callback, context)
-				local call = { args = args, callback = callback, context = context }
-				if handler then
-					return handler(call)
-				end
-				callback(response(), nil)
-			end,
-		})
-		package.loaded[MODULE] = nil
-	end)
-
-	after_each(function()
-		handler = nil
-		github_client.uninstall()
-		package.loaded[MODULE] = nil
-	end)
-
 	it("fetches all issue relationships and keeps repository-qualified identities", function()
 		local parent = subject("issue", "other/project", 1)
 		local pr = subject("pr", "other/project", 10)
-		handler = function(call)
-			assert.matches("includeClosedPrs: true", table.concat(call.args, " "), 1, true)
-			call.callback(response({
+		stub(client, "gh", function(args, callback)
+			assert.matches("includeClosedPrs: true", table.concat(args, " "), 1, true)
+			callback(response({
 				parent = parent,
 				subIssues = { nodes = { subject("issue", "owner/repo", 3) } },
 				closedByPullRequestsReferences = { nodes = { pr } },
@@ -68,9 +46,10 @@ describe("GitHub related issues and pull requests", function()
 				blocking = { nodes = { subject("issue", "owner/repo", 4) } },
 				timelineItems = { nodes = { { source = pr }, { source = subject("issue", "elsewhere/repo", 8) } } },
 			}))
-		end
+		end)
 		local links, err
-		require(MODULE).fetch("issue", { key = "owner/repo#1" }, nil, function(result, error)
+		---@diagnostic disable-next-line: missing-fields
+		api.fetch("issue", { key = "owner/repo#1" }, nil, function(result, error)
 			links, err = result, error
 		end)
 		assert.is_nil(err)
@@ -85,18 +64,19 @@ describe("GitHub related issues and pull requests", function()
 	end)
 
 	it("deduplicates referenced issues and preserves native closing relationships", function()
-		handler = function(call)
+		stub(client, "gh", function(_, callback)
 			local event = { source = subject("issue", "other/repo", 3) }
-			call.callback(response({
+			callback(response({
 				url = "https://github.com/owner/repo/pull/10",
 				closingIssuesReferences = {
 					nodes = { subject("issue", "other/repo", 1), subject("issue", "other/repo", 2) },
 				},
 				timelineItems = { nodes = { { source = subject("issue", "other/repo", 2) }, event, event } },
 			}))
-		end
+		end)
 		local links
-		require(MODULE).fetch("pr", { repo_full_name = "owner/repo", id = "10" }, nil, function(result, err)
+		---@diagnostic disable-next-line: missing-fields
+		api.fetch("pr", { repo_full_name = "owner/repo", id = "10" }, nil, function(result, err)
 			assert.is_nil(err)
 			links = result
 		end)

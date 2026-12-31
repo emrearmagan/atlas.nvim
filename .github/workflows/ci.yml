@@ -18,6 +18,9 @@ permissions:
 jobs:
   run-tests:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        nvim: [v0.10.4, stable]
     steps:
       - name: Validate main PR source
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
@@ -39,14 +42,17 @@ jobs:
           esac
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Set up Neovim
+        uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
       - name: Set up Lua
         uses: leafo/gh-actions-lua@v13
         with:
-          luaVersion: "5.4"
+          luaVersion: "5.1"
       - name: Set up LuaRocks
         uses: leafo/gh-actions-luarocks@v6
-      - name: Install Busted
-        run: luarocks install busted 2.3.0
       - name: Run tests
         run: make test
 
