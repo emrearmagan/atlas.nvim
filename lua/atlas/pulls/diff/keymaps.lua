@@ -36,6 +36,8 @@ local shared_actions = {
 
 M.action_ids = {
 	view = vim.list_extend({
+		"ui.comments.reply",
+		"ui.comments.edit",
 		"ui.delete",
 		"pulls.review.show_details",
 		"pulls.review.add_suggestion",
@@ -266,6 +268,15 @@ function M.setup(viewer)
 		end, { "n", "x" })
 	end
 	if session.source.kind == "pr" then
+		add(diff_comment_items, "ui.comments.reply", 36, function()
+			local handled = viewer:run_annotation_action("add_comment", pending_reviews)
+			if not handled and pending_reviews then
+				viewer:add_comment(true)
+			end
+		end)
+		add(diff_comment_items, "ui.comments.edit", 37, function()
+			viewer:run_annotation_action("edit_comment")
+		end)
 		add(diff_comment_items, "ui.comments.toggle_resolved", 40, function()
 			viewer:run_annotation_action("toggle_resolved")
 		end)
