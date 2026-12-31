@@ -147,6 +147,20 @@ My dotfiles include a [Pi extension that wraps this script](https://github.com/e
 
 </details>
 
+### MCP
+
+`bin/atlas-mcp` is an MCP server, so agents like Claude Code or Codex can search and read pull requests and issues with their comments, and list, add, update or delete notes. It sends each request to a Neovim where Atlas is set up and uses that setup, so there is nothing else to configure. With several open, the one you focused last answers. Notes also work when Neovim is closed.
+
+Add it to your agent's MCP config. `nvim` has to be on your `$PATH`.
+
+```json
+{
+  "mcpServers": {
+    "atlas": { "command": "/path/to/atlas.nvim/bin/atlas-mcp" }
+  }
+}
+```
+
 ### LSP for Reviews
 
 Use your configured language servers for hover and go-to-definition on the new side of AtlasDiff or CodeDiff.

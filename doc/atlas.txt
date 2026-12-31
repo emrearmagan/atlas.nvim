@@ -15,6 +15,7 @@ CONTENTS                                                       *atlas-contents*
      Custom actions ......................... |atlas-custom-actions|
   4. Pulls .................................. |atlas-pulls|
      Notes .................................. |atlas-notes|
+     MCP .................................... |atlas-mcp|
      LSP for reviews ........................ |atlas-pulls-lsp|
      Pipelines .............................. |atlas-pulls-pipelines|
      GitHub ................................. |atlas-pulls-github|
@@ -430,6 +431,24 @@ Notes added there appear in AtlasDiff, CodeDiff, Diffview, Diffview-plus, and
     --id note_1a2b3c --resolved true
   ./bin/atlas-notes delete --target github.com/owner/repository/pr-123 \
     --id note_1a2b3c
+<
+
+------------------------------------------------------------------------------
+MCP                                                              *atlas-mcp*
+
+`bin/atlas-mcp` is an MCP server, so agents like Claude Code or Codex can
+search and read pull requests and issues with their comments, and list, add,
+update or delete notes. It sends each request to a Neovim where Atlas is set
+up and uses that setup, so there is nothing else to configure. With several
+open, the one you focused last answers. Notes also work when Neovim is closed.
+
+Add it to your agent's MCP config. `nvim` has to be on your `$PATH`.
+>json
+  {
+    "mcpServers": {
+      "atlas": { "command": "/path/to/atlas.nvim/bin/atlas-mcp" }
+    }
+  }
 <
 
 ------------------------------------------------------------------------------
