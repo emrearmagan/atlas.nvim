@@ -28,7 +28,7 @@ function M.setup(opts)
 
 	require("atlas.commands").setup()
 	require("atlas.buffer").setup()
-	require("atlas.mcp.remote").setup()
+	require("atlas.remote").setup()
 end
 
 ---@param domain "pulls"|"issues"

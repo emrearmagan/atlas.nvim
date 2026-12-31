@@ -4,6 +4,7 @@ local script = vim.uv.fs_realpath(arg[0]) or arg[0]
 vim.opt.runtimepath:prepend(vim.fs.dirname(vim.fs.dirname(script)))
 
 local notes = require("atlas.pulls.notes")
+local remote = require("atlas.remote")
 
 local USAGE = [[
 Usage:
@@ -72,6 +73,11 @@ local function required(options, name)
 	return value
 end
 
+---@param note_target AtlasStorageTarget
+local function refresh(note_target)
+	remote.exec("require('atlas.pulls.diff').refresh(...)", { note_target })
+end
+
 ---@param options table<string, string>
 ---@return AtlasStorageTarget
 local function target(options)
@@ -116,6 +122,7 @@ if command == "add" then
 	if not note then
 		fail(err or "unable to add note")
 	end
+	refresh(note_target)
 	io.stdout:write(vim.json.encode(note) .. "\n")
 elseif command == "update" then
 	local note_target = target(options)
@@ -134,6 +141,7 @@ elseif command == "update" then
 	if not note then
 		fail(err or "unable to update note")
 	end
+	refresh(note_target)
 	io.stdout:write(vim.json.encode(note) .. "\n")
 elseif command == "delete" then
 	local note_target = target(options)
@@ -142,6 +150,7 @@ elseif command == "delete" then
 	if not deleted then
 		fail(err or "unable to delete note")
 	end
+	refresh(note_target)
 	io.stdout:write(vim.json.encode({ deleted = true, id = id }) .. "\n")
 elseif command == "list" then
 	local value, err
