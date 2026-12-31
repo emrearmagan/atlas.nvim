@@ -180,6 +180,25 @@ _G.vim = {
 		return out
 	end,
 
+	tbl_deep_extend = function(behavior, ...)
+		assert(behavior == "force", "vim.tbl_deep_extend: unsupported behavior " .. tostring(behavior))
+		local function merge(dst, src)
+			for k, v in pairs(src or {}) do
+				if type(v) == "table" and type(dst[k]) == "table" then
+					dst[k] = merge(merge({}, dst[k]), v)
+				else
+					dst[k] = v
+				end
+			end
+			return dst
+		end
+		local out = {}
+		for index = 1, select("#", ...) do
+			merge(out, select(index, ...))
+		end
+		return out
+	end,
+
 	list_extend = function(dst, src)
 		for _, v in ipairs(src or {}) do
 			table.insert(dst, v)
