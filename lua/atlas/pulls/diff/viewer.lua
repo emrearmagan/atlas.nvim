@@ -285,15 +285,17 @@ function Viewer:show_details()
 	)
 end
 
----@param action "delete_comment"|"toggle_resolved"
-function Viewer:run_annotation_action(action)
+---@param action "add_comment"|"edit_comment"|"delete_comment"|"toggle_resolved"
+---@param pending boolean|nil
+---@return boolean handled
+function Viewer:run_annotation_action(action, pending)
 	local items = annotations.at_cursor(self.renderer)
 	if not items or #items == 0 then
-		return
+		return false
 	end
 	if #items > 1 then
 		self:show_details()
-		return
+		return true
 	end
 
 	local item = items[1]
@@ -301,7 +303,9 @@ function Viewer:run_annotation_action(action)
 		session = self.session,
 		note = item.note,
 		comment = item.thread and item.thread.comment,
+		pending = pending,
 	})
+	return true
 end
 
 ---@param direction 1|-1
