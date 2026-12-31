@@ -1,6 +1,7 @@
 local M = {}
 
 local service = require("atlas.providers.bitbucket.client")
+local config = require("atlas.config")
 local request_scope = require("atlas.core.requests")
 local mapper = require("atlas.providers.bitbucket.mapper")
 local url_encode = require("atlas.core.utils").url_encode
@@ -12,45 +13,42 @@ local url_encode = require("atlas.core.utils").url_encode
 ---@field links_self string|nil
 
 ---@param on_done fun(workspaces: BitbucketWorkspace[]|nil, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.fetch_workspaces(on_done)
-	local workspace_cache_key = "bitbucket:mem:user_workspaces"
-	local workspace_cached = service.get_cache(workspace_cache_key)
-	if workspace_cached then
-		on_done(workspace_cached, nil)
-		return nil
-	end
+---@param opts { force_refresh?: boolean }|nil
+---@return { cancel: fun() }|nil
+function M.fetch_workspaces(on_done, opts)
+	opts = opts or {}
+	return service.request_cached("user_workspaces", config.cache_ttl("projects"), function(done)
+		return service.request("GET", "/user/workspaces", nil, function(result, err)
+			if err then
+				done(nil, err)
+				return
+			end
 
-	return service.request("GET", "/user/workspaces", nil, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
+			---@type BitbucketWorkspace[]
+			local workspaces = {}
+			for _, entry in ipairs(result.values or {}) do
+				local workspace = entry.workspace
 
-		---@type BitbucketWorkspace[]
-		local workspaces = {}
-		for _, entry in ipairs(result.values or {}) do
-			local workspace = entry.workspace
+				table.insert(workspaces, {
+					administrator = entry.administrator == true,
+					slug = tostring(workspace.slug or ""),
+					uuid = tostring(workspace.uuid or ""),
+					links_self = tostring(workspace.links.self.href),
+				})
+			end
 
-			table.insert(workspaces, {
-				administrator = entry.administrator == true,
-				slug = tostring(workspace.slug or ""),
-				uuid = tostring(workspace.uuid or ""),
-				links_self = tostring(workspace.links.self.href),
-			})
-		end
-
-		service.set_cache(workspace_cache_key, workspaces)
-
-		on_done(workspaces, nil)
-	end, { action = "Fetch workspaces" })
+			done(workspaces, nil)
+		end, { action = "Fetch workspaces" })
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param workspace string
 ---@param search string
 ---@param on_done fun(repositories: AtlasRepositoryDetails[]|nil, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
-function M.fetch_workspace_repositories(workspace, search, on_done)
+---@param opts { force_refresh?: boolean }|nil
+---@return { cancel: fun() }|nil
+function M.fetch_workspace_repositories(workspace, search, on_done, opts)
+	opts = opts or {}
 	if workspace == "" then
 		on_done(nil, "Missing workspace slug")
 		return nil
@@ -62,26 +60,29 @@ function M.fetch_workspace_repositories(workspace, search, on_done)
 
 	local endpoint =
 		string.format("/repositories/%s?%ssort=-updated_on&pagelen=50", url_encode(workspace), query_prefix)
+	local cache_key = string.format("workspace-repos:v1:%s:%s", workspace, search)
 
-	return service.request("GET", endpoint, nil, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
+	return service.request_cached(cache_key, config.cache_ttl("projects"), function(done)
+		return service.request("GET", endpoint, nil, function(result, err)
+			if err then
+				done(nil, err)
+				return
+			end
 
-		local values = result.values or {}
-		---@type AtlasRepositoryDetails[]
-		local repositories = {}
-		for _, raw in ipairs(values) do
-			table.insert(repositories, mapper.to_repo_details(raw, workspace))
-		end
+			local values = result.values or {}
+			---@type AtlasRepositoryDetails[]
+			local repositories = {}
+			for _, raw in ipairs(values) do
+				table.insert(repositories, mapper.to_repo_details(raw, workspace))
+			end
 
-		on_done(repositories, nil)
-	end, {
-		action = "Fetch repositories",
-		workspace = workspace,
-		search = search,
-	})
+			done(repositories, nil)
+		end, {
+			action = "Fetch repositories",
+			workspace = workspace,
+			search = search,
+		})
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param project BitbucketProjectTarget
@@ -91,37 +92,30 @@ end
 local function fetch_project_repositories(project, opts, on_done)
 	local workspace = project.workspace
 	local project_key = project.project
-
-	local cache_key = string.format("bitbucket:project_repos:%s/%s", workspace, project_key)
-	if opts.force_refresh ~= true then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
+	local cache_key = string.format("project_repos:v1:%s/%s", workspace, project_key)
 
 	local query = url_encode(string.format('project.key="%s"', project_key))
 	local endpoint =
 		string.format("/repositories/%s?q=%s&pagelen=100&fields=values.slug,next", url_encode(workspace), query)
-	return service.fetch_all_values(endpoint, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
+	return service.request_cached(cache_key, config.cache_ttl("projects"), function(done)
+		return service.fetch_all_values(endpoint, function(result, err)
+			if err then
+				done(nil, err)
+				return
+			end
 
-		local repositories = {}
-		for _, raw in ipairs(result.values) do
-			table.insert(repositories, { workspace = workspace, repo = raw.slug })
-		end
+			local repositories = {}
+			for _, raw in ipairs(result.values) do
+				table.insert(repositories, { workspace = workspace, repo = raw.slug })
+			end
 
-		service.set_cache(cache_key, repositories)
-		on_done(repositories, nil)
-	end, {
-		action = "Fetch project repositories",
-		workspace = workspace,
-		project = project_key,
-	})
+			done(repositories, nil)
+		end, {
+			action = "Fetch project repositories",
+			workspace = workspace,
+			project = project_key,
+		})
+	end, on_done, { force_refresh = opts.force_refresh == true, silent_updates = true })
 end
 
 ---@param targets BitbucketPullTarget[]

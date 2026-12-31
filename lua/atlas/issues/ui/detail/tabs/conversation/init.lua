@@ -34,6 +34,7 @@ function M.on_select(issue, refresh, opts)
 	local key = issue.key
 	state.conversation = "loading"
 	notify.loading(string.format("Loading conversation for %s...", key))
+	local announced = false
 	state.requests.run(function(done)
 		return comments.fetch_conversation(issue, opts, done)
 	end, function(result, err)
@@ -60,11 +61,13 @@ function M.on_select(issue, refresh, opts)
 			local message = result and "Conversation for %s partially failed: %s"
 				or "Failed to load conversation for %s: %s"
 			notify.error(string.format(message, key, tostring(err)))
-		else
+		elseif not announced then
 			notify.success(string.format("Conversation loaded for %s", key), { timeout = 1200 })
 		end
+		-- A silent revalidation updates the view without a second toast.
+		announced = true
 		refresh()
-	end)
+	end, { multi = true })
 end
 
 M.render = renderer.render

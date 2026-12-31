@@ -43,6 +43,11 @@ describe("Azure work items", function()
 				calls[#calls + 1] = { method = method, endpoint = endpoint, payload = payload }
 				done({}, nil)
 			end,
+			request_cached = function(_, _, run_request, on_done, _opts)
+				return run_request(function(value, err)
+					on_done(value, err)
+				end)
+			end,
 		}
 		package.loaded[client_name] = client
 	end)

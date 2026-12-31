@@ -15,6 +15,11 @@ function M.install(handlers)
 			api = handlers.api or function() end,
 			get_cache = handlers.get_cache or function() end,
 			set_cache = handlers.set_cache or function() end,
+			request_cached = handlers.request_cached or function(_, _, run_request, on_done, _opts)
+				return run_request(function(value, err)
+					on_done(value, err)
+				end)
+			end,
 		}
 	end
 end

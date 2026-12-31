@@ -60,61 +60,54 @@ end
 ---@param jql string
 ---@param on_done fun(page: IssuesPage|nil, err: string|nil)
 ---@param opts { force_refresh?: boolean, pagelen: integer, cursor?: string }
----@return { job_id: integer, cancel: fun() }|nil
+---@return { cancel: fun() }|nil
 function M.search_issues(jql, on_done, opts)
 	local cache_key = string.format("jira:search:v8:%s:%d:%s", jql, opts.pagelen, opts.cursor or "first")
 
-	if not opts.force_refresh then
-		local cached = service.get_persistent_cache(cache_key)
-		if cached then
-			on_done(cached, nil)
-			return nil
-		end
-	end
-
-	local story_points_field = config.options.issues.jira.project_config.story_points_field
-	local data = {
-		jql = jql,
-		fields = search_fields(story_points_field),
-		maxResults = opts.pagelen,
-	}
-	local endpoint = "/search/jql"
-	local start_at = 0
-	if service.is_server() then
-		endpoint = "/search"
-		start_at = tonumber(opts.cursor) or 0
-		data.startAt = start_at
-	elseif opts.cursor then
-		data.nextPageToken = opts.cursor
-	end
-
-	return service.request("POST", endpoint, data, function(result, err)
-		if err or not result then
-			on_done(nil, err or "Empty response")
-			return
-		end
-
-		local items = normalizer.to_issues_list(result.issues or {}, story_points_field, service.base_url())
-		local next_cursor
-		local total_pages
+	return service.request_cached(cache_key, nil, function(done)
+		local story_points_field = config.options.issues.jira.project_config.story_points_field
+		local data = {
+			jql = jql,
+			fields = search_fields(story_points_field),
+			maxResults = opts.pagelen,
+		}
+		local endpoint = "/search/jql"
+		local start_at = 0
 		if service.is_server() then
-			local total = tonumber(result.total) or #items
-			local next_start = start_at + #items
-			if next_start < total then
-				next_cursor = tostring(next_start)
-			end
-			total_pages = math.max(1, math.ceil(total / opts.pagelen))
-		elseif result.isLast == false then
-			next_cursor = result.nextPageToken
+			endpoint = "/search"
+			start_at = tonumber(opts.cursor) or 0
+			data.startAt = start_at
+		elseif opts.cursor then
+			data.nextPageToken = opts.cursor
 		end
 
-		local page = { items = items, next_cursor = next_cursor, total_pages = total_pages }
-		service.set_persistent_cache(cache_key, page)
-		on_done(page, nil)
-	end, {
-		action = "Search issues",
-		jql = jql,
-	})
+		return service.request("POST", endpoint, data, function(result, err)
+			if err or not result then
+				done(nil, err or "Empty response")
+				return
+			end
+
+			local items = normalizer.to_issues_list(result.issues or {}, story_points_field, service.base_url())
+			local next_cursor
+			local total_pages
+			if service.is_server() then
+				local total = tonumber(result.total) or #items
+				local next_start = start_at + #items
+				if next_start < total then
+					next_cursor = tostring(next_start)
+				end
+				total_pages = math.max(1, math.ceil(total / opts.pagelen))
+			elseif result.isLast == false then
+				next_cursor = result.nextPageToken
+			end
+
+			local page = { items = items, next_cursor = next_cursor, total_pages = total_pages }
+			done(page, nil)
+		end, {
+			action = "Search issues",
+			jql = jql,
+		})
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param ref IssueRef
@@ -129,32 +122,26 @@ function M.fetch_issue(ref, opts, callback)
 	end
 	opts = opts or {}
 	local cache_key = "jira:issue-details:" .. issue_key
-	if not opts.force_refresh then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			callback(cached, nil)
-			return nil
-		end
-	end
 
 	local project_key = issue_key:match("^([^-]+)-")
 	local configured = (config.options.issues.jira.project_config[project_key] or {}).fields or {}
 	local extra_fields = custom_field_ids(configured)
 	local endpoint = string.format("/issue/%s?fields=%s", issue_key, table.concat(detail_fields(extra_fields), ","))
 
-	return service.request("GET", endpoint, nil, function(result, err)
-		if err or not result then
-			callback(nil, err or "Empty response")
-			return
-		end
+	return service.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		return service.request("GET", endpoint, nil, function(result, err)
+			if err or not result then
+				done(nil, err or "Empty response")
+				return
+			end
 
-		local details = normalizer.to_issue_details(result, configured)
-		service.set_cache(cache_key, details)
-		callback(details, nil)
-	end, {
-		action = "Fetch issue",
-		issue_key = issue_key,
-	})
+			local details = normalizer.to_issue_details(result, configured)
+			done(details, nil)
+		end, {
+			action = "Fetch issue",
+			issue_key = issue_key,
+		})
+	end, callback, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param refs IssueRef[]
@@ -171,13 +158,6 @@ function M.fetch_by_refs(refs, opts, on_done)
 		return ref.key
 	end, refs)
 	local cache_key = "jira:issues:" .. table.concat(keys, ",")
-	if not opts.force_refresh then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
 	local story_points_field = config.options.issues.jira.project_config.story_points_field
 	local fields = search_fields(story_points_field)
@@ -192,19 +172,20 @@ function M.fetch_by_refs(refs, opts, on_done)
 		data = { jql = "key in (" .. table.concat(quoted, ",") .. ")", fields = fields, maxResults = #keys }
 	end
 
-	return service.request("POST", endpoint, data, function(result, err)
-		if err or not result then
-			on_done({}, err or "Failed to fetch issues")
-			return
-		end
+	return service.request_cached(cache_key, nil, function(done)
+		return service.request("POST", endpoint, data, function(result, err)
+			if err or not result then
+				done({}, err or "Failed to fetch issues")
+				return
+			end
 
-		local items = normalizer.to_issues_list(result.issues or {}, story_points_field, service.base_url())
-		service.set_cache(cache_key, items)
-		on_done(items, nil)
-	end, {
-		action = "Fetch issues",
-		keys = table.concat(keys, ","),
-	})
+			local items = normalizer.to_issues_list(result.issues or {}, story_points_field, service.base_url())
+			done(items, nil)
+		end, {
+			action = "Fetch issues",
+			keys = table.concat(keys, ","),
+		})
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param issue Issue
@@ -217,14 +198,6 @@ function M.fetch_activity(issue, opts, on_done)
 	opts = opts or {}
 	local cache_key = "jira:panel:history:" .. issue_key
 
-	if not opts.force_refresh then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
-
 	local is_server = service.is_server()
 
 	local endpoint
@@ -234,24 +207,25 @@ function M.fetch_activity(issue, opts, on_done)
 		endpoint = string.format("/issue/%s/changelog?maxResults=100", issue_key)
 	end
 
-	return service.request("GET", endpoint, nil, function(result, err)
-		if err or not result then
-			on_done(nil, err or "Empty response")
-			return
-		end
+	return service.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		return service.request("GET", endpoint, nil, function(result, err)
+			if err or not result then
+				done(nil, err or "Empty response")
+				return
+			end
 
-		local raw = result
-		if is_server then
-			raw = json.safe_table(result.changelog)
-		end
+			local raw = result
+			if is_server then
+				raw = json.safe_table(result.changelog)
+			end
 
-		local entries = normalizer.to_history(raw)
-		service.set_cache(cache_key, entries)
-		on_done(entries, nil)
-	end, {
-		action = "Fetch issue history",
-		issue_key = issue_key,
-	})
+			local entries = normalizer.to_history(raw)
+			done(entries, nil)
+		end, {
+			action = "Fetch issue history",
+			issue_key = issue_key,
+		})
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param fields table

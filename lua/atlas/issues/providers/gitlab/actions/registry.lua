@@ -15,6 +15,7 @@ local issues_api = require("atlas.issues.providers.gitlab.api.issues")
 local users_api = require("atlas.providers.gitlab.users")
 local metadata_api = require("atlas.issues.providers.gitlab.api.metadata")
 local service = require("atlas.providers.gitlab.client")
+local config = require("atlas.config")
 local gitlab_query = require("atlas.providers.gitlab.query")
 local gitlab_search = require("atlas.providers.gitlab.completion.search")
 
@@ -299,22 +300,28 @@ local function select_project(opts)
 			if opts.with_issues_enabled ~= false then
 				endpoint = endpoint .. "&with_issues_enabled=true"
 			end
-			return service.request("GET", endpoint, nil, function(result, err)
-				if err then
-					fetch_done(nil, tostring(err))
-					return
-				end
+			local cache_key = "project-search:" .. query
+			if opts.with_issues_enabled ~= false then
+				cache_key = cache_key .. ":with-issues"
+			end
+			return service.request_cached(cache_key, config.cache_ttl("projects"), function(done)
+				return service.request("GET", endpoint, nil, function(result, err)
+					if err then
+						done(nil, tostring(err))
+						return
+					end
 
-				local items = {}
-				for _, project in ipairs(result) do
-					local path = project.path_with_namespace
-					table.insert(items, { id = path, label = path, project = path })
-				end
-				fetch_done(items, nil)
-			end, {
-				action = "Search projects",
-				query = query,
-			})
+					local items = {}
+					for _, project in ipairs(result) do
+						local path = project.path_with_namespace
+						table.insert(items, { id = path, label = path, project = path })
+					end
+					done(items, nil)
+				end, {
+					action = "Search projects",
+					query = query,
+				})
+			end, fetch_done, { silent_updates = true })
 		end,
 		on_select = function(item)
 			opts.on_select(item.project)

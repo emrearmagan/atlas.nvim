@@ -3,6 +3,7 @@ local M = {}
 local service = require("atlas.providers.jira.client")
 local normalizer = require("atlas.issues.providers.jira.api.mapper")
 local markdown = require("atlas.formats.adf.from_markdown")
+local config = require("atlas.config")
 
 ---@param raw table
 ---@param issue Issue
@@ -14,35 +15,28 @@ end
 ---@param issue Issue
 ---@param opts { force_refresh?: boolean }|nil
 ---@param on_done fun(conversation: IssueConversation|nil, err: string|nil)
----@return { job_id: integer, cancel: fun() }|nil
+---@return { cancel: fun() }|nil
 function M.fetch_conversation(issue, opts, on_done)
 	opts = opts or {}
 	local issue_key = issue.key
-	local cache_key = "jira:panel:comments:" .. issue_key
+	local cache_key = "jira:panel:comments:v2:" .. issue_key
 
-	if not opts.force_refresh then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			on_done({ comments = cached, activities = {} }, nil)
-			return nil
-		end
-	end
+	return service.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		local endpoint = string.format("/issue/%s/comment?maxResults=100", issue_key)
 
-	local endpoint = string.format("/issue/%s/comment?maxResults=100", issue_key)
+		return service.request("GET", endpoint, nil, function(result, err)
+			if err or not result then
+				done(nil, err or "Failed to fetch comments")
+				return
+			end
 
-	return service.request("GET", endpoint, nil, function(result, err)
-		if err or not result then
-			on_done(nil, err or "Failed to fetch comments")
-			return
-		end
-
-		local comments = map_comments(result, issue)
-		service.set_cache(cache_key, comments)
-		on_done({ comments = comments, activities = {} }, nil)
-	end, {
-		action = "Fetch comments",
-		issue_key = issue_key,
-	})
+			local comments = map_comments(result, issue)
+			done({ comments = comments, activities = {} }, nil)
+		end, {
+			action = "Fetch comments",
+			issue_key = issue_key,
+		})
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param issue Issue

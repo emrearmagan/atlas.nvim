@@ -1,6 +1,7 @@
 local M = {}
 
 local cli = require("atlas.providers.github.client")
+local config = require("atlas.config")
 local normalizer = require("atlas.issues.providers.github.api.mapper")
 local json = require("atlas.core.json")
 
@@ -91,47 +92,41 @@ function M.search_issues(search, on_done, opts)
 		return nil
 	end
 	local cache_key = string.format("github_issues:search:v9:%s:%d:%s", query, opts.pagelen, opts.cursor or "first")
-	if not opts.force_refresh then
-		local cached, ok = cli.get_persistent_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
-	local args = {
-		"api",
-		"graphql",
-		"-f",
-		"query=" .. vim.trim(SEARCH_GQL .. issue_fields_gql()),
-		"-f",
-		"search=" .. query,
-		"-F",
-		"limit=" .. tostring(opts.pagelen),
-	}
-	if opts.cursor ~= nil then
-		vim.list_extend(args, { "-f", "after=" .. opts.cursor })
-	end
-
-	return cli.gh(args, function(result, err)
-		if err or type(result) ~= "table" then
-			on_done({ items = {} }, err or "Failed to search issues")
-			return
-		end
-
-		local search_result = result.data.search
-		local page = {
-			items = normalizer.to_search_results(search_result.nodes or {}),
-			next_cursor = search_result.pageInfo.hasNextPage and search_result.pageInfo.endCursor or nil,
-			total_pages = math.max(1, math.ceil(math.min(search_result.issueCount, 1000) / opts.pagelen)),
+	return cli.request_cached(cache_key, nil, function(done)
+		local args = {
+			"api",
+			"graphql",
+			"-f",
+			"query=" .. vim.trim(SEARCH_GQL .. issue_fields_gql()),
+			"-f",
+			"search=" .. query,
+			"-F",
+			"limit=" .. tostring(opts.pagelen),
 		}
-		cli.set_persistent_cache(cache_key, page)
-		on_done(page, nil)
-	end, {
-		action = "GraphQL issues search",
-		query = query,
-		limit = opts.pagelen,
-	})
+		if opts.cursor ~= nil then
+			vim.list_extend(args, { "-f", "after=" .. opts.cursor })
+		end
+
+		return cli.gh(args, function(result, err)
+			if err or type(result) ~= "table" then
+				done(nil, err or "Failed to search issues")
+				return
+			end
+
+			local search_result = result.data.search
+			local page = {
+				items = normalizer.to_search_results(search_result.nodes or {}),
+				next_cursor = search_result.pageInfo.hasNextPage and search_result.pageInfo.endCursor or nil,
+				total_pages = math.max(1, math.ceil(math.min(search_result.issueCount, 1000) / opts.pagelen)),
+			}
+			done(page, nil)
+		end, {
+			action = "GraphQL issues search",
+			query = query,
+			limit = opts.pagelen,
+		})
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param ref IssueRef
@@ -149,13 +144,6 @@ function M.fetch_issue(ref, opts, on_done)
 	local with_relationships = require("atlas.config").options.issues.with_relationships
 	local cache_key =
 		string.format("github_issues:details:%s#%d:relationships:%s", slug, number, tostring(with_relationships))
-	if not opts.force_refresh then
-		local cached, ok = cli.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
 	local owner, repo = slug:match("^([^/]+)/(.+)$")
 	if owner == nil or repo == nil then
@@ -163,36 +151,35 @@ function M.fetch_issue(ref, opts, on_done)
 		return nil
 	end
 
-	return cli.gh({
-		"api",
-		"graphql",
-		"-f",
-		"query=" .. vim.trim(DETAIL_GQL .. issue_fields_gql()),
-		"-f",
-		"owner=" .. owner,
-		"-f",
-		"repo=" .. repo,
-		"-F",
-		"number=" .. tostring(number),
-		"-F",
-		"withRelationships=" .. tostring(with_relationships),
-	}, function(result, err)
-		if err or type(result) ~= "table" then
-			on_done(nil, err or "Empty response")
-			return
-		end
+	return cli.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		return cli.gh({
+			"api",
+			"graphql",
+			"-f",
+			"query=" .. vim.trim(DETAIL_GQL .. issue_fields_gql()),
+			"-f",
+			"owner=" .. owner,
+			"-f",
+			"repo=" .. repo,
+			"-F",
+			"number=" .. tostring(number),
+			"-F",
+			"withRelationships=" .. tostring(with_relationships),
+		}, function(result, err)
+			if err or type(result) ~= "table" then
+				done(nil, err or "Empty response")
+				return
+			end
 
-		local repository = json.nilify(result.data.repository)
-		local details = normalizer.to_issue_details(repository and repository.issue, slug)
-		if details then
-			cli.set_cache(cache_key, details)
-		end
-		on_done(details, nil)
-	end, {
-		action = "Fetch issue",
-		slug = slug,
-		number = number,
-	})
+			local repository = json.nilify(result.data.repository)
+			local details = normalizer.to_issue_details(repository and repository.issue, slug)
+			done(details, details and nil or "Issue not found")
+		end, {
+			action = "Fetch issue",
+			slug = slug,
+			number = number,
+		})
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param refs IssueRef[]

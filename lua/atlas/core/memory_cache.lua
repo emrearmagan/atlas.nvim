@@ -3,11 +3,12 @@ local M = {}
 ---@class MemoryCacheEntry
 ---@field value any
 ---@field expires_at number|nil
+---@field stored_at number|nil
 
 ---@type table<string, MemoryCacheEntry>
 local store = {}
 local order = {}
-local MAX_ITEMS = 50
+local MAX_ITEMS = 200
 
 ---@param key string
 local function remove_from_order(key)
@@ -52,6 +53,7 @@ function M.set(key, value, ttl)
 	store[key] = {
 		value = value,
 		expires_at = expires_at,
+		stored_at = now,
 	}
 	prune_expired()
 end
@@ -60,6 +62,19 @@ end
 ---@return MemoryCacheEntry|nil
 function M.get(key)
 	prune_expired()
+	local entry = store[key]
+	if entry then
+		remove_from_order(key)
+		table.insert(order, key)
+	end
+	return entry
+end
+
+---Returns the entry for the key, even when it has expired.
+---Serve-stale-on-error uses this path. It never prunes.
+---@param key string
+---@return MemoryCacheEntry|nil
+function M.get_stale(key)
 	local entry = store[key]
 	if entry then
 		remove_from_order(key)

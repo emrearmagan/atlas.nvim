@@ -1,6 +1,7 @@
 local M = {}
 
 local service = require("atlas.providers.gitlab.client")
+local config = require("atlas.config")
 local normalizer = require("atlas.issues.providers.gitlab.api.mapper")
 local request_scope = require("atlas.core.requests")
 local users_api = require("atlas.providers.gitlab.users")
@@ -144,36 +145,30 @@ function M.list_issues(view, opts, on_done)
 			query = ISSUES_QUERY:format("", "", "")
 		end
 		local cache_key = LIST_CACHE_PREFIX .. query .. vim.inspect(variables)
-		if not opts.force_refresh then
-			local cached, ok = service.get_persistent_cache(cache_key)
-			if ok then
-				done(cached, nil)
-				return nil
-			end
-		end
 
-		return service.graphql(query, variables, function(result, err)
-			if err then
-				done({ items = {} }, err)
-				return
-			end
-			local source = json.safe_table(result)
-			if view.project then
-				source = json.safe_table(json.safe_table(source.projects).nodes)[1]
-			end
-			local items = json.nilify(json.safe_table(source).items)
-			if not items then
-				done({ items = {} }, "Unable to load GitLab issues" .. (view.project and ": " .. view.project or ""))
-				return
-			end
-			-- TODO: GitLab's GraphQL Issue type does not expose parent refs. Fetch them through WorkItems.
-			local page = {
-				items = normalizer.to_issues_list(items.nodes),
-				next_cursor = items.pageInfo.hasNextPage and items.pageInfo.endCursor or nil,
-			}
-			service.set_persistent_cache(cache_key, page)
-			done(page, nil)
-		end, { action = "List issues", project = view.project, scope = scope })
+		return service.request_cached(cache_key, nil, function(swr_done)
+			return service.graphql(query, variables, function(result, err)
+				if err then
+					swr_done(nil, err)
+					return
+				end
+				local source = json.safe_table(result)
+				if view.project then
+					source = json.safe_table(json.safe_table(source.projects).nodes)[1]
+				end
+				local items = json.nilify(json.safe_table(source).items)
+				if not items then
+					swr_done(nil, "Unable to load GitLab issues" .. (view.project and ": " .. view.project or ""))
+					return
+				end
+				-- TODO: GitLab's GraphQL Issue type does not expose parent refs. Fetch them through WorkItems.
+				local page = {
+					items = normalizer.to_issues_list(items.nodes),
+					next_cursor = items.pageInfo.hasNextPage and items.pageInfo.endCursor or nil,
+				}
+				swr_done(page, nil)
+			end, { action = "List issues", project = view.project, scope = scope })
+		end, done, { force_refresh = opts.force_refresh })
 	end
 
 	if scope == "all" then
@@ -268,36 +263,30 @@ function M.fetch_issue(ref, opts, on_done)
 	end
 
 	local cache_key = string.format("gitlab:issue-details:%s#%d", path, iid)
-	if not opts.force_refresh then
-		local cached, ok = service.get_cache(cache_key)
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
 
-	return service.graphql(ISSUE_DETAILS_GQL, { path = path, iid = tostring(iid) }, function(data, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
-		local project = json.safe_table(data).project
-		local work_items = json.safe_table(json.safe_table(project).workItems).nodes
-		local viewer = json.safe_str(json.safe_table(json.safe_table(data).currentUser).username)
-		local details =
-			normalizer.to_issue_details(json.safe_table(project).issue, json.safe_table(work_items)[1], viewer)
-		if details then
-			service.set_cache(cache_key, details)
-			on_done(details, nil)
-			return
-		end
-		on_done(nil, "Issue not found")
-	end, {
-		action = "Fetch issue",
-		path = path,
-		iid = iid,
-		transport = "graphql",
-	})
+	return service.request_cached(cache_key, config.cache_ttl("details"), function(done)
+		return service.graphql(ISSUE_DETAILS_GQL, { path = path, iid = tostring(iid) }, function(data, err)
+			if err then
+				done(nil, err)
+				return
+			end
+			local project = json.safe_table(data).project
+			local work_items = json.safe_table(json.safe_table(project).workItems).nodes
+			local viewer = json.safe_str(json.safe_table(json.safe_table(data).currentUser).username)
+			local details =
+				normalizer.to_issue_details(json.safe_table(project).issue, json.safe_table(work_items)[1], viewer)
+			if details then
+				done(details, nil)
+				return
+			end
+			done(nil, "Issue not found")
+		end, {
+			action = "Fetch issue",
+			path = path,
+			iid = iid,
+			transport = "graphql",
+		})
+	end, on_done, { force_refresh = opts.force_refresh, silent_updates = true })
 end
 
 ---@param key string

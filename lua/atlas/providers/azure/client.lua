@@ -5,6 +5,7 @@ local M = {}
 local config = require("atlas.config")
 local http = require("atlas.core.http")
 local memory_cache = require("atlas.core.memory_cache")
+local swr = require("atlas.core.swr")
 local cache = require("atlas.core.cache")
 local logger = require("atlas.core.logger")
 local request_scope = require("atlas.core.requests")
@@ -86,6 +87,53 @@ end
 function M.clear_cache()
 	memory_cache.clear_prefix(cache_key(""))
 	cache.clear_prefix(cache_key(""))
+end
+
+---Clears memory and persistent entries under the relative key prefix.
+---@param prefix string Prefix relative to the provider cache namespace.
+function M.invalidate(prefix)
+	local full = cache_key(prefix)
+	memory_cache.clear_prefix(full)
+	cache.clear_prefix(full)
+end
+
+---Derives the cache prefixes a write to the endpoint invalidates.
+---Returns nil when the scope is unknown. The caller then clears everything.
+---@param endpoint string
+---@return string[]|nil
+local function write_prefixes(endpoint)
+	local work_item = endpoint:match("/_apis/wit/workitems/(%d+)")
+	if work_item then
+		return { "workitem:" .. work_item .. ":" }
+	end
+	local pr = endpoint:match("^(.*/pullrequests/%d+/)")
+	if pr then
+		return { "conversation:" .. pr, "file-diffs:" .. pr, "commits:" .. pr, "merge-checks:" }
+	end
+	return nil
+end
+
+---Fetches through the stale-while-revalidate helper.
+---`on_done` may fire twice: once with a cached copy, then again with fresh data.
+---With `silent_updates` it fires at most once and the refresh only updates the store.
+---@param key string Cache key without the provider prefix.
+---@param ttl number|nil Seconds the copy stays fresh. Zero or less disables caching. Defaults to the provider cache_ttl.
+---@param run_request fun(done: fun(value: any|nil, err: string|nil)): { cancel: fun() }|nil Starts one request.
+---@param on_done fun(value: any|nil, err: string|nil)
+---@param opts { force_refresh?: boolean, silent_updates?: boolean }|nil
+---@return { cancel: fun() }
+function M.request_cached(key, ttl, run_request, on_done, opts)
+	opts = opts or {}
+	ttl = ttl or cache_ttl()
+	local callbacks = swr.callbacks(on_done)
+	return swr.fetch(cache_key(key), {
+		ttl = ttl,
+		fetch = run_request,
+		on_data = callbacks.on_data,
+		on_error = callbacks.on_error,
+		force_refresh = opts.force_refresh,
+		silent_updates = opts.silent_updates,
+	})
 end
 
 M.url_encode = utils.url_encode
@@ -245,7 +293,14 @@ function M.request(method, endpoint, data, on_done, ctx, opts)
 			return
 		end
 		if method ~= "GET" and not endpoint:find("/_apis/wit/wiql", 1, true) then
-			M.clear_cache()
+			local prefixes = write_prefixes(endpoint)
+			if prefixes then
+				for _, prefix in ipairs(prefixes) do
+					M.invalidate(prefix)
+				end
+			else
+				M.clear_cache()
+			end
 		end
 		on_done(result, nil, headers_out)
 	end

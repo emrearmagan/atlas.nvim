@@ -81,35 +81,29 @@ end
 ---@param on_done fun(notifications: AtlasNotification[]|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function M.fetch(opts, on_done)
-	if not (opts and opts.force_refresh) then
-		local cached, ok = client.get_cache("github:notifications")
-		if ok then
-			on_done(cached, nil)
-			return nil
-		end
-	end
+	opts = opts or {}
+	return client.request_cached("notifications", nil, function(done)
+		return client.gh({ "api", "notifications?per_page=100&all=true" }, function(result, err)
+			if err then
+				done(nil, err)
+				return
+			end
 
-	return client.gh({ "api", "notifications?per_page=100&all=true" }, function(result, err)
-		if err then
-			on_done(nil, err)
-			return
-		end
+			if type(result) ~= "table" then
+				done({}, nil)
+				return
+			end
 
-		if type(result) ~= "table" then
-			on_done({}, nil)
-			return
-		end
+			local notifications = {}
+			for _, raw in ipairs(result) do
+				table.insert(notifications, normalize(raw))
+			end
 
-		local notifications = {}
-		for _, raw in ipairs(result) do
-			table.insert(notifications, normalize(raw))
-		end
-
-		client.set_cache("github:notifications", notifications, 60)
-		on_done(notifications, nil)
-	end, {
-		action = "Fetch notifications",
-	})
+			done(notifications, nil)
+		end, {
+			action = "Fetch notifications",
+		})
+	end, on_done, { force_refresh = opts.force_refresh })
 end
 
 ---@param thread_id string
