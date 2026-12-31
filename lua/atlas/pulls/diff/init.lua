@@ -356,6 +356,17 @@ function M.open_worktree(opts, on_done)
 	end)
 end
 
+---@param target AtlasStorageTarget
+function M.refresh(target)
+	for _, tabpage in ipairs(vim.api.nvim_list_tabpages()) do
+		local open = viewer.find(tabpage)
+		local notes = open and open.session.notes
+		if open and notes and notes.target.ref == target.ref then
+			open:run_action("refresh_review")
+		end
+	end
+end
+
 ---@param session AtlasDiffSession
 function M.reopen(session)
 	local source = session.source

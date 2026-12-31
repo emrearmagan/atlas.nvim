@@ -30,6 +30,11 @@ local function target(args, context, on_done)
 	}, on_done)
 end
 
+---@param note_target AtlasStorageTarget
+local function refresh(note_target)
+	require("atlas.pulls.diff").refresh(note_target)
+end
+
 ---@type AtlasMcpTool[]
 return {
 	{
@@ -92,7 +97,7 @@ return {
 					on_done(nil, err)
 					return
 				end
-				on_done(notes.add(note_target, {
+				local note, add_err = notes.add(note_target, {
 					file_path = args.file,
 					commit = args.commit,
 					start_line = args.start_line,
@@ -103,7 +108,11 @@ return {
 						start_line = args.start_line,
 						lines = vim.split(args.context, "\n", { plain = true }),
 					} or nil,
-				}))
+				})
+				if note then
+					refresh(note_target)
+				end
+				on_done(note, add_err)
 			end)
 		end,
 	},
@@ -133,11 +142,15 @@ return {
 					on_done(nil, err)
 					return
 				end
-				on_done(notes.update(note_target, tostring(args.id), {
+				local note, update_err = notes.update(note_target, tostring(args.id), {
 					body = args.body,
 					type = args.type,
 					resolved = args.resolved,
-				}))
+				})
+				if note then
+					refresh(note_target)
+				end
+				on_done(note, update_err)
 			end)
 		end,
 	},
@@ -161,6 +174,7 @@ return {
 					on_done(nil, delete_err)
 					return
 				end
+				refresh(note_target)
 				on_done({ deleted = true, id = id })
 			end)
 		end,
