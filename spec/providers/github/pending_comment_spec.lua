@@ -1,4 +1,4 @@
-local github_client = require("spec.support.github_client_stub")
+local client = require("atlas.providers.github.client")
 
 local MODULE = "atlas.pulls.providers.github.api.comments"
 local pr = { id = "7", repo_full_name = "owner/repo", author = { name = "alice", username = "alice" } }
@@ -7,37 +7,29 @@ local pr = { id = "7", repo_full_name = "owner/repo", author = { name = "alice",
 ---@return table api, string[] mutations The comments API and the mutations it sent.
 local function comments(response)
 	local mutations = {}
-	github_client.install({
-		gh = function(args, callback)
-			table.insert(mutations, table.concat(args, " "):match("(%w+)%(input:"))
-			callback(response, nil)
-		end,
-	})
-	package.loaded[MODULE] = nil
+	stub(client, "gh", function(args, callback)
+		table.insert(mutations, table.concat(args, " "):match("(%w+)%(input:"))
+		callback(response, nil)
+	end)
 	return require(MODULE), mutations
 end
 
 describe("github review comments", function()
-	after_each(function()
-		github_client.uninstall()
-		package.loaded[MODULE] = nil
-	end)
-
 	it("deletes review comments, pending ones too, and conversation comments with their own mutation", function()
-		for _, case in ipairs({
+		local api, mutations = comments({ data = {} })
+		for index, case in ipairs({
 			{ { id = "C", inline = { path = "a.lua", to = 1 } }, "deletePullRequestReviewComment" },
 			{ { id = "C", file = { path = "a.lua" } }, "deletePullRequestReviewComment" },
 			{ { id = "C", pending = true }, "deletePullRequestReviewComment" },
 			{ { id = "C" }, "deleteIssueComment" },
 		}) do
-			local api, mutations = comments({ data = {} })
 			local ok
 			api.delete_comment(pr, case[1], function(success)
 				ok = success
 			end)
 
 			assert.is_true(ok)
-			assert.same({ case[2] }, mutations)
+			assert.same({ index, case[2] }, { #mutations, mutations[index] })
 		end
 	end)
 

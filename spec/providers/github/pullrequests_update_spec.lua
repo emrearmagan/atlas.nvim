@@ -1,34 +1,19 @@
-local github_client = require("spec.support.github_client_stub")
-
-local function fresh_module()
-	package.loaded["atlas.pulls.providers.github.api.pullrequests"] = nil
-	return require("atlas.pulls.providers.github.api.pullrequests")
-end
+local client = require("atlas.providers.github.client")
+local api = require("atlas.pulls.providers.github.api.pullrequests")
+local reviews = require("atlas.pulls.providers.github.api.reviews")
 
 describe("github pull request updates", function()
 	local calls
-	local reviews_module
 
 	before_each(function()
 		calls = {}
-		reviews_module = package.loaded["atlas.pulls.providers.github.api.reviews"]
-	end)
-
-	after_each(function()
-		github_client.uninstall()
-		package.loaded["atlas.pulls.providers.github.api.pullrequests"] = nil
-		package.loaded["atlas.pulls.providers.github.api.reviews"] = reviews_module
+		stub(client, "gh", function(args, callback)
+			table.insert(calls, args)
+			callback(nil, nil)
+		end)
 	end)
 
 	it("runs gh pr edit with title, multiline body and empty body updates", function()
-		github_client.install({
-			gh = function(args, callback)
-				table.insert(calls, args)
-				callback(nil, nil)
-			end,
-		})
-		local api = fresh_module()
-
 		local pr = { id = 42, repo_full_name = "owner/repo" }
 		for index, case in ipairs({
 			{ { title = "New title" }, "--title", "New title" },
@@ -47,13 +32,6 @@ describe("github pull request updates", function()
 	end)
 
 	it("passes merge messages to gh", function()
-		github_client.install({
-			gh = function(args, callback)
-				table.insert(calls, args)
-				callback(nil, nil)
-			end,
-		})
-		local api = fresh_module()
 		local pr = { id = 42, repo_full_name = "owner/repo" }
 		for index, case in ipairs({ { method = "merge", body = "Body" }, { method = "squash", body = "" } }) do
 			api.merge(pr, {
@@ -79,13 +57,6 @@ describe("github pull request updates", function()
 	end)
 
 	it("clears supplied empty selections and leaves omitted fields alone", function()
-		github_client.install({
-			gh = function(args, callback)
-				calls[#calls + 1] = args
-				callback(nil, nil)
-			end,
-		})
-		local api = fresh_module()
 		local pr = { id = 42, repo_full_name = "owner/repo" }
 		api.update_pr(pr, { labels = {} }, function() end)
 		api.update_pr(pr, { assignees = {} }, function() end)
@@ -97,23 +68,14 @@ describe("github pull request updates", function()
 	end)
 
 	it("fetches current reviewers without requesting retained reviewers again", function()
-		github_client.install({
-			gh = function(args, callback)
-				calls[#calls + 1] = args
-				callback(nil, nil)
-			end,
-		})
-		package.loaded["atlas.pulls.providers.github.api.reviews"] = {
-			fetch_reviewers = function(_, opts, done)
-				assert.is_true(opts.force_refresh)
-				done({
-					{ name = "Alice", username = "alice", role = "reviewer", decision = "approved" },
-					{ name = "Bob", username = "bob", role = "reviewer", decision = "pending" },
-					{ name = "Dan", username = "dan", role = "participant", decision = "reviewed" },
-				}, nil)
-			end,
-		}
-		local api = fresh_module()
+		stub(reviews, "fetch_reviewers", function(_, opts, done)
+			assert.is_true(opts.force_refresh)
+			done({
+				{ name = "Alice", username = "alice", role = "reviewer", decision = "approved" },
+				{ name = "Bob", username = "bob", role = "reviewer", decision = "pending" },
+				{ name = "Dan", username = "dan", role = "participant", decision = "reviewed" },
+			}, nil)
+		end)
 		local pr = { id = 42, repo_full_name = "owner/repo" }
 		local ok
 		api.update_pr(pr, {

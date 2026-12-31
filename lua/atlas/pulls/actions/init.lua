@@ -3,11 +3,13 @@ local console = require("atlas.ui.console")
 local diff = require("atlas.pulls.diff")
 local git_checkout = require("atlas.core.git.checkout")
 local icons = require("atlas.ui.shared.icons")
+local issue_actions = require("atlas.issues.actions")
 local merge_buffer = require("atlas.pulls.ui.merge")
 local notes = require("atlas.pulls.notes")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
 local pipeline_api = require("atlas.pulls.pipelines")
+local providers = require("atlas.providers")
 local repository = require("atlas.ui.repository")
 local review = require("atlas.pulls.actions.review")
 local reviewed_store = require("atlas.pulls.reviewed")
@@ -29,6 +31,7 @@ local has_pr = utils.has_pr
 ---| "browse_repositories"
 ---| "open_diff"
 ---| "checkout"
+---| "create_issue"
 ---| "merge"
 ---| "decline"
 ---| "edit_pr"
@@ -414,6 +417,24 @@ M.checkout = {
 			end
 			checkout(fresh)
 		end)
+	end,
+}
+
+M.create_issue = {
+	id = "create_issue",
+	label = "Create issue",
+	icon = icons.get("create", "actions"),
+	is_available = function(context)
+		if not context.pr then
+			return false, "No PR selected"
+		end
+		return providers.load(context.provider.id, "issues") ~= nil, "Provider has no issues"
+	end,
+	run = function(context, done)
+		local pr = context.pr --[[@as PullRequest]]
+		local issues = providers.load(context.provider.id, "issues") --[[@as IssuesProvider]]
+		issue_actions.run("create_issue", { provider = issues, repo_slug = pr.repo_full_name })
+		done({ changed_pr = false }, nil)
 	end,
 }
 

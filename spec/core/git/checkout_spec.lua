@@ -67,8 +67,8 @@ describe("core.git.checkout", function()
 	end)
 
 	describe("mapped pull request workflows", function()
-		local original_options, original_isdirectory, original_git
-		local pending, pending_root, current_root, cancelled, checked_commits, checked_out, pr
+		local original_options, mapped
+		local pending, pending_root, current_root, cancelled, checked_commits, checked_out, has_refs, pr
 		local cases = {
 			{ provider = "github", host = "github.com", repo = "owner/repo", path = "pull/1" },
 			{ provider = "gitlab", host = "gitlab.com", repo = "group/subgroup/repo", path = "-/merge_requests/1" },
@@ -82,7 +82,7 @@ describe("core.git.checkout", function()
 			},
 		}
 		local function use_repository(case)
-			config.options.pulls.repo_config.paths = { [case.repo] = "/mapped" }
+			config.options.pulls.repo_config.paths = { [case.repo] = mapped }
 			pr = {
 				provider = case.provider,
 				repo_full_name = case.repo,
@@ -93,9 +93,11 @@ describe("core.git.checkout", function()
 		end
 
 		before_each(function()
-			original_options, original_isdirectory = config.options, vim.fn.isdirectory
-			pending, pending_root, current_root, cancelled, checked_commits, checked_out =
-				nil, nil, nil, false, false, false
+			original_options = config.options
+			mapped = vim.fn.tempname() .. "/"
+			vim.fn.mkdir(mapped, "p")
+			pending, pending_root, current_root, cancelled, checked_commits, checked_out, has_refs =
+				nil, nil, nil, false, false, false, true
 			config.options = {
 				providers = {
 					github = { hostname = "github.com" },
@@ -105,65 +107,49 @@ describe("core.git.checkout", function()
 				},
 				pulls = { repo_config = {} },
 			}
-			---@diagnostic disable-next-line: duplicate-set-field
-			vim.fn.isdirectory = function()
-				return 1
-			end
-
 			-- Keep the real remote lookup and provider resolvers; finish Git asynchronously.
-			local stubs = {
-				run = function(args, _, done)
-					local root = args[2]
-					assert.is_true(root == "/mapped" or (current_root ~= nil and root == current_root))
-					if args[3] == "config" then
-						done({ code = 1, stdout = "" })
-						return { cancel = function() end }
-					end
-					assert.same({ "-C", root, "remote", "-v" }, args)
-					pending, pending_root = done, root
-					return {
-						cancel = function()
-							cancelled = true
-						end,
-					}
-				end,
-				repo_root = function(root, done)
-					if root == nil then
-						done(current_root)
-					else
-						done(root == "/mapped" and root or nil)
-					end
-				end,
-				check_commits = function(root, revisions, done)
-					assert.equal("/mapped", root)
-					assert.same({ "base", "head" }, revisions)
-					checked_commits = true
-					done({ true, true }, nil)
-				end,
-				rev_exists = function(_, _, done)
-					done(true)
-				end,
-				checkout_branch = function(root, branch, done)
-					checked_out = { repo_path = root, local_branch = branch }
-					done(true, nil)
-				end,
-				fetch_refs = git.fetch_refs,
-				checkout_new_branch = git.checkout_new_branch,
-			}
-			original_git = {}
-			for name, stub in pairs(stubs) do
-				original_git[name] = git[name]
-				git[name] = stub
-			end
+			stub(git, "run", function(args, _, done)
+				local root = args[2]
+				assert.is_true(root == mapped or (current_root ~= nil and root == current_root))
+				if args[3] == "config" then
+					done({ code = 1, stdout = "" })
+					return { cancel = function() end }
+				end
+				assert.same({ "-C", root, "remote", "-v" }, args)
+				pending, pending_root = done, root
+				return {
+					cancel = function()
+						cancelled = true
+					end,
+				}
+			end)
+			stub(git, "repo_root", function(root, done)
+				if root == nil then
+					done(current_root)
+				else
+					done(root == mapped and root or nil)
+				end
+			end)
+			stub(git, "check_commits", function(root, revisions, done)
+				assert.equal(mapped, root)
+				assert.same({ "base", "head" }, revisions)
+				checked_commits = true
+				done({ has_refs, has_refs }, nil)
+			end)
+			stub(git, "rev_exists", function(_, _, done)
+				done(has_refs)
+			end)
+			stub(git, "checkout_branch", function(root, branch, done)
+				checked_out = { repo_path = root, local_branch = branch }
+				done(true, nil)
+			end)
 
 			use_repository(cases[1])
 		end)
 
 		after_each(function()
-			config.options, vim.fn.isdirectory = original_options, original_isdirectory
-			for name, value in pairs(original_git) do
-				git[name] = value
-			end
+			config.options = original_options
+			vim.fn.delete(mapped, "rf")
 		end)
 
 		local function complete_remote(...)
@@ -187,7 +173,7 @@ describe("core.git.checkout", function()
 					or case.provider == "gitlab" and ("https://" .. case.host .. "/" .. case.repo .. ".git")
 					or ("git@" .. case.host .. ":" .. case.repo .. ".git")
 				complete_remote(remote)
-				assert.same({ root = "/mapped", base_revision = "base", head_revision = "head" }, result)
+				assert.same({ root = mapped, base_revision = "base", head_revision = "head" }, result)
 			end
 		end)
 
@@ -198,7 +184,7 @@ describe("core.git.checkout", function()
 			end)
 			complete_remote("https://gitlab.com/owner/repo.git")
 			assert.is_nil(result)
-			assert.equal("mapped repository does not match the pull request remote: /mapped", failure)
+			assert.equal("mapped repository does not match the pull request remote: " .. mapped, failure)
 			assert.is_false(checked_out)
 		end)
 
@@ -228,20 +214,15 @@ describe("core.git.checkout", function()
 
 		it("fetches missing PR refs from the remote that matches the PR repository", function()
 			local fetched
-			git.rev_exists = function(_, _, done)
-				done(false)
-			end
-			git.check_commits = function(_, _, done)
-				done({ false, false }, nil)
-			end
-			git.fetch_refs = function(_, remote, refs, done)
+			has_refs = false
+			stub(git, "fetch_refs", function(_, remote, refs, done)
 				fetched = fetched or {}
 				table.insert(fetched, { remote = remote, ref = refs[1] })
 				done(true, nil)
-			end
-			git.checkout_new_branch = function(_, _, _, done)
+			end)
+			stub(git, "checkout_new_branch", function(_, _, _, done)
 				done(true, nil)
-			end
+			end)
 			pr.destination.branch = "main"
 			checkout.checkout_pr(pr, function() end)
 			complete_remote("https://github.com/owner/repo.git")
@@ -260,11 +241,11 @@ describe("core.git.checkout", function()
 			end)
 			assert.equal("/other", pending_root)
 			complete_remote("https://gitlab.com/owner/repo.git")
-			assert.equal("/mapped", pending_root)
+			assert.equal(mapped, pending_root)
 			complete_remote("https://github.com/owner/repo.git")
 			assert.is_nil(failure)
-			assert.same({ repo_path = "/mapped", local_branch = "feature" }, result)
-			assert.same({ repo_path = "/mapped", local_branch = "feature" }, checked_out)
+			assert.same({ repo_path = mapped, local_branch = "feature" }, result)
+			assert.same({ repo_path = mapped, local_branch = "feature" }, checked_out)
 		end)
 
 		it("stops a cancelled diff before fetching or opening the mapped repository", function()
@@ -287,7 +268,7 @@ describe("core.git.checkout", function()
 				end)
 				complete_remote(remote)
 				assert.is_nil(resolve_err)
-				assert.equal("/mapped", resolved)
+				assert.equal(mapped, resolved)
 			end
 		end)
 	end)

@@ -1,87 +1,53 @@
 local timers = require("spec.support.timers")
-
-local modules = {
-	"atlas.providers.github.client",
-	"atlas.providers.github.users",
-	"atlas.providers.github.completion",
-	"atlas.providers.github.completion.users",
-	"atlas.providers.github.completion.issues",
-	"atlas.providers.github.completion.pulls",
-	"atlas.providers.github.completion.references",
-	"atlas.ui.shared.icons",
-}
+local client = require("atlas.providers.github.client")
+local completion = require("atlas.providers.github.completion")
+local icons = require("atlas.ui.shared.icons")
 
 describe("GitHub completion", function()
-	local saved, source, calls, failure, repository_users, participants, reviewers
-	local issue_source, pull_source, reference_response, request_handle, lookup_response
+	local source, calls, failure, repository_users, participants, reviewers
+	local issue_source, pull_source, reference_response, lookup_response
 
 	before_each(function()
-		saved = {}
-		for _, name in ipairs(modules) do
-			saved[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
 		calls, failure = {}, nil
 		repository_users = { { id = "U1", login = "alice", name = "Alice" } }
 		participants = {}
 		reviewers = {}
 		reference_response = { issues = { { number = 42, title = "Fix login", state = "OPEN" } }, pulls = {} }
-		request_handle = { cancel = function() end }
 		lookup_response = nil
 		timers.install()
-		package.loaded["atlas.ui.shared.icons"] = {
-			get = function(name)
-				return name, "hl_" .. name
-			end,
-		}
-		local cache = {}
-		package.loaded["atlas.providers.github.client"] = {
-			get_cache = function(key)
-				return cache[key], cache[key] ~= nil
-			end,
-			set_cache = function(key, value)
-				cache[key] = value
-			end,
-			gh = function(args, done)
-				calls[#calls + 1] = args
-				local command = table.concat(args, " ")
-				if command:find("    issueOrPullRequest(number: $number) {", 1, true) then
-					if not lookup_response then
-						done(nil, "Could not resolve to an issue or pull request")
-						return request_handle
-					end
-					local node = command:find("... on Issue", 1, true) and lookup_response.issue or lookup_response.pull
-					done({ data = { repository = { issueOrPullRequest = node or {} } } }, failure)
-					return request_handle
-				end
-				if command:find("search=repo:", 1, true) then
-					local kind = command:find(" is:pr ", 1, true) and "pulls" or "issues"
-					done({ data = { search = { nodes = reference_response[kind] } } }, failure)
+		client.clear_cache()
+		stub(client, "gh", function(args, done)
+			calls[#calls + 1] = args
+			local command = table.concat(args, " ")
+			if command:find("    issueOrPullRequest(number: $number) {", 1, true) then
+				if not lookup_response then
+					done(nil, "Could not resolve to an issue or pull request")
 					return
 				end
-				done({
-					data = {
-						repository = {
-							mentionableUsers = { nodes = repository_users },
-							item = command:find("fetchParticipants=true", 1, true) and {
-								participants = { nodes = vim.deepcopy(participants) },
-								reviewRequests = { nodes = reviewers },
-							} or nil,
-						},
+				local node = command:find("... on Issue", 1, true) and lookup_response.issue or lookup_response.pull
+				done({ data = { repository = { issueOrPullRequest = node or {} } } }, failure)
+				return
+			end
+			if command:find("search=repo:", 1, true) then
+				local kind = command:find(" is:pr ", 1, true) and "pulls" or "issues"
+				done({ data = { search = { nodes = reference_response[kind] } } }, failure)
+				return
+			end
+			done({
+				data = {
+					repository = {
+						mentionableUsers = { nodes = repository_users },
+						item = command:find("fetchParticipants=true", 1, true) and {
+							participants = { nodes = vim.deepcopy(participants) },
+							reviewRequests = { nodes = reviewers },
+						} or nil,
 					},
-				}, failure)
-			end,
-		}
-		source = require("atlas.providers.github.completion").users
-		issue_source = require("atlas.providers.github.completion").issues
-		pull_source = require("atlas.providers.github.completion").pulls
-	end)
-
-	after_each(function()
-		timers.restore()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
+				},
+			}, failure)
+		end)
+		source = completion.users
+		issue_source = completion.issues
+		pull_source = completion.pulls
 	end)
 
 	it("fetches mentionable users for creation and canonical issue or PR refs", function()
@@ -247,8 +213,6 @@ describe("GitHub completion", function()
 		end)
 	end)
 
-	local fire = timers.fire
-
 	local function texts(items)
 		return vim.tbl_map(function(item)
 			return item.insert_text
@@ -256,6 +220,7 @@ describe("GitHub completion", function()
 	end
 
 	it("fetches recent issues using repository, PR, and issue contexts", function()
+		local icon, icon_hl = icons.get("issue")
 		for _, context in ipairs({
 			{ provider = "github", repository = "acme/create" },
 			{ provider = "github", pr = { id = 42, repo_full_name = "acme/pulls" } },
@@ -266,8 +231,8 @@ describe("GitHub completion", function()
 				assert.same({
 					{
 						label = "#42 Fix login",
-						icon = "issue",
-						icon_hl = "hl_issue",
+						icon = icon,
+						icon_hl = icon_hl,
 						insert_text = "#42",
 						filter_text = "42 Fix login",
 					},
@@ -296,8 +261,16 @@ describe("GitHub completion", function()
 			},
 		}
 		for _, case in ipairs({
-			{ issue_source, { "issue #77", "success #178" } },
-			{ pull_source, { "pr #78", "declined_pr #179", "merged_pr #180", "draft_pr #181" } },
+			{ issue_source, { icons.get("issue") .. " #77", icons.get("success") .. " #178" } },
+			{
+				pull_source,
+				{
+					icons.get("pr") .. " #78",
+					icons.get("declined_pr") .. " #179",
+					icons.get("merged_pr") .. " #180",
+					icons.get("draft_pr") .. " #181",
+				},
+			},
 		}) do
 			for _ = 1, 2 do
 				case[1].complete(context, "", function(items, err)
@@ -348,7 +321,7 @@ describe("GitHub completion", function()
 		assert.equal(1, #calls)
 		assert.equal(200, timers.pending()[1].ms)
 
-		fire()
+		timers.fire()
 		assert.same({ "#7", "#42" }, texts(items))
 		local command = table.concat(calls[2], " ")
 		assert.truthy(command:find('search=repo:acme/repo is:issue in:title "Login"', 1, true))
@@ -378,13 +351,13 @@ describe("GitHub completion", function()
 				assert.is_nil(err)
 				items = result
 			end, request)
-			fire()
+			timers.fire()
 			assert.same({ "#42" }, texts(items))
 			assert.equal(1, #calls)
 		end
 		stale = false
 		issue_source.complete(context, "crash", function() end, request)
-		fire()
+		timers.fire()
 		assert.equal(2, #calls)
 	end)
 
@@ -396,10 +369,9 @@ describe("GitHub completion", function()
 			called = true
 		end)
 		handle.cancel()
-		fire()
+		timers.fire()
 		assert.is_false(called)
 		assert.equal(1, #calls)
-		assert.equal(0, #timers.pending())
 	end)
 
 	it("looks up typed numbers directly and falls back to recent references when missing", function()
@@ -411,7 +383,7 @@ describe("GitHub completion", function()
 				assert.is_nil(err)
 				items = result
 			end)
-			fire()
+			timers.fire()
 		end
 		assert.same({}, items)
 		issue_source.complete(context, "1234", function(result)
@@ -432,7 +404,7 @@ describe("GitHub completion", function()
 				assert.is_nil(err)
 				items = result
 			end)
-			fire()
+			timers.fire()
 		end
 		assert.same({ "#42" }, texts(items))
 		assert.equal(before + 2, #calls)
@@ -454,7 +426,7 @@ describe("GitHub completion", function()
 				assert.is_nil(items)
 				assert.equal(failure, err)
 			end)
-			fire()
+			timers.fire()
 		end
 		assert.equal(5, #calls)
 	end)

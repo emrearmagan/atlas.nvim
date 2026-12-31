@@ -1,40 +1,19 @@
 describe("core.http", function()
-	local original_vim, original_module, original_preload
-	local jobs, command_args, configs, decoded
+	local jobs, command_args, configs
 
 	before_each(function()
-		original_vim = vim
-		original_module = package.loaded["atlas.core.http"]
-		original_preload = package.preload["atlas.core.http"]
 		package.loaded["atlas.core.http"] = nil
-		package.preload["atlas.core.http"] = nil
 		jobs, command_args, configs = {}, {}, {}
-		decoded = { ["{}"] = {} }
-		_G.vim = vim.tbl_extend("force", vim, {
-			fn = {
-				jobstart = function(args, opts)
-					table.insert(command_args, args)
-					table.insert(jobs, opts)
-					return #jobs
-				end,
-				chansend = function(id, data)
-					configs[id] = data
-					return #data
-				end,
-				chanclose = function() end,
-			},
-			json = {
-				decode = function(value)
-					return assert(decoded[value], "Unexpected JSON: " .. value)
-				end,
-			},
-		})
-	end)
-
-	after_each(function()
-		_G.vim = original_vim
-		package.loaded["atlas.core.http"] = original_module
-		package.preload["atlas.core.http"] = original_preload
+		stub(vim.fn, "jobstart", function(args, opts)
+			table.insert(command_args, args)
+			table.insert(jobs, opts)
+			return #jobs
+		end)
+		stub(vim.fn, "chansend", function(id, data)
+			configs[id] = data
+			return #data
+		end)
+		stub(vim.fn, "chanclose")
 	end)
 
 	it("runs at most ten requests at once and completes the queue", function()
@@ -56,6 +35,7 @@ describe("core.http", function()
 			assert.equal(i, handles[i].job_id)
 			jobs[i].on_stdout(i, { "__ATLAS_HTTP_CODE:200" })
 			jobs[i].on_exit(i, 0)
+			vim.wait(0)
 			assert.equal(math.min(12, i + 10), #jobs)
 		end
 		assert.equal(12, completed)
@@ -65,8 +45,6 @@ describe("core.http", function()
 		local http = require("atlas.core.http")
 		local body = '{"value":[]}'
 		local headers = '{"x-ms-continuationtoken":["next-page"]}'
-		decoded[body] = { value = {} }
-		decoded[headers] = { ["x-ms-continuationtoken"] = { "next-page" } }
 		local result, err, status, response_headers
 		http.curl_request("GET", "https://example.test/repositories", {}, nil, function(...)
 			result, err, status, response_headers = ...
@@ -75,6 +53,7 @@ describe("core.http", function()
 		assert.truthy(configs[1]:find("__ATLAS_HTTP_HEADERS:%{header_json}", 1, true))
 		jobs[1].on_stdout(1, { body .. "__ATLAS_HTTP_CODE:200", "__ATLAS_HTTP_HEADERS:" .. headers })
 		jobs[1].on_exit(1, 0)
+		vim.wait(0)
 
 		assert.same({ value = {} }, result)
 		assert.is_nil(err)
@@ -90,6 +69,7 @@ describe("core.http", function()
 		end, { response_headers = true })
 		jobs[1].on_stdout(1, { "{}__ATLAS_HTTP_CODE:200", "__ATLAS_HTTP_HEADERS:" })
 		jobs[1].on_exit(1, 0)
+		vim.wait(0)
 
 		assert.same({}, result)
 		assert.is_nil(err)
@@ -107,9 +87,11 @@ describe("core.http", function()
 		for id, url in ipairs({ "https://git.test/b", "https://storage.test/c", "http://git.test/d" }) do
 			jobs[id].on_stdout(id, { "__ATLAS_HTTP_CODE:302 " .. url })
 			jobs[id].on_exit(id, 0)
+			vim.wait(0)
 		end
 		jobs[4].on_stdout(4, { "done__ATLAS_HTTP_CODE:200 " })
 		jobs[4].on_exit(4, 0)
+		vim.wait(0)
 
 		assert.falsy(configs[1]:find("location", 1, true))
 		assert.truthy(configs[1]:find("PRIVATE-TOKEN: secret", 1, true))

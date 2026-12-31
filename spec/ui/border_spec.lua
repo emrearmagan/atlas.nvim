@@ -2,6 +2,11 @@ describe("ui.border", function()
 	local border = require("atlas.ui.border")
 	local original_winborder
 
+	-- 'winborder' only exists on 0.11+
+	if vim.fn.exists("+winborder") == 0 then
+		return
+	end
+
 	before_each(function()
 		original_winborder = vim.o.winborder
 	end)

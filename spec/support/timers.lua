@@ -1,26 +1,22 @@
+local stub = require("luassert.stub")
+
 local M = {}
 
-local pending, saved = {}, nil
+local pending = {}
 
 function M.install()
-	pending, saved = {}, vim.uv
-	vim.uv = setmetatable({
-		new_timer = function()
-			local timer = {}
-			function timer:start(ms, _, fn)
-				pending[#pending + 1] = { ms = ms, fn = fn, timer = self }
-			end
-			function timer:stop() end
-			function timer:close()
-				self.closed = true
-			end
-			return timer
-		end,
-	}, { __index = saved })
-end
-
-function M.restore()
-	vim.uv = saved
+	pending = {}
+	stub(vim.uv, "new_timer", function()
+		local timer = {}
+		function timer:start(ms, _, fn)
+			pending[#pending + 1] = { ms = ms, fn = fn, timer = self }
+		end
+		function timer:stop() end
+		function timer:close()
+			self.closed = true
+		end
+		return timer
+	end)
 end
 
 ---@return { ms: integer }[]
@@ -36,6 +32,7 @@ function M.fire()
 			entry.fn()
 		end
 	end
+	vim.wait(0, nil, 0)
 end
 
 return M

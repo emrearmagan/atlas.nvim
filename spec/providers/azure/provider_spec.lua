@@ -3,15 +3,8 @@ local provider = require("atlas.providers.azure")
 local query = require("atlas.providers.azure.query")
 
 describe("Azure provider logic", function()
-	local original_options
-
 	before_each(function()
-		original_options = config.options
 		config.options = { providers = { azure = { base_url = "https://dev.azure.com/acme", token = "token" } } }
-	end)
-
-	after_each(function()
-		config.options = original_options
 	end)
 
 	it("includes selected states and Azure filters in search queries", function()

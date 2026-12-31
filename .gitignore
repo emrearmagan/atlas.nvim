@@ -10,6 +10,7 @@ luac.out
 # Test files
 test-*.lua
 scratch.lua
+.tests/
 
 # Logs
 *.log

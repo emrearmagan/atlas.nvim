@@ -1,17 +1,14 @@
-local github_client = require("spec.support.github_client_stub")
+local client = require("atlas.providers.github.client")
 
 local MODULE = "atlas.providers.github.discussions"
 local REPO = { full_name = "owner/repo", owner = "owner", repo_name = "repo" }
 
 local function fetch(repository, search)
 	local sent
-	github_client.install({
-		gh = function(args, callback)
-			sent = args
-			callback({ data = { repository = repository, search = search } }, nil)
-		end,
-	})
-	package.loaded[MODULE] = nil
+	stub(client, "gh", function(args, callback)
+		sent = args
+		callback({ data = { repository = repository, search = search } }, nil)
+	end)
 	local page, err
 	require(MODULE).fetch(REPO, { query = "repo:owner/repo is:open" }, function(value, fetch_err)
 		page, err = value, fetch_err
@@ -20,12 +17,9 @@ local function fetch(repository, search)
 end
 
 local function fetch_discussion(repository)
-	github_client.install({
-		gh = function(_, callback)
-			callback({ data = { repository = repository } }, nil)
-		end,
-	})
-	package.loaded[MODULE] = nil
+	stub(client, "gh", function(_, callback)
+		callback({ data = { repository = repository } }, nil)
+	end)
 	local discussion, err
 	require(MODULE).fetch_discussion(REPO, 43, function(value, fetch_err)
 		discussion, err = value, fetch_err
@@ -34,11 +28,6 @@ local function fetch_discussion(repository)
 end
 
 describe("GitHub discussions", function()
-	after_each(function()
-		github_client.uninstall()
-		package.loaded[MODULE] = nil
-	end)
-
 	it("maps searched discussions and marks pinned ones", function()
 		local page, _, sent = fetch({
 			hasDiscussionsEnabled = true,
@@ -159,26 +148,23 @@ describe("GitHub discussions", function()
 
 	it("replies to a top-level comment and maps the created comment", function()
 		local sent
-		github_client.install({
-			gh = function(args, callback)
-				sent = args
-				callback({
-					data = {
-						addDiscussionComment = {
-							comment = {
-								id = "DC_2",
-								body = "Thanks",
-								createdAt = "2026-10-16T10:00:00Z",
-								upvoteCount = 0,
-								author = { login = "alice" },
-								reactionGroups = {},
-							},
+		stub(client, "gh", function(args, callback)
+			sent = args
+			callback({
+				data = {
+					addDiscussionComment = {
+						comment = {
+							id = "DC_2",
+							body = "Thanks",
+							createdAt = "2026-10-16T10:00:00Z",
+							upvoteCount = 0,
+							author = { login = "alice" },
+							reactionGroups = {},
 						},
 					},
-				}, nil)
-			end,
-		})
-		package.loaded[MODULE] = nil
+				},
+			}, nil)
+		end)
 		local created
 		require(MODULE).add_comment(
 			{ number = 43, description = { id = "D_1" } },
@@ -197,13 +183,10 @@ describe("GitHub discussions", function()
 
 	it("edits the description through the discussion and comments through the comment", function()
 		local queries = {}
-		github_client.install({
-			gh = function(args, callback)
-				table.insert(queries, args[4])
-				callback({}, nil)
-			end,
-		})
-		package.loaded[MODULE] = nil
+		stub(client, "gh", function(args, callback)
+			table.insert(queries, args[4])
+			callback({}, nil)
+		end)
 		local description, comment = { id = "D_1" }, { id = "DC_1" }
 		local discussion = { description = description }
 		require(MODULE).edit_comment(discussion, description, "Body", function() end)

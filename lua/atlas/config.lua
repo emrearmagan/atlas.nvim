@@ -49,6 +49,7 @@
 ---@field grouped boolean|nil
 ---@field hidden boolean|nil
 ---@field commits AtlasPullsDiffCommitsConfig|nil
+---@field position "left"|"right"|nil
 ---@field width integer|nil
 ---@field initial_focus "explorer"|"diff"|nil
 ---@field preview boolean|nil
@@ -133,6 +134,8 @@
 ---@field bitbucket AtlasBitbucketConfig|nil
 ---@field github AtlasGitHubConfig|nil
 ---@field gitlab AtlasGitLabConfig|nil
+---@field gitea AtlasGiteaConfig|nil
+---@field forgejo AtlasForgejoConfig|nil
 ---@field jira AtlasJiraConfig|nil
 
 ---@class AtlasPullsConfig
@@ -151,6 +154,8 @@
 ---@field bitbucket AtlasBitbucketPullsConfig|nil
 ---@field github AtlasGitHubPullsConfig|nil
 ---@field gitlab AtlasGitLabPullsConfig|nil
+---@field gitea AtlasGiteaPullsConfig|nil
+---@field forgejo AtlasForgejoPullsConfig|nil
 
 ---@class AtlasIssuesCustomActionContext
 ---@field issue Issue|nil
@@ -171,6 +176,8 @@
 ---@field columns (fun(columns: AtlasListColumn[], ctx: { layout: AtlasIssuesViewLayout, provider: AtlasIssuesProviderId|nil, view: AtlasIssuesViewConfig|nil }): AtlasListColumn[])|nil Changes the columns of the issue lists.
 ---@field github AtlasGitHubIssuesConfig|nil
 ---@field gitlab AtlasGitLabIssuesConfig|nil
+---@field gitea AtlasGiteaIssuesConfig|nil
+---@field forgejo AtlasForgejoIssuesConfig|nil
 ---@field jira AtlasJiraIssuesConfig|nil
 
 -- Config
@@ -180,9 +187,15 @@
 ---@field layout? fun(buf: integer, win: integer, ctx: AtlasStatuslineContext): AtlasStatuslineLayout|nil
 ---@field show_hints? boolean
 
+---@alias AtlasPickerBackendOpts table|fun(opts: table, request: AtlasPickerRequest): table|nil
+
+---@class AtlasUIPickerConfig
+---@field backend AtlasPickerName|nil
+---@field opts { snacks: AtlasPickerBackendOpts|nil, ["fzf-lua"]: AtlasPickerBackendOpts|nil }|nil Extra options merged into what Atlas passes to the picker backend
+
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
----@field picker AtlasPickerName|nil
+---@field picker AtlasUIPickerConfig|nil
 
 ---@class AtlasBufferConfig
 ---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
@@ -207,7 +220,10 @@ local defaults = {
 			layout = nil,
 			show_hints = false,
 		},
-		picker = "auto",
+		picker = {
+			backend = "auto",
+			opts = {},
+		},
 	},
 	buffer = {
 		listed = false,
@@ -278,6 +294,7 @@ local defaults = {
 					hidden = true,
 					height = 35,
 				},
+				position = "left",
 				width = 40,
 				initial_focus = "explorer",
 				preview = false,
@@ -453,6 +470,7 @@ local defaults = {
 			assignees = "ga",
 			labels = "gl",
 			milestone = "gm",
+			due_date = "gd",
 			reporter = "gR",
 			reviewers = "gr",
 			base = "gb",
@@ -519,27 +537,12 @@ function M.setup(opts)
 	local resolved = vim.deepcopy(opts or {})
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), resolved)
 
-	--TODO: Remove at some point. keymaps.editor.complete triggered the old completion engine.
-	if vim.tbl_get(resolved, "keymaps", "editor", "complete") ~= nil then
-		M.options.keymaps.editor.complete = nil
-		require("atlas.core.notify").warn(
-			"keymaps.editor.complete was removed. Trigger completion with your completion plugin or <C-x><C-o>"
-		)
-	end
-
-	--TODO: Remove at some point. listed_buffer used to live under ui.
-	local listed = vim.tbl_get(resolved, "ui", "listed_buffer")
-	if listed ~= nil and vim.tbl_get(resolved, "buffer", "listed") == nil then
-		M.options.buffer.listed = listed
-		require("atlas.core.notify").warn("ui.listed_buffer moved to buffer.listed")
-	end
-
 	if M.options.ui.statusline.enable ~= false then
 		vim.opt.laststatus = 3
 	end
 
 	-- " example.atlassian.net/ " -> https://example.atlassian.net
-	for _, id in ipairs({ "azure", "gitlab", "jira" }) do
+	for _, id in ipairs({ "azure", "forgejo", "gitea", "gitlab", "jira" }) do
 		local options = M.provider_options(id) or {}
 		if type(options.base_url) == "string" then
 			local base_url = vim.trim(options.base_url):gsub("/+$", "")

@@ -3,8 +3,6 @@ local git = require("atlas.core.git")
 local description = require("atlas.pulls.create.description")
 
 describe("pulls.create.description", function()
-	local original_options, diff_revisions, commits_for_range, diff_stat
-
 	---@param options AtlasPullsDescriptionConfig
 	---@param repository { provider: string, url: string }
 	---@param commits { hash: string, subject: string }[]
@@ -18,36 +16,24 @@ describe("pulls.create.description", function()
 			},
 			providers = { jira = { base_url = "https://jira.example.com", token = "token" } },
 		}
-		---@diagnostic disable-next-line: duplicate-set-field
-		git.diff_revisions = function(_, _, _, done)
+		stub(git, "diff_revisions", function(_, _, _, done)
 			done("base", "head")
-		end
-		---@diagnostic disable-next-line: duplicate-set-field
-		git.commits_for_range = function(_, _, done)
+		end)
+		stub(git, "commits_for_range", function(_, _, done)
 			done(commits)
-		end
-		---@diagnostic disable-next-line: duplicate-set-field
-		git.diff_stat = function(_, _, _, done)
+		end)
+		stub(git, "diff_stat", function(_, _, _, done)
 			done(diffstat)
-		end
+		end)
 
 		repository.repo_full_name = "owner/repo"
 		local result
 		description.build("/repo", repository, "main", "feature/KAN-3-search", function(value)
 			result = value
 		end)
+		vim.wait(0)
 		return result
 	end
-
-	before_each(function()
-		original_options = config.options
-		diff_revisions, commits_for_range, diff_stat = git.diff_revisions, git.commits_for_range, git.diff_stat
-	end)
-
-	after_each(function()
-		config.options = original_options
-		git.diff_revisions, git.commits_for_range, git.diff_stat = diff_revisions, commits_for_range, diff_stat
-	end)
 
 	it("groups conventional commits into sections and links issues and Jira keys", function()
 		local result = build(

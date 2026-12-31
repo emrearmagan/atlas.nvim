@@ -1,69 +1,30 @@
-local modules = {
-	"atlas.completion",
-	"atlas.completion.sources",
-	"atlas.core.keymaps",
-	"atlas.core.logger",
-	"atlas.lsp",
-	"atlas.lsp.server",
-	"atlas.providers",
-}
+local completion = require("atlas.completion")
+local logger = require("atlas.core.logger")
+local lsp = require("atlas.lsp")
+local providers = require("atlas.providers")
+local server = require("atlas.lsp.server")
 
 describe("LSP completion", function()
-	local saved, completion, server, lines, state, warnings, tick
+	local lines, state, buf
 
 	before_each(function()
-		saved = {}
-		for _, name in ipairs(modules) do
-			saved[name] = package.loaded[name]
-			package.loaded[name] = nil
-		end
-		warnings = {}
 		lines = {}
 		state = nil
-		package.loaded["atlas.core.keymaps"] = {}
-		package.loaded["atlas.core.logger"] = {
-			logwarn = function(message, context)
-				warnings[#warnings + 1] = { message, context }
-			end,
-		}
-		package.loaded["atlas.completion.sources"] = {
-			emojis = { triggers = { ":" }, complete = function() end },
-		}
-		package.loaded["atlas.providers"] = {
-			list = function()
-				return {
-					{ capabilities = { completion = { users = { triggers = { "@" } } } } },
-					{ capabilities = { completion = { pulls = { triggers = { "!" } } } } },
-					{},
-				}
-			end,
-		}
-		package.loaded["atlas.lsp"] = {
-			buffer = function()
-				return state and 1 or nil, state and { completion = state } or nil
-			end,
-		}
-		vim.api.nvim_buf_get_lines = function(_, row)
-			return { lines[row + 1] }
-		end
-		tick = 1
-		vim.api.nvim_buf_get_changedtick = function()
-			return tick
-		end
-		vim.api.nvim_buf_is_valid = function()
-			return true
-		end
-		completion = require("atlas.completion")
-		server = require("atlas.lsp.server")
+		stub(providers, "list", function()
+			return {
+				{ capabilities = { completion = { users = { triggers = { "@" } } } } },
+				{ capabilities = { completion = { pulls = { triggers = { "!" } } } } },
+				{},
+			}
+		end)
+		stub(lsp, "buffer", function()
+			return state and buf or nil, state and { completion = state } or nil
+		end)
+		buf = vim.api.nvim_create_buf(false, true)
 	end)
 
 	after_each(function()
-		vim.api.nvim_buf_get_lines = nil
-		vim.api.nvim_buf_get_changedtick = nil
-		vim.api.nvim_buf_is_valid = nil
-		for _, name in ipairs(modules) do
-			package.loaded[name] = saved[name]
-		end
+		vim.api.nvim_buf_delete(buf, { force = true })
 	end)
 
 	---@param items AtlasCompletionItem[]|nil
@@ -81,6 +42,7 @@ describe("LSP completion", function()
 	end
 
 	local function request(row, col)
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 		local result
 		completion.handle(
 			{ textDocument = { uri = "atlas://form/1/form.md" }, position = { line = row, character = col } },
@@ -172,13 +134,14 @@ describe("LSP completion", function()
 		assert.is_true(result.isIncomplete)
 		assert.are.equal("al", opts.query)
 		assert.is_false(opts.request.stale())
-		tick = 2
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "cc @ali" })
 		assert.is_true(opts.request.stale())
 		assert.are.equal("@alice", result.items[1].filterText)
 		assert.are.equal(1, result.items[1].kind)
 	end)
 
 	it("returns the remaining sources when one fails", function()
+		local logwarn = stub(logger, "logwarn")
 		lines = { "#" }
 		state = {
 			context = { provider = "github" },
@@ -191,7 +154,7 @@ describe("LSP completion", function()
 		local result = request(0, 1)
 
 		assert.are.equal(1, #result.items)
-		assert.are.same({ "Completion source failed", { source = "issues", error = "rate limited" } }, warnings[1])
+		assert.stub(logwarn).was.called_with("Completion source failed", { source = "issues", error = "rate limited" })
 	end)
 
 	it("returns nothing when disabled for the row or without a trigger", function()
@@ -215,7 +178,7 @@ describe("LSP completion", function()
 
 		before_each(function()
 			exits, slow = {}, {}
-			client = server.create({
+			local start = server.create({
 				name = "test",
 				capabilities = function()
 					return { completionProvider = { triggerCharacters = { "#" } } }
@@ -233,7 +196,9 @@ describe("LSP completion", function()
 						error("boom")
 					end,
 				},
-			})({
+			})
+			---@diagnostic disable-next-line: missing-fields
+			client = start({
 				on_exit = function(code, signal)
 					exits[#exits + 1] = { code, signal }
 				end,
@@ -247,6 +212,7 @@ describe("LSP completion", function()
 			end, function(request_id)
 				replied = request_id
 			end)
+			vim.wait(0)
 			return ok, id, response, replied
 		end
 
@@ -267,9 +233,11 @@ describe("LSP completion", function()
 				cancelled = err
 			end)
 			client.notify("$/cancelRequest", { id = id + 1 })
+			vim.wait(0)
 			assert.is_true(slow.cancelled)
 			assert.are.equal(-32800, cancelled.code)
 			slow.done(nil, "late")
+			vim.wait(0)
 			assert.are.equal(-32800, cancelled.code)
 		end)
 
@@ -277,6 +245,7 @@ describe("LSP completion", function()
 			assert.is_nil(select(3, call("shutdown")).err)
 			client.notify("exit")
 			client.terminate()
+			vim.wait(0)
 			assert.is_true(client.is_closing())
 			assert.are.same({ { 0, 0 } }, exits)
 			assert.is_false(client.request("initialize", {}, function() end))

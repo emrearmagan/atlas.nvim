@@ -1,18 +1,6 @@
 local git = require("atlas.core.git")
 
 describe("core.git remotes", function()
-	local original_run, original_check_commits
-
-	before_each(function()
-		original_run = git.run
-		original_check_commits = git.check_commits
-	end)
-
-	after_each(function()
-		git.run = original_run
-		git.check_commits = original_check_commits
-	end)
-
 	---@param stdout string
 	---@return { cancel: fun() }
 	local function complete(stdout, done)
@@ -23,7 +11,7 @@ describe("core.git remotes", function()
 	end
 
 	it("lists fetch remotes and resolves their repository targets", function()
-		git.run = function(args, _, done)
+		stub(git, "run", function(args, _, done)
 			assert.same({ "-C", "/repo", "remote", "-v" }, args)
 			return complete(
 				"origin\thttps://github.com/me/repo.git (fetch)\n"
@@ -32,7 +20,7 @@ describe("core.git remotes", function()
 					.. "mirror\thttps://example.com/mirror/repo.git (fetch)\n",
 				done
 			)
-		end
+		end)
 
 		local remotes
 		git.list_repository_remotes("/repo", function(value)
@@ -105,7 +93,7 @@ describe("core.git remotes", function()
 	end)
 
 	it("resolves the local repository from the base remote", function()
-		git.run = function(args, _, done)
+		stub(git, "run", function(args, _, done)
 			if args[3] == "config" then
 				assert.same({ "-C", "/repo", "config", "--get-regexp", "^remote\\..*\\.(gh|glab)-resolved$" }, args)
 				return complete("remote.origin.gh-resolved base\n", done)
@@ -115,7 +103,7 @@ describe("core.git remotes", function()
 					.. "upstream\thttps://github.com/parent/repo.git (fetch)\n",
 				done
 			)
-		end
+		end)
 
 		local target, remote
 		git.local_repository("/repo", function(value, _, name)
@@ -127,15 +115,17 @@ describe("core.git remotes", function()
 	end)
 
 	it("reads the remotes a branch tracks and pushes to, leaving out a missing one", function()
+		local output
+		stub(git, "run", function(_, _, done)
+			return complete(output, done)
+		end)
 		for _, case in ipairs({
 			{ "upstream origin\n", { merge = "upstream", push = "origin" } },
 			{ " origin\n", { push = "origin" } },
 			{ "upstream \n", { merge = "upstream" } },
 			{ "\n", {} },
 		}) do
-			git.run = function(_, _, done)
-				return complete(case[1], done)
-			end
+			output = case[1]
 
 			local remotes
 			git.branch_remotes("/repo", "feature", function(value)
@@ -148,13 +138,13 @@ describe("core.git remotes", function()
 
 	it("checks qualified base revisions without assuming origin", function()
 		local checked
-		git.check_commits = function(_, revisions, done)
+		stub(git, "check_commits", function(_, revisions, done)
 			checked = revisions
 			done({ true, true }, nil)
 			return {
 				cancel = function() end,
 			}
-		end
+		end)
 
 		local result
 		git.diff_revisions("/repo", "upstream/dev", "feature", function(base, head)
@@ -166,10 +156,10 @@ describe("core.git remotes", function()
 	end)
 
 	it("lists branches for every remote", function()
-		git.run = function(args, _, done)
+		stub(git, "run", function(args, _, done)
 			assert.same({ "-C", "/repo", "branch", "-r", "--format=%(refname:short)" }, args)
 			return complete("origin/main\norigin/feature/x\nupstream\nupstream/dev\nupstream/HEAD\n", done)
-		end
+		end)
 
 		local branches
 		git.list_all_remote_branches("/repo", { "origin", "upstream" }, function(value)

@@ -15,3 +15,9 @@ globals:
     any: true
   after_each:
     any: true
+  stub:
+    any: true
+  spy:
+    any: true
+  match:
+    any: true

@@ -1,32 +1,18 @@
 local emojis = require("atlas.ui.shared.emojis")
+local notify = require("atlas.core.notify")
+local picker = require("atlas.ui.picker")
+local reactions = require("atlas.ui.shared.reactions")
 
 describe("ui.shared.reactions", function()
-	local modules = { "atlas.ui.picker", "atlas.core.notify", "atlas.ui.shared.reactions" }
-	local original_loaded, reactions, select
+	local select
 
 	before_each(function()
-		original_loaded = {}
-		for _, name in ipairs(modules) do
-			original_loaded[name] = package.loaded[name]
-		end
-		package.loaded["atlas.ui.picker"] = {
-			select = function(opts)
-				select = opts
-			end,
-		}
-		package.loaded["atlas.core.notify"] = setmetatable({}, {
-			__index = function()
-				return function() end
-			end,
-		})
-		package.loaded["atlas.ui.shared.reactions"] = nil
-		reactions = require("atlas.ui.shared.reactions")
-	end)
-
-	after_each(function()
-		for _, name in ipairs(modules) do
-			package.loaded[name] = original_loaded[name]
-		end
+		stub(picker, "select", function(opts)
+			select = opts
+		end)
+		stub(notify, "loading")
+		stub(notify, "error")
+		stub(notify, "success")
 	end)
 
 	it("formats reactions with glyph and count spans", function()
@@ -54,6 +40,7 @@ describe("ui.shared.reactions", function()
 		}
 		local comment = { reactions = { { name = "thumbsup", count = 1 } } }
 		local function pick(index)
+			---@diagnostic disable-next-line: missing-fields
 			reactions.pick(capability, {}, comment, function()
 				return true
 			end, function()
@@ -92,6 +79,7 @@ describe("ui.shared.reactions", function()
 				{ name = "heart", count = 1, reacted = true },
 			},
 		}
+		---@diagnostic disable-next-line: missing-fields
 		reactions.pick(capability, {}, comment, function()
 			return true
 		end, function() end)
@@ -118,6 +106,7 @@ describe("ui.shared.reactions", function()
 				{ name = "thumbsup", count = 5, users = users },
 			},
 		}
+		---@diagnostic disable-next-line: missing-fields
 		reactions.pick(capability, {}, comment, function()
 			return true
 		end, function() end)
@@ -152,6 +141,7 @@ describe("ui.shared.reactions", function()
 		}
 		for _, is_current in ipairs({ true, false }) do
 			current = is_current
+			---@diagnostic disable-next-line: missing-fields
 			reactions.pick(capability, {}, comment, function()
 				return current
 			end, function()
