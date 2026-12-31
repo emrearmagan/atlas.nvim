@@ -619,15 +619,26 @@ end
 
 function Viewer:find_file()
 	local root = self.session.range.root
+	local items, index_of = {}, {}
+	for _, file in ipairs(self.explorer.files) do
+		if not index_of[file.path] then
+			items[#items + 1] = file
+			index_of[file.path] = #items
+		end
+	end
+	local current = self.explorer.files[self.explorer:current_index() or 0]
+
 	picker.select_with_preview({
 		title = "Find file",
-		items = self.explorer.files,
-		initial_index = self.explorer:current_index(),
+		items = items,
+		initial_index = current and index_of[current.path],
 		key = function(file)
 			return file.path
 		end,
 		format_item = function(file)
-			return picker_format.file(file.path)
+			local mark = explorer.status_marker(file.status)
+			local text, chunks = picker_format.file(file.path)
+			return mark[1] .. " " .. text, vim.list_extend({ mark, { " " } }, chunks)
 		end,
 		preview_wo = { wrap = false },
 		preview_item = function(file, done)

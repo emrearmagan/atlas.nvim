@@ -40,7 +40,7 @@ local status_highlights = {
 
 ---@param status string|nil
 ---@return string[]
-local function status_marker(status)
+function Explorer.status_marker(status)
 	local sign = status_highlights[status] and config.options.pulls.diff.signs[status]
 	if not sign then
 		return { "?", "AtlasTextMuted" }
@@ -245,7 +245,7 @@ local function file_chunks(state, file, prefix, available)
 	local icon, icon_hl = icons.file(name)
 
 	local unchanged = file.status == "unchanged"
-	local marker = unchanged and { "", "Normal" } or status_marker(file.status)
+	local marker = unchanged and { "", "Normal" } or Explorer.status_marker(file.status)
 	local suffix = {}
 	if file.binary then
 		suffix[#suffix + 1] = { "bin ", "AtlasTextMuted" }
