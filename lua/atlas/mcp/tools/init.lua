@@ -13,6 +13,8 @@
 local tools = {}
 for _, group in ipairs({
 	require("atlas.mcp.tools.notes"),
+	require("atlas.mcp.tools.pulls"),
+	require("atlas.mcp.tools.issues"),
 }) do
 	vim.list_extend(tools, group)
 end
