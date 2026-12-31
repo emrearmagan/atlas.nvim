@@ -447,6 +447,7 @@ local defaults = {
 					next_unreviewed_file = "]u",
 					prev_unreviewed_file = "[u",
 					toggle_commits = "gC",
+					toggle_all_files = "gF",
 					next_commit = "]r",
 					prev_commit = "[r",
 				},

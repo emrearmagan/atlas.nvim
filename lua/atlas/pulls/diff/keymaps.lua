@@ -40,7 +40,13 @@ M.action_ids = {
 		"pulls.review.submit_suggestion",
 		"pulls.review.add_note",
 	}, shared_actions),
-	explorer = vim.list_extend({ "ui.copy_id", "ui.copy_url", "ui.refresh", "pulls.review.add_note" }, shared_actions),
+	explorer = vim.list_extend({
+		"ui.copy_id",
+		"ui.copy_url",
+		"ui.refresh",
+		"pulls.review.add_note",
+		"pulls.review.explorer.toggle_all_files",
+	}, shared_actions),
 }
 
 ---@class AtlasDiffKeymapGroup
@@ -201,6 +207,9 @@ function M.setup(viewer)
 	end)
 
 	local explorer_items = vim.list_extend({}, shared_items)
+	add(explorer_items, "pulls.review.explorer.toggle_all_files", 47, function()
+		viewer:toggle_all_files()
+	end)
 	add(explorer_items, "ui.copy_id", 90, function()
 		viewer.explorer:copy_path()
 	end, nil, "Copy file path")

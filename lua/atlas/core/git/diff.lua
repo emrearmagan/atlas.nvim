@@ -13,7 +13,7 @@ local M = {}
 ---@field base_revision string
 ---@field head_revision string|nil Nil for the working tree.
 
----@alias AtlasDiffFileStatus "added"|"deleted"|"modified"|"renamed"|"copied"|"type_changed"|"conflicted"
+---@alias AtlasDiffFileStatus "added"|"deleted"|"modified"|"renamed"|"copied"|"type_changed"|"conflicted"|"unchanged"
 
 ---@class AtlasDiffFile
 ---@field path string
@@ -388,6 +388,33 @@ function M.load_status(root, base, on_done)
 	end)
 
 	return { cancel = requests.cancel }
+end
+
+---@param root string
+---@param revision string|nil Nil lists the index.
+---@param on_done fun(files: AtlasDiffFile[]|nil, err: string|nil)
+---@return { cancel: fun() }
+function M.list_files(root, revision, on_done)
+	local args = revision and { "ls-tree", "-r", "-z", revision } or { "ls-files", "--stage", "-z" }
+	return run(root, args, function(output, err)
+		if not output then
+			on_done(nil, err)
+			return
+		end
+
+		local files = {}
+		for line in fields(output) do
+			-- ls-tree prints "<mode> <type> <id>", ls-files "<mode> <id> <stage>".
+			local info, path = line:match("^([^\t]+)\t(.*)$")
+			local mode, blob = (info or ""):match(revision and "^(%d+) %a+ (%x+)$" or "^(%d+) (%x+) 0$")
+			-- Submodules point to commits, not files.
+			if blob and mode ~= "160000" then
+				files[#files + 1] =
+					{ path = path, status = "unchanged", binary = false, old_blob = blob, new_blob = blob }
+			end
+		end
+		on_done(files, nil)
+	end)
 end
 
 -- Find where a line lands on the other side of the diff.

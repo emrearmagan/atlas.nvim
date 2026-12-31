@@ -448,7 +448,7 @@ local function show_next_file(viewer, rows, files)
 
 	local previous, next_file, passed
 	for _, row in ipairs(rows) do
-		if row.file and row.section == section then
+		if row.file and row.section == section and row.file.status ~= "unchanged" then
 			if vim.tbl_contains(files, row.file) then
 				passed = true
 			elseif passed then
@@ -483,7 +483,7 @@ function Viewer:toggle_file_reviewed()
 		files = self.explorer:files_under_cursor()
 	end
 	local file = current_file(self)
-	if #files == 0 and file then
+	if #files == 0 and file and file.status ~= "unchanged" then
 		files = { file }
 	end
 	files = vim.tbl_filter(function(item)
@@ -510,7 +510,7 @@ function Viewer:toggle_file_staged()
 		files = self.explorer:files_under_cursor()
 	end
 	local file = current_file(self)
-	if #files == 0 and file then
+	if #files == 0 and file and file.status ~= "unchanged" then
 		files = { file }
 	end
 	if #files == 0 then
@@ -526,7 +526,7 @@ end
 function Viewer:discard_changes()
 	local files = self.explorer:files_under_cursor()
 	local file = self.explorer:current_file()
-	if #files == 0 and file then
+	if #files == 0 and file and file.status ~= "unchanged" then
 		files = { file }
 	end
 	if #files == 0 then
@@ -619,15 +619,26 @@ end
 
 function Viewer:find_file()
 	local root = self.session.range.root
+	local items, index_of = {}, {}
+	for _, file in ipairs(self.explorer.files) do
+		if not index_of[file.path] then
+			items[#items + 1] = file
+			index_of[file.path] = #items
+		end
+	end
+	local current = self.explorer.files[self.explorer:current_index() or 0]
+
 	picker.select_with_preview({
 		title = "Find file",
-		items = self.explorer.files,
-		initial_index = self.explorer:current_index(),
+		items = items,
+		initial_index = current and index_of[current.path],
 		key = function(file)
 			return file.path
 		end,
 		format_item = function(file)
-			return picker_format.file(file.path)
+			local mark = explorer.status_marker(file.status)
+			local text, chunks = picker_format.file(file.path)
+			return mark[1] .. " " .. text, vim.list_extend({ mark, { " " } }, chunks)
 		end,
 		preview_wo = { wrap = false },
 		preview_item = function(file, done)
@@ -673,6 +684,31 @@ function Viewer:focus_explorer()
 	end
 
 	vim.api.nvim_set_current_win(self.explorer.win)
+end
+
+function Viewer:toggle_all_files()
+	-- Diffview only opens the files in its own list.
+	if self.options.open_cmd == "DiffviewOpen" then
+		notify.info("Showing all files needs AtlasDiff or CodeDiff")
+		return
+	end
+
+	self.explorer:toggle_all_files()
+	if not self.explorer.show_all_files or self.explorer.all_files then
+		return
+	end
+
+	local range = self.session.full_range
+	git_diff.list_files(range.root, range.head_revision, function(files, err)
+		if self.session.closed then
+			return
+		end
+		if not files then
+			notify.error("Unable to list the repo files\n\n" .. tostring(err))
+			return
+		end
+		self.explorer:set_all_files(files)
+	end)
 end
 
 function Viewer:toggle_explorer()

@@ -8,8 +8,10 @@ local utils = require("atlas.ui.shared.utils")
 ---@field buf integer
 ---@field win integer|nil
 ---@field group integer
----@field files AtlasDiffFile[] All files in navigation order, including collapsed descendants.
+---@field files AtlasDiffFile[] Changed files in navigation order, including collapsed descendants.
 ---@field source AtlasDiffFile[]
+---@field all_files AtlasDiffFile[]|nil
+---@field show_all_files boolean|nil
 ---@field options AtlasPullsDiffExplorerConfig
 ---@field rows { file?: AtlasDiffFile, files?: AtlasDiffFile[], path?: string, section?: string, header?: boolean, label?: string, prefix?: string }[]
 ---@field collapsed table<string, table<string, boolean>>
@@ -38,7 +40,7 @@ local status_highlights = {
 
 ---@param status string|nil
 ---@return string[]
-local function status_marker(status)
+function Explorer.status_marker(status)
 	local sign = status_highlights[status] and config.options.pulls.diff.signs[status]
 	if not sign then
 		return { "?", "AtlasTextMuted" }
@@ -78,6 +80,10 @@ end
 
 local function width(state)
 	return math.min(state.options.width, math.max(20, vim.o.columns - 40))
+end
+
+local function grouped(state)
+	return state.options.grouped or state.show_all_files
 end
 
 local function current_row(state)
@@ -124,6 +130,28 @@ local function section_of(state, file)
 end
 
 ---@param state AtlasDiffExplorer
+---@param files AtlasDiffFile[]
+---@return AtlasDiffFile[]
+local function with_unchanged(state, files)
+	local changed = {}
+	for _, file in ipairs(state.source) do
+		changed[file.path] = true
+	end
+
+	local merged, index = {}, 1
+	for _, file in ipairs(state.all_files) do
+		if not changed[file.path] then
+			while files[index] and files[index].path < file.path do
+				merged[#merged + 1] = files[index]
+				index = index + 1
+			end
+			merged[#merged + 1] = file
+		end
+	end
+	return vim.list_extend(merged, files, index)
+end
+
+---@param state AtlasDiffExplorer
 local function build_rows(state)
 	local sections = { files = {}, staged = {}, edited = {}, reviewed = {} }
 	for _, file in ipairs(state.source) do
@@ -135,9 +163,11 @@ local function build_rows(state)
 
 	local function append_files(files, section, prefix, visible)
 		for index, file in ipairs(files) do
-			ordered[#ordered + 1] = file
+			if file.status ~= "unchanged" then
+				ordered[#ordered + 1] = file
+			end
 			if visible then
-				local branch = state.options.grouped and (index == #files and "└ " or "├ ") or "  "
+				local branch = grouped(state) and (index == #files and "└ " or "├ ") or "  "
 				rows[#rows + 1] = { file = file, section = section, prefix = prefix .. branch }
 			end
 		end
@@ -179,7 +209,10 @@ local function build_rows(state)
 		local files = sections[section]
 		rows[#rows + 1] =
 			{ header = true, section = section, files = files, label = " " .. title .. " (" .. #files .. ")" }
-		if state.options.grouped then
+		if section == "files" and state.show_all_files and state.all_files then
+			files = with_unchanged(state, files)
+		end
+		if grouped(state) then
 			visit(tree(files), section, "", true)
 		else
 			append_files(files, section, "", true)
@@ -211,7 +244,8 @@ local function file_chunks(state, file, prefix, available)
 	local name = file.path:match("[^/]+$") or file.path
 	local icon, icon_hl = icons.file(name)
 
-	local marker = status_marker(file.status)
+	local unchanged = file.status == "unchanged"
+	local marker = unchanged and { "", "Normal" } or Explorer.status_marker(file.status)
 	local suffix = {}
 	if file.binary then
 		suffix[#suffix + 1] = { "bin ", "AtlasTextMuted" }
@@ -250,7 +284,7 @@ local function file_chunks(state, file, prefix, available)
 	end
 
 	local marked = not file.edited and state.outdated_files and state.outdated_files[file.path]
-	local label_hl = (marked or file.edited) and "AtlasLogWarn" or "Normal"
+	local label_hl = (marked or file.edited) and "AtlasLogWarn" or unchanged and "AtlasTextMuted" or "Normal"
 	local mark = marked and " ~" or ""
 	remaining = remaining - #mark
 
@@ -266,7 +300,7 @@ local function file_chunks(state, file, prefix, available)
 	end
 	remaining = remaining - vim.fn.strdisplaywidth(label)
 
-	local parent = not state.options.grouped and file.path:match("^(.*)/[^/]+$")
+	local parent = not grouped(state) and file.path:match("^(.*)/[^/]+$")
 	local path_width = remaining - suffix_width - 2
 	if parent and path_width > 2 then
 		local directory = utils.truncate(vim.fn.strtrans(parent .. "/"), path_width)
@@ -469,7 +503,10 @@ end
 
 ---@param file AtlasDiffFile|nil
 function Explorer:reveal(file)
-	file = vim.tbl_contains(self.files, file) and file or nil
+	-- Unchanged files only show in the all files view, so they aren't in the navigation list.
+	if file and file.status ~= "unchanged" and not vim.tbl_contains(self.files, file) then
+		file = nil
+	end
 	self.selected = file
 	local row = highlight_selection(self)
 	if not file then
@@ -558,7 +595,7 @@ end
 
 ---@param collapsed boolean
 function Explorer:set_all_folders_collapsed(collapsed)
-	if not self.options.grouped then
+	if not grouped(self) then
 		return
 	end
 
@@ -611,6 +648,36 @@ function Explorer:toggle_view_mode()
 	end
 
 	render(self, file and { file = file })
+end
+
+---@param files AtlasDiffFile[]
+function Explorer:set_all_files(files)
+	self.all_files = visible_files(files, self.options.ignore)
+
+	-- Only folders with changes start open
+	local open = {}
+	for _, file in ipairs(self.source) do
+		local folder = ""
+		for name in file.path:gmatch("([^/]+)/") do
+			folder = folder .. name .. "/"
+			open[folder] = true
+		end
+	end
+	for _, file in ipairs(self.all_files) do
+		local folder = ""
+		for name in file.path:gmatch("([^/]+)/") do
+			folder = folder .. name .. "/"
+			if not open[folder] then
+				self.collapsed.files[folder] = true
+			end
+		end
+	end
+	render(self)
+end
+
+function Explorer:toggle_all_files()
+	self.show_all_files = not self.show_all_files
+	render(self)
 end
 
 ---@return integer|nil
