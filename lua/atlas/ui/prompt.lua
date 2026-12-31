@@ -6,7 +6,7 @@ local config = require("atlas.config")
 -- Could not get the completion working there yet tho, so for now snacks is checked directly and everything else uses the cmdline below.
 ---@return table|nil
 local function snacks_input()
-	local picker = config.options.ui.picker or "auto"
+	local picker = config.options.ui.picker.backend or "auto"
 	if picker ~= "auto" and picker ~= "snacks" then
 		return nil
 	end
