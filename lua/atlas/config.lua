@@ -537,28 +537,6 @@ function M.setup(opts)
 	local resolved = vim.deepcopy(opts or {})
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(defaults), resolved)
 
-	--TODO: Remove at some point. keymaps.editor.complete triggered the old completion engine.
-	if vim.tbl_get(resolved, "keymaps", "editor", "complete") ~= nil then
-		M.options.keymaps.editor.complete = nil
-		require("atlas.core.notify").warn(
-			"keymaps.editor.complete was removed. Trigger completion with your completion plugin or <C-x><C-o>"
-		)
-	end
-
-	--TODO: Remove at some point. listed_buffer used to live under ui.
-	local listed = vim.tbl_get(resolved, "ui", "listed_buffer")
-	if listed ~= nil and vim.tbl_get(resolved, "buffer", "listed") == nil then
-		M.options.buffer.listed = listed
-		require("atlas.core.notify").warn("ui.listed_buffer moved to buffer.listed")
-	end
-
-	--TODO: Remove at some point. ui.picker used to be just the backend name.
-	local picker = vim.tbl_get(resolved, "ui", "picker")
-	if type(picker) == "string" then
-		M.options.ui.picker = { backend = picker, opts = {} }
-		require("atlas.core.notify").warn("ui.picker moved to ui.picker.backend")
-	end
-
 	if M.options.ui.statusline.enable ~= false then
 		vim.opt.laststatus = 3
 	end
