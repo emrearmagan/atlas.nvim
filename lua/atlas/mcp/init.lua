@@ -4,6 +4,7 @@ local VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" }
 
 local INSTRUCTIONS = "Atlas connects the user's GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo, and Jira. "
 	.. "Use the atlas_pulls and atlas_issues tools to find pull requests and issues, and to read one with its comments. "
+	.. "atlas_pulls_comment adds review comments and suggestions to the user's pending review. "
 	.. "Atlas notes are private review notes on a pull request or branch. "
 	.. "They stay local and show up in the user's diff in Neovim, on a file or next to its lines. "
 	.. "Use the atlas_notes tools to leave review findings as notes, or to read, resolve, or clean up the user's notes."

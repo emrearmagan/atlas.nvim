@@ -356,12 +356,25 @@ function M.open_worktree(opts, on_done)
 	end)
 end
 
----@param target AtlasStorageTarget
-function M.refresh(target)
+---@param changed AtlasStorageTarget|PullRequest
+function M.refresh(changed)
+	---@param session AtlasDiffSessionInternal
+	---@return boolean
+	local function shows(session)
+		if changed.ref then
+			return session.notes ~= nil and session.notes.target.ref == changed.ref
+		end
+		---@cast changed PullRequest
+		local pr = session.source.pr
+		return pr ~= nil
+			and pr.provider == changed.provider
+			and pr.repo_full_name == changed.repo_full_name
+			and tostring(pr.id) == tostring(changed.id)
+	end
+
 	for _, tabpage in ipairs(vim.api.nvim_list_tabpages()) do
 		local open = viewer.find(tabpage)
-		local notes = open and open.session.notes
-		if open and notes and notes.target.ref == target.ref then
+		if open and shows(open.session) then
 			open:run_action("refresh_review")
 		end
 	end

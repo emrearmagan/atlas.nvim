@@ -1,5 +1,12 @@
 local request_scope = require("atlas.core.requests")
+local suggestions = require("atlas.pulls.diff.suggestions")
 local utils = require("atlas.mcp.tools.utils")
+
+local REF = {
+	type = "string",
+	minLength = 1,
+	description = "Pull request URL, or a reference like #12 or owner/repo#12 in the repository in the current directory.",
+}
 
 ---@param pr PullRequest
 ---@return table
@@ -30,8 +37,10 @@ local function format_comment(comment)
 		body = comment.body,
 		created_at = comment.created_at,
 		path = file and file.path,
+		start_line = inline and (inline.to and inline.start_to or inline.start_from),
 		line = inline and (inline.to or inline.from),
 		state = comment.state,
+		pending = comment.pending,
 		url = comment.url,
 	}
 end
@@ -104,6 +113,34 @@ local function read(pr, capabilities, on_done)
 	end)
 end
 
+---@param pr PullRequest
+---@param args { file?: string, start_line?: integer, end_line?: integer }
+---@return PullsInlineCommentPosition|nil
+local function inline_position(pr, args)
+	local first = args.start_line
+	if not args.file or not first then
+		return nil
+	end
+	local last = args.end_line or first
+	return {
+		path = args.file,
+		to = last,
+		start_to = first ~= last and first or nil,
+		commit_hash = pr.source.commit_hash,
+	}
+end
+
+---@param list PullsComment[]
+---@param id any
+---@return PullsComment|nil
+local function find_comment(list, id)
+	for _, comment in ipairs(list) do
+		if tostring(comment.id) == tostring(id) then
+			return comment
+		end
+	end
+end
+
 ---@type AtlasMcpTool[]
 return {
 	{
@@ -138,13 +175,7 @@ return {
 		annotations = { readOnlyHint = true },
 		inputSchema = {
 			type = "object",
-			properties = {
-				ref = {
-					type = "string",
-					minLength = 1,
-					description = "Pull request URL, or a reference like #12 or owner/repo#12 in the repository in the current directory.",
-				},
-			},
+			properties = { ref = REF },
 			required = { "ref" },
 		},
 		call = function(args, context, on_done)
@@ -161,6 +192,104 @@ return {
 						return
 					end
 					read(found[1], provider.capabilities, on_done)
+				end)
+			end)
+		end,
+	},
+	{
+		name = "atlas_pulls_comment",
+		description = "Comment on lines of a pull request, or reply to a review comment. It goes to the user's pending review, so they can check it before they submit.",
+		inputSchema = {
+			type = "object",
+			properties = {
+				ref = REF,
+				file = {
+					type = "string",
+					minLength = 1,
+					description = "Repository-relative file path. Leave it out for a reply.",
+				},
+				start_line = {
+					type = "integer",
+					minimum = 1,
+					description = "First line, in the pull request's head version of the file.",
+				},
+				end_line = { type = "integer", minimum = 1, description = "Last line. Defaults to start_line." },
+				body = { type = "string", description = "Comment text in Markdown." },
+				suggestion = {
+					type = "string",
+					description = "Code that replaces the lines, as a suggestion the author can apply. Needs start_line.",
+				},
+				reply_to = { type = "string", description = "Id of a review comment from atlas_pulls_get to reply to." },
+			},
+			required = { "ref" },
+		},
+		call = function(args, context, on_done)
+			if not args.reply_to and not (args.file and args.start_line) then
+				on_done(nil, "Pass file and start_line, or reply_to for a reply")
+				return
+			end
+			if args.suggestion and not args.start_line then
+				on_done(nil, "A suggestion needs start_line")
+				return
+			end
+
+			utils.target(args.ref, "pulls", context, function(target, provider, err)
+				if not target or not provider then
+					on_done(nil, err)
+					return
+				end
+				---@cast provider PullsProvider
+				local add = provider.capabilities.comments and provider.capabilities.comments.add_comment
+				local reviews = provider.capabilities.reviews
+				if not add or not reviews then
+					on_done(nil, provider.name .. " can't add review comments")
+					return
+				end
+
+				local body = vim.trim(args.body or "")
+				if args.suggestion then
+					local lines = vim.split(args.suggestion:gsub("\n$", ""), "\n", { plain = true })
+					body = vim.trim(body .. "\n\n" .. suggestions.format(lines, target.provider))
+				end
+				if body == "" then
+					on_done(nil, "Pass a body or a suggestion")
+					return
+				end
+
+				local ref = { id = target.id, repo_full_name = target.repo_full_name }
+				provider.capabilities.core.fetch_by_refs({ ref }, { force_refresh = true }, function(found, fetch_err)
+					local pr = found and found[1]
+					if not pr then
+						on_done(nil, fetch_err or (args.ref .. " not found"))
+						return
+					end
+
+					---@param parent PullsComment|nil
+					local function post(parent)
+						local opts = { parent = parent, inline = inline_position(pr, args), pending = true }
+						add(pr, body, opts, function(created, add_err)
+							if add_err then
+								on_done(nil, add_err)
+								return
+							end
+							require("atlas.pulls.diff").refresh(pr)
+							on_done(created and format_comment(created) or vim.empty_dict())
+						end)
+					end
+
+					if not args.reply_to then
+						post(nil)
+						return
+					end
+					-- TODO: this fetches the whole review, history etc. just for the thread id. Find something better.
+					reviews.fetch(pr, { force_refresh = true }, function(data, review_err)
+						local parent = data and find_comment(data.comments, args.reply_to)
+						if not parent then
+							on_done(nil, review_err or ("No review comment " .. tostring(args.reply_to)))
+							return
+						end
+						post(parent)
+					end)
 				end)
 			end)
 		end,
