@@ -218,7 +218,7 @@ function M.open(request)
 		end
 	end
 
-	return Snacks.picker.pick(opts)
+	return Snacks.picker.pick(picker_ui.backend_opts("snacks", opts, request))
 end
 
 return M

@@ -72,6 +72,9 @@ M.github = {
 	},
 }
 
+M.gitea = M.github
+M.forgejo = M.github
+
 M.gitlab = {
 	{
 		key = "name",
