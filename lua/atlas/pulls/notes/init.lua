@@ -7,6 +7,7 @@ local storage = require("atlas.core.storage")
 
 local M = {}
 
+---@type AtlasNoteType[]
 M.types = { "issue", "suggestion", "note", "praise" }
 
 ---@alias AtlasNoteType "issue"|"suggestion"|"note"|"praise"
@@ -440,6 +441,34 @@ function M.for_branch(repository, branch)
 		kind = "branch",
 		id = branch,
 	}))
+end
+
+---@param opts { target: string } | { branch: string, repository: string|nil, cwd: string|nil }
+---@param on_done fun(target: AtlasStorageTarget|nil, err: string|nil)
+---@return { cancel: fun() }|nil
+function M.find_target(opts, on_done)
+	if not opts.branch then
+		if not opts.target then
+			on_done(nil, "Pass a target or a branch")
+			return nil
+		end
+		on_done(M.resolve_target(opts.target))
+		return nil
+	end
+
+	local cwd = opts.cwd or git.default_cwd()
+	local root = opts.repository and vim.fs.normalize(opts.repository) or cwd
+	if vim.fn.isabsolutepath(root) == 0 then
+		root = vim.fs.joinpath(cwd, root)
+	end
+	return M.repository(root, function(repository, err)
+		if not repository then
+			on_done(nil, err or "Unable to read the Git remotes")
+			return
+		end
+		local data, load_err = M.for_branch(repository, opts.branch)
+		on_done(data and data.target, load_err)
+	end)
 end
 
 ---@param repository AtlasNotesRepository

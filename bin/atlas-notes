@@ -18,7 +18,9 @@ Usage:
 Targets:
   --target <url-or-ref>  A pull request: its URL, or an Atlas ref like
                          github.com/owner/repo/pr-2.
-  --branch <name>        A branch of the repository in the current directory.
+  --branch <name>        A branch, for notes before there is a pull request.
+  --repository <folder>  Folder of the --branch repository. Defaults to the
+                         current directory.
 
 Options:
   --id <id>              Note id, as shown by list.
@@ -73,30 +75,18 @@ end
 ---@param options table<string, string>
 ---@return AtlasStorageTarget
 local function target(options)
-	if not options.branch then
-		local result, err = notes.resolve_target(required(options, "target"))
-		if not result then
-			fail(err or "invalid pull request target")
-		end
-		return result
-	end
-
 	local found
-	notes.repository(nil, function(...)
+	notes.find_target(options, function(...)
 		found = { ... }
 	end)
 	vim.wait(10000, function()
 		return found ~= nil
 	end, 20)
-	local repository, err = unpack(found or {})
-	if not repository then
-		fail(err or "unable to read the Git remotes")
+	local result, err = unpack(found or {})
+	if not result then
+		fail(err or "invalid target")
 	end
-	local data, load_err = notes.for_branch(repository, options.branch)
-	if not data then
-		fail(load_err or "invalid branch")
-	end
-	return data.target
+	return result
 end
 
 local command = arg[1]
