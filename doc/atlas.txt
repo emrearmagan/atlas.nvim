@@ -119,6 +119,11 @@ up and what's missing.
       completion = {},
     },
 
+    socket = {
+      -- Let atlas-mcp and atlas-notes reach this Neovim, see |atlas-mcp|.
+      enabled = true,
+    },
+
     -- See |atlas-authentication|.
     providers = {
       ---@type AtlasGitHubConfig

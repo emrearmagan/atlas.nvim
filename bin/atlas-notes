@@ -4,7 +4,7 @@ local script = vim.uv.fs_realpath(arg[0]) or arg[0]
 vim.opt.runtimepath:prepend(vim.fs.dirname(vim.fs.dirname(script)))
 
 local notes = require("atlas.pulls.notes")
-local remote = require("atlas.remote")
+local socket = require("atlas.socket")
 
 local USAGE = [[
 Usage:
@@ -75,7 +75,7 @@ end
 
 ---@param note_target AtlasStorageTarget
 local function refresh(note_target)
-	remote.exec("require('atlas.pulls.diff').refresh(...)", { note_target })
+	socket.exec("require('atlas.pulls.diff').refresh(...)", { note_target })
 end
 
 ---@param options table<string, string>

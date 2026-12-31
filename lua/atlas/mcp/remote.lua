@@ -2,7 +2,7 @@
 -- https://github.com/xheisenbugx/org.nvim (MIT, Copyright (c) 2026 Osvaldo Cordova Aburto)
 
 -- atlas-mcp sends its messages to the Neovim that listens, so tools run with that Neovim's Atlas setup.
-local remote = require("atlas.remote")
+local socket = require("atlas.socket")
 
 local M = {}
 
@@ -30,7 +30,7 @@ local function connected()
 	if editor and next(vim.api.nvim_get_chan_info(editor)) then
 		return true
 	end
-	editor = remote.connect()
+	editor = socket.connect()
 	if not editor then
 		return false
 	end

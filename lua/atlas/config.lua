@@ -202,9 +202,13 @@
 ---@field notes boolean|nil Experimental: show your branch notes in your files (default: false)
 ---@field completion string[]|nil Filetypes that get reference and mention completions, e.g. { "gitcommit", "markdown" } (default: {})
 
+---@class AtlasSocketConfig
+---@field enabled boolean|nil Let atlas-mcp and atlas-notes reach this Neovim (default: true)
+
 ---@class AtlasConfig
 ---@field ui AtlasUIConfig|nil
 ---@field buffer AtlasBufferConfig|nil
+---@field socket AtlasSocketConfig|nil
 ---@field providers AtlasProvidersConfig|nil
 ---@field pulls AtlasPullsConfig|nil
 ---@field issues AtlasIssuesConfig|nil
@@ -229,6 +233,9 @@ local defaults = {
 		listed = false,
 		notes = false,
 		completion = {},
+	},
+	socket = {
+		enabled = true,
 	},
 	pulls = {
 		git_transport = "https",

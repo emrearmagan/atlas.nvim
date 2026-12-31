@@ -389,6 +389,11 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
     completion = {},
   },
 
+  socket = {
+    -- Let atlas-mcp and atlas-notes reach this Neovim, see MCP.
+    enabled = true,
+  },
+
   -- See Authentication below.
   providers = {
     ---@type AtlasGitHubConfig

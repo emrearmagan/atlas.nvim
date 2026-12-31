@@ -59,13 +59,16 @@ function M.start()
 end
 
 function M.setup()
+	if not require("atlas.config").options.socket.enabled then
+		return
+	end
 	local _, err = M.start()
 	if err then
 		require("atlas.core.logger").logwarn("Atlas socket not started", { error = err })
 	end
 	-- The Neovim that listened may have quit since.
 	vim.api.nvim_create_autocmd("FocusGained", {
-		group = vim.api.nvim_create_augroup("AtlasRemote", { clear = true }),
+		group = vim.api.nvim_create_augroup("AtlasSocket", { clear = true }),
 		callback = function()
 			M.start()
 		end,
