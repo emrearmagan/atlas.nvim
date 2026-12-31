@@ -1,4 +1,5 @@
 local config = require("atlas.config")
+local notify = require("atlas.core.notify")
 local icons = require("atlas.ui.shared.icons")
 local info = require("atlas.ui.popups.info")
 local utils = require("atlas.ui.shared.utils")
@@ -447,6 +448,16 @@ end
 function Explorer:current_file()
 	local row = self.rows[current_row(self)]
 	return row and row.file
+end
+
+function Explorer:copy_path()
+	local file = self:current_file()
+	if not file then
+		return
+	end
+
+	vim.fn.setreg("+", file.path)
+	notify.success("Copied file path")
 end
 
 ---@return integer|nil
