@@ -44,7 +44,7 @@ describe("core.git.diff", function()
 			diff.list_files("/repo", revision, function(files)
 				listed = vim.tbl_map(function(file)
 					return { file.path, file.status, file.old_blob, file.new_blob }
-				end, files)
+				end, assert(files))
 			end)
 			return listed
 		end
