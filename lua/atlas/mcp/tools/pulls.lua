@@ -198,7 +198,7 @@ return {
 	},
 	{
 		name = "atlas_pulls_comment",
-		description = "Comment on lines of a pull request, or reply to a review comment. It goes to the user's pending review, so they can check it before they submit.",
+		description = "Comment on lines of a pull request, or reply to a review comment. It goes to the user's pending review, so they can check it before they submit. Not available on Azure DevOps, which has no pending comments.",
 		inputSchema = {
 			type = "object",
 			properties = {

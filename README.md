@@ -149,7 +149,7 @@ My dotfiles include a [Pi extension that wraps this script](https://github.com/e
 
 ### MCP
 
-`bin/atlas-mcp` is an MCP server, so agents like Claude Code or Codex can read pull requests and issues, comment on pull requests, and manage your notes. Comments go to your pending review, so you can check them before you submit. It sends each request to a Neovim where Atlas is set up and uses that setup, so there is nothing else to configure. With several open, the one you focused last answers. Notes also work when Neovim is closed.
+`bin/atlas-mcp` is an MCP server, so agents like Claude Code or Codex can read pull requests and issues, comment on pull requests (not on Azure DevOps yet), and manage your notes. Comments go to your pending review. It uses the Atlas setup of your open Neovim, so there's nothing else to configure.
 
 Add it to your agent's MCP config. `nvim` has to be on your `$PATH`.
 
