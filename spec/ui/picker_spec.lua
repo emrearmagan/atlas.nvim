@@ -13,7 +13,7 @@ describe("ui.picker.backend_opts", function()
 	end)
 
 	it("deep merges a table into the backend options", function()
-		config.options.ui.picker_opts = { snacks = { layout = { preset = "ivy" } } }
+		config.options.ui.picker = { opts = { snacks = { layout = { preset = "ivy" } } } }
 
 		local opts = picker.backend_opts("snacks", { title = "PRs", layout = { layout = { width = 0.8 } } }, {})
 
@@ -22,10 +22,12 @@ describe("ui.picker.backend_opts", function()
 
 	it("lets a function replace the backend options", function()
 		local request = { title = "PRs" }
-		config.options.ui.picker_opts = {
-			snacks = function(opts, req)
-				return { title = opts.title .. " " .. req.title, layout = "ivy" }
-			end,
+		config.options.ui.picker = {
+			opts = {
+				snacks = function(opts, req)
+					return { title = opts.title .. " " .. req.title, layout = "ivy" }
+				end,
+			},
 		}
 
 		local opts = picker.backend_opts("snacks", { title = "Review", layout = { layout = { width = 0.8 } } }, request)
@@ -34,7 +36,7 @@ describe("ui.picker.backend_opts", function()
 	end)
 
 	it("only applies options for the given backend", function()
-		config.options.ui.picker_opts = { ["fzf-lua"] = { winopts = { row = 1 } } }
+		config.options.ui.picker = { opts = { ["fzf-lua"] = { winopts = { row = 1 } } } }
 
 		assert.are.same({ title = "PRs" }, picker.backend_opts("snacks", { title = "PRs" }, {}))
 	end)

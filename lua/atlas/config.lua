@@ -186,10 +186,15 @@
 ---@field layout? fun(buf: integer, win: integer, ctx: AtlasStatuslineContext): AtlasStatuslineLayout|nil
 ---@field show_hints? boolean
 
+---@alias AtlasPickerBackendOpts table|fun(opts: table, request: AtlasPickerRequest): table|nil
+
+---@class AtlasUIPickerConfig
+---@field backend AtlasPickerName|nil
+---@field opts { snacks: AtlasPickerBackendOpts|nil, ["fzf-lua"]: AtlasPickerBackendOpts|nil }|nil Extra options merged into what Atlas passes to the picker backend
+
 ---@class AtlasUIConfig
 ---@field statusline AtlasUIStatuslineConfig|nil
----@field picker AtlasPickerName|nil
----@field picker_opts { snacks: table|fun(opts: table, request: AtlasPickerRequest): table|nil, ["fzf-lua"]: table|fun(opts: table, request: AtlasPickerRequest): table|nil }|nil Extra options merged into what Atlas passes to the picker backend
+---@field picker AtlasUIPickerConfig|nil
 
 ---@class AtlasBufferConfig
 ---@field listed boolean|nil Make the main Atlas dashboard a listed buffer (default: false)
@@ -214,8 +219,10 @@ local defaults = {
 			layout = nil,
 			show_hints = false,
 		},
-		picker = "auto",
-		picker_opts = {},
+		picker = {
+			backend = "auto",
+			opts = {},
+		},
 	},
 	buffer = {
 		listed = false,
@@ -541,6 +548,13 @@ function M.setup(opts)
 	if listed ~= nil and vim.tbl_get(resolved, "buffer", "listed") == nil then
 		M.options.buffer.listed = listed
 		require("atlas.core.notify").warn("ui.listed_buffer moved to buffer.listed")
+	end
+
+	--TODO: Remove at some point. ui.picker used to be just the backend name.
+	local picker = vim.tbl_get(resolved, "ui", "picker")
+	if type(picker) == "string" then
+		M.options.ui.picker = { backend = picker, opts = {} }
+		require("atlas.core.notify").warn("ui.picker moved to ui.picker.backend")
 	end
 
 	if M.options.ui.statusline.enable ~= false then
