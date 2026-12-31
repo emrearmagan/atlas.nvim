@@ -112,9 +112,10 @@ describe("Linear client", function()
 
 		assert.is_nil(err)
 		assert.equal("https://uploads.linear.app/asset", url)
-		for _, field in ipairs({ '"contentType":"image/png"', '"filename":"shot.PNG"', '"size":68' }) do
-			assert.truthy(calls[1].body:find(field, 1, true))
-		end
+		assert.same(
+			{ contentType = "image/png", filename = "shot.PNG", size = 68 },
+			vim.json.decode(calls[1].body).variables
+		)
 		assert.equal("PUT", calls[2].method)
 		assert.equal("https://storage.example/signed", calls[2].url)
 		assert.equal("image/png", calls[2].headers["Content-Type"])
