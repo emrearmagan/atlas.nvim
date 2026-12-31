@@ -11,5 +11,10 @@
 
 ---@type AtlasMcpTool[]
 local tools = {}
+for _, group in ipairs({
+	require("atlas.mcp.tools.notes"),
+}) do
+	vim.list_extend(tools, group)
+end
 
 return tools

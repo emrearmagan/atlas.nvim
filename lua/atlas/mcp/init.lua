@@ -2,7 +2,10 @@ local M = {}
 
 local VERSIONS = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" }
 
-local INSTRUCTIONS = "Atlas connects the user's GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo, and Jira."
+local INSTRUCTIONS = "Atlas connects the user's GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo, and Jira. "
+	.. "Atlas notes are private review notes on a pull request or branch. "
+	.. "They stay local and show up in the user's diff in Neovim, on a file or next to its lines. "
+	.. "Use the atlas_notes tools to leave review findings as notes, or to read, resolve, or clean up the user's notes."
 
 local tools = require("atlas.mcp.tools")
 
