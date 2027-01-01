@@ -306,21 +306,20 @@ local defaults = {
 	issues = {
 		with_relationships = true,
 		jira = {
-			project_config = {
-				story_points_field = "customfield_10016",
-				issue_types = {
-					epic = { icon = "", hl_group = "AtlasJiraEpic" },
-					story = { icon = "󰃀", hl_group = "AtlasTextPositive" },
-					task = { icon = "", hl_group = "AtlasLogInfo" },
-					bug = { icon = "", hl_group = "AtlasLogError" },
-					subtask = { icon = "󰩊", hl_group = "AtlasLogInfo" },
-				},
-				status_icons = {
-					new = "●",
-					indeterminate = "",
-					done = "",
-				},
+			story_points_field = "customfield_10016",
+			issue_types = {
+				epic = { icon = "", hl_group = "AtlasJiraEpic" },
+				story = { icon = "󰃀", hl_group = "AtlasTextPositive" },
+				task = { icon = "", hl_group = "AtlasLogInfo" },
+				bug = { icon = "", hl_group = "AtlasLogError" },
+				subtask = { icon = "󰩊", hl_group = "AtlasLogInfo" },
 			},
+			status_icons = {
+				new = "●",
+				indeterminate = "",
+				done = "",
+			},
+			projects = {},
 		},
 	},
 	keymaps = {

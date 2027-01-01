@@ -63,7 +63,7 @@ end
 ---@return AtlasIconStyle
 local function issue_type_icon(name)
 	local key = tostring(name or ""):lower()
-	local style = config.options.issues.jira.project_config.issue_types[key]
+	local style = config.options.issues.jira.issue_types[key]
 	if style then
 		return { icon = style.icon or icons.get("issue"), hl_group = style.hl_group or "AtlasTextMuted" }
 	end
@@ -187,7 +187,7 @@ function M.to_issue(raw, sp_field, base_url)
 end
 
 ---@param raw table
----@param fields_config AtlasJiraProjectFieldsConfig|nil
+---@param fields_config AtlasJiraCustomFieldConfig[]|nil
 ---@return JiraIssueDetails
 function M.to_issue_details(raw, fields_config)
 	local fields = json.safe_table(raw.fields)
@@ -227,15 +227,15 @@ function M.to_issue_details(raw, fields_config)
 		custom_fields = {},
 		attachments = attachments,
 	}
-	for field_id, field_config in pairs(fields_config or {}) do
-		local value = json.nilify(fields[field_id])
+	for _, field_config in ipairs(fields_config or {}) do
+		local value = json.nilify(fields[field_config.id])
 		if value ~= nil then
 			local ok, formatted = pcall(field_config.format, value)
 			if not ok then
-				logger.logerror("Jira field format failed", { field = field_id, error = formatted })
+				logger.logerror("Jira field format failed", { field = field_config.id, error = formatted })
 			elseif formatted and formatted ~= "" then
 				table.insert(details.custom_fields, {
-					name = field_config.name or field_id,
+					name = field_config.name or field_config.id,
 					formatted = formatted,
 					hl_group = field_config.hl_group,
 					display = field_config.display or "chip",
@@ -243,9 +243,6 @@ function M.to_issue_details(raw, fields_config)
 			end
 		end
 	end
-	table.sort(details.custom_fields, function(a, b)
-		return a.name < b.name
-	end)
 	return details
 end
 

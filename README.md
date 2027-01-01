@@ -895,25 +895,25 @@ issues = {
       },
     },
 
-    project_config = {
-      -- The Jira custom field ID used for story points. Defaults to "customfield_10016".
-      story_points_field = "customfield_10016",
-      -- Override issue type styles by name (lowercase).
-      issue_types = {
-        bug = { icon = "" },
-        maintenance = { icon = "", hl_group = "AtlasTextWarning" },
-        infrastructure = { icon = "󰒋", hl_group = "AtlasLogInfo" },
-      },
-      -- Icons for issue statuses and the transition picker; names override categories.
-      status_icons = {
-        new = "●",
-        indeterminate = "",
-        done = "",
-        ["In Review"] = "",
-        ["Blocked"] = "",
-      },
+    -- The Jira custom field ID used for story points. Defaults to "customfield_10016".
+    story_points_field = "customfield_10016",
+    -- Override issue type styles by name (lowercase).
+    issue_types = {
+      bug = { icon = "" },
+      maintenance = { icon = "", hl_group = "AtlasTextWarning" },
+      infrastructure = { icon = "󰒋", hl_group = "AtlasLogInfo" },
+    },
+    -- Icons for issue statuses and the transition picker; names override categories.
+    status_icons = {
+      new = "●",
+      indeterminate = "",
+      done = "",
+      ["In Review"] = "",
+      ["Blocked"] = "",
+    },
 
-      -- Fields and defaults per project; see "Project fields" below.
+    -- Fields and defaults per project; see "Project fields" below.
+    projects = {
       KAN = { ... },
     },
   },
@@ -924,12 +924,13 @@ issues = {
 
 **Project fields**
 
-Custom fields to display go under `fields` in the project's entry, keyed by Jira field ID. Replace `KAN` with your project key.
+Custom fields to display go in the project's `fields` list, in the order they show up. `id` is the Jira field ID. Replace `KAN` with your project key.
 
 ```lua
 KAN = {
   fields = {
-    customfield_10003 = {
+    {
+      id = "customfield_10003",
       name = "Approvers", -- the field's label
       format = function(value) -- what the detail panel shows
         if type(value) ~= "table" or #value == 0 then
@@ -938,7 +939,7 @@ KAN = {
         return table.concat(value, ", ")
       end,
       hl_group = "AtlasChipActive",
-      display = "chip", -- "chip" or "table"
+      display = "chip", -- "chip" or "header"
     },
   },
   -- Pre-fills new issues, with values as Jira shows them.

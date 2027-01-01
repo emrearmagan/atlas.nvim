@@ -33,7 +33,7 @@ end
 
 M.jira = {
 	column_icon = function(status)
-		local status_icons = config.options.issues.jira.project_config.status_icons
+		local status_icons = config.options.issues.jira.status_icons or {}
 		return status_icons[status.name] or status_icons[status.category] or icons.get("fallback")
 	end,
 	card = function(issue, width)

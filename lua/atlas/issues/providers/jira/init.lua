@@ -17,7 +17,7 @@
 ---@field name string
 ---@field formatted string
 ---@field hl_group string|nil
----@field display "chip"|"table"
+---@field display "chip"|"header"
 
 ---@class JiraFieldValue
 ---@field label string

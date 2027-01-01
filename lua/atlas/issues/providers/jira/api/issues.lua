@@ -27,15 +27,12 @@ local function search_fields(story_points_field)
 	}
 end
 
----@param fields_config AtlasJiraProjectFieldsConfig
+---@param fields_config AtlasJiraCustomFieldConfig[]
 ---@return string[]
 local function custom_field_ids(fields_config)
-	local ids = {}
-	for field_id in pairs(fields_config) do
-		table.insert(ids, field_id)
-	end
-	table.sort(ids)
-	return ids
+	return vim.tbl_map(function(field)
+		return field.id
+	end, fields_config)
 end
 
 ---@param extra_fields string[]
@@ -72,7 +69,7 @@ function M.search_issues(jql, on_done, opts)
 		end
 	end
 
-	local story_points_field = config.options.issues.jira.project_config.story_points_field
+	local story_points_field = config.options.issues.jira.story_points_field
 	local data = {
 		jql = jql,
 		fields = search_fields(story_points_field),
@@ -138,7 +135,7 @@ function M.fetch_issue(ref, opts, callback)
 	end
 
 	local project_key = issue_key:match("^([^-]+)-")
-	local configured = (config.options.issues.jira.project_config[project_key] or {}).fields or {}
+	local configured = (config.options.issues.jira.projects[project_key] or {}).fields or {}
 	local extra_fields = custom_field_ids(configured)
 	local endpoint = string.format("/issue/%s?fields=%s", issue_key, table.concat(detail_fields(extra_fields), ","))
 
@@ -179,7 +176,7 @@ function M.fetch_by_refs(refs, opts, on_done)
 		end
 	end
 
-	local story_points_field = config.options.issues.jira.project_config.story_points_field
+	local story_points_field = config.options.issues.jira.story_points_field
 	local fields = search_fields(story_points_field)
 	local endpoint = "/issue/bulkfetch"
 	local data = { issueIdsOrKeys = keys, fields = fields }

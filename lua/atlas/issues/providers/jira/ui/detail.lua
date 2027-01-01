@@ -9,11 +9,11 @@ local helper = require("atlas.issues.ui.presentation")
 local spinner = require("atlas.ui.components.spinner")
 
 ---@param issue JiraIssue
----@param display "chip"|"table"
+---@param display "chip"|"header"
 ---@return boolean
 local function has_fields(issue, display)
 	local project_key = issue.project and issue.project.key or issue.key:match("^([^-]+)-")
-	for _, field in pairs((config.options.issues.jira.project_config[project_key] or {}).fields or {}) do
+	for _, field in pairs((config.options.issues.jira.projects[project_key] or {}).fields or {}) do
 		if (field.display or "chip") == display then
 			return true
 		end
@@ -56,7 +56,7 @@ function M.header_fields(issue, details, loading)
 	}
 
 	if loading then
-		if has_fields(issue, "table") then
+		if has_fields(issue, "header") then
 			table.insert(fields, {
 				label = "Fields",
 				value = spinner.with_text("Loading..."),
@@ -66,7 +66,7 @@ function M.header_fields(issue, details, loading)
 	elseif details then
 		---@cast details JiraIssueDetails
 		for _, field in ipairs(details.custom_fields) do
-			if field.display == "table" then
+			if field.display == "header" then
 				table.insert(fields, {
 					label = field.name,
 					value = field.formatted,

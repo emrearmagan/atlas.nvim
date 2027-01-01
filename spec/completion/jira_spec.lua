@@ -25,7 +25,7 @@ describe("Jira completion", function()
 			providers = { jira = { base_url = "https://jira.example/jira", token = "token" } },
 			issues = {
 				jira = {
-					project_config = { status_icons = { ["To Do"] = "todo", new = "new", done = "done" } },
+					status_icons = { ["To Do"] = "todo", new = "new", done = "done" },
 				},
 			},
 		}

@@ -17,7 +17,7 @@ function M.get_transitions(issue_key, callback)
 		end
 
 		local icons = require("atlas.ui.shared.icons")
-		local status_icons = require("atlas.config").options.issues.jira.project_config.status_icons
+		local status_icons = require("atlas.config").options.issues.jira.status_icons or {}
 
 		---@type IssueTransition[]
 		local transitions = {}

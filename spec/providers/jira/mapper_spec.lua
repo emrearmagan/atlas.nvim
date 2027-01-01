@@ -25,6 +25,7 @@ describe("Jira issue mapping", function()
 		raw.fields.description = { type = "doc", version = 1, content = {} }
 		raw.fields.labels = { "backend" }
 		raw.fields.customfield_10038 = { value = "Platform" }
+		raw.fields.customfield_10003 = { "Ada" }
 		raw.fields.attachment = {
 			{
 				id = "10000",
@@ -37,11 +38,20 @@ describe("Jira issue mapping", function()
 		}
 
 		local details = mapper.to_issue_details(raw, {
-			customfield_10038 = {
+			{
+				id = "customfield_10038",
 				name = "Team",
 				format = function(value)
 					return value.value
 				end,
+			},
+			{
+				id = "customfield_10003",
+				name = "Approvers",
+				format = function(value)
+					return table.concat(value, ", ")
+				end,
+				display = "header",
 			},
 		})
 
@@ -62,6 +72,11 @@ describe("Jira issue mapping", function()
 				name = "Team",
 				formatted = "Platform",
 				display = "chip",
+			},
+			{
+				name = "Approvers",
+				formatted = "Ada",
+				display = "header",
 			},
 		}, details.custom_fields)
 	end)

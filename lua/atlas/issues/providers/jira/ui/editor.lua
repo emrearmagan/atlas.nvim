@@ -653,7 +653,7 @@ local function open_editor(project_key, issue, details, on_done)
 		reporter = reporter,
 		issue_type = issue_type,
 		fields = {},
-		defaults = (config.options.issues.jira.project_config[project_key] or {}).defaults or {},
+		defaults = (config.options.issues.jira.projects[project_key] or {}).defaults or {},
 		raw_description = details and details.raw_description,
 		initial = {
 			title = vim.trim(details and details.title or ""),
