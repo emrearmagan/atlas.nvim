@@ -282,6 +282,15 @@ function M.show_details()
 	})
 end
 
+---@return AtlasKeymapActionId[]
+function M.hints()
+	return {
+		"ui.select",
+		"pulls.open_diff",
+		"ui.open_actions",
+	}
+end
+
 ---@return boolean
 function M.is_loading()
 	if state.commits == "loading" then

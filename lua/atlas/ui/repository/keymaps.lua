@@ -79,8 +79,6 @@ function M.hints(session, buf)
 		"ui.select",
 		"pulls.open_diff",
 		"ui.open_actions",
-		"ui.open_in_browser",
-		"ui.next_panel_tab",
 	}
 end
 

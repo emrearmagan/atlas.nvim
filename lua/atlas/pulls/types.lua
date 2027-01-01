@@ -267,6 +267,7 @@
 ---@field open (fun(pr: PullRequest, entry: table): boolean|nil)|nil
 ---@field open_in_browser (fun(pr: PullRequest, entry: table): boolean|nil)|nil
 ---@field show_details (fun(pr: PullRequest, entry: table|nil))|nil
+---@field hints (fun(): AtlasKeymapActionId[])|nil
 
 ---@class PullsDetailTab
 ---@field key string
