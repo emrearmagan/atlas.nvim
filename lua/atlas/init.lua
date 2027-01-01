@@ -20,6 +20,7 @@ vim.api.nvim_create_autocmd("User", {
 function M.setup(opts)
 	config.setup(opts)
 	highlights.setup()
+	require("atlas.integrations").setup()
 
 	vim.api.nvim_create_autocmd("ColorScheme", {
 		group = vim.api.nvim_create_augroup("AtlasHighlights", { clear = true }),
