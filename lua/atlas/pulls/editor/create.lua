@@ -20,6 +20,7 @@ local utils = require("atlas.ui.shared.utils")
 ---@field head_repository AtlasTarget|nil
 ---@field head_remote string
 ---@field head string
+---@field has_upstream boolean
 ---@field base_remote string
 ---@field base string
 ---@field completion_context AtlasCompletionContext|nil
@@ -325,7 +326,13 @@ local function submit(state, editor)
 	editor.statusline:notify("loading", "Pushing " .. state.head .. " to " .. state.head_remote .. "...")
 	console.clear()
 	state.requests.run(function(callback)
-		return git.push_branch(state.repo_root, state.head, state.head_remote, callback)
+		return git.push_branch(
+			state.repo_root,
+			state.head,
+			state.head_remote,
+			callback,
+			{ set_upstream = not state.has_upstream }
+		)
 	end, function(ok, err)
 		if not ok then
 			done(nil, err)
@@ -562,6 +569,7 @@ function M.open()
 							head_repository = head_remote.target,
 							head_remote = head_remote.name,
 							head = values.head,
+							has_upstream = branch_remotes.merge ~= nil,
 							base_remote = base_remote.name,
 							base = default_base,
 							draft = false,
