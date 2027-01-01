@@ -931,6 +931,7 @@ KAN = {
     {
       id = "customfield_10003",
       name = "Approvers", -- optional, Jira's field name by default
+      ---@param field JiraField
       format = function(field) -- optional, field.value.label by default
         if #field.raw == 0 then
           return nil -- nil hides the field
@@ -938,7 +939,7 @@ KAN = {
         return #field.raw .. " approvers" -- field.raw is Jira's value
       end,
       hl_group = "AtlasChipActive", -- chips and header only
-      display = "chip", -- "chip", "header" or "section"
+      display = "chip", -- "chip", "header" or "section" (rendered as markdown)
     },
   },
   -- Pre-fills new issues, with values as Jira shows them.
@@ -954,6 +955,19 @@ KAN = {
 },
 ```
 
+```lua
+-- JiraField, what format gets:
+{
+  id = "customfield_10069",
+  name = "Acceptance criteria",
+  kind = "paragraph", -- "select", "multi_select", "date", "labels", "sprint", "text", "number" or nil
+  raw = { ... }, -- Jira's value, untouched
+  value = { -- nil when the field is empty
+    label = "- Works offline", -- the value as text, rich text as markdown. format replaces it
+  },
+}
+```
+
 To find out which custom fields your project has, expand the field names of any issue: `https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names`. `names` maps each field ID to its name, and `fields` holds each raw value (`field.raw`).
 
 If you came here to replace the browser with this plugin, here's a curl for you:
@@ -963,8 +977,6 @@ curl -s -u "you@example.com:your_jira_api_token" \
   "https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names" \
   | jq .names
 ```
-
-Once you have the ID, use `jq .fields.customfield_10003` to see `field.raw`.
 
 On Jira Server/Data Center, use `/rest/api/2/`, and with bearer auth `-H "Authorization: Bearer your_jira_api_token"`.
 
