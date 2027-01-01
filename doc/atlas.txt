@@ -817,8 +817,8 @@ show up. `id` is the Jira field ID. Replace `KAN` with your project key.
           end
           return #field.raw .. " approvers" -- field.raw is Jira's value
         end,
-        hl_group = "AtlasChipActive",
-        display = "chip", -- "chip" or "header"
+        hl_group = "AtlasChipActive", -- chips and header only
+        display = "chip", -- "chip", "header" or "section"
       },
     },
     -- Pre-fills new issues, with values as Jira shows them.

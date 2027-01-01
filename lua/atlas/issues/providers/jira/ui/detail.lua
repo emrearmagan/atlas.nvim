@@ -68,7 +68,7 @@ function M.header_fields(issue, details, loading)
 			if field.display == "header" then
 				table.insert(fields, {
 					label = field.name,
-					value = field.formatted,
+					value = field.label,
 					hl = field.hl_group or "Normal",
 				})
 			end
@@ -134,7 +134,7 @@ function M.chips(issue, details, loading)
 		for _, field in ipairs(mapper.to_shown_fields(issue.key, details.custom_fields)) do
 			if field.display == "chip" then
 				table.insert(chips, {
-					label = field.formatted,
+					label = field.label,
 					hl = field.hl_group and highlights.chip_from_group(field.hl_group) or "AtlasChipActive",
 				})
 			end

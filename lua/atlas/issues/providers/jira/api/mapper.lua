@@ -287,7 +287,7 @@ end
 
 ---@param issue_key string
 ---@param custom_fields table<string, JiraField>
----@return { name: string, formatted: string, hl_group: string|nil, display: "chip"|"header" }[]
+---@return { name: string, label: string, hl_group: string|nil, display: "chip"|"header"|"section" }[]
 function M.to_shown_fields(issue_key, custom_fields)
 	local shown = {}
 	for _, field_config in ipairs(M.project_fields(issue_key)) do
@@ -295,7 +295,7 @@ function M.to_shown_fields(issue_key, custom_fields)
 		if field and field.value then
 			table.insert(shown, {
 				name = field.name,
-				formatted = field.value.label,
+				label = field.value.label,
 				hl_group = field_config.hl_group,
 				display = field_config.display or "chip",
 			})

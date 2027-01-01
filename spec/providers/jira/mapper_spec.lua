@@ -124,8 +124,8 @@ describe("Jira issue mapping", function()
 		local details = mapper.to_issue_details(raw, config.options.issues.jira.projects.KAN.fields)
 
 		assert.same({
-			{ name = "Notes", formatted = "Hi", hl_group = "AtlasTextMuted", display = "header" },
-			{ name = "Team", formatted = "select: Platform", display = "chip" },
+			{ name = "Notes", label = "Hi", hl_group = "AtlasTextMuted", display = "header" },
+			{ name = "Team", label = "select: Platform", display = "chip" },
 		}, mapper.to_shown_fields("KAN-1", details.custom_fields))
 		assert.stub(logerror).was.called(1)
 		logerror:revert()

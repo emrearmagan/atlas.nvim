@@ -39,7 +39,7 @@
 --                 name     = "Team",
 --                 format   = function(field) return "Team " .. field.value.label end,
 --                 hl_group = "AtlasChipActive",
---                 display  = "chip", -- "chip" | "header"
+--                 display  = "chip", -- "chip" | "header" | "section"
 --               },
 --             },
 --             defaults = {
@@ -86,7 +86,7 @@
 ---@field name string|nil
 ---@field format (fun(field: JiraField): string|nil)|nil
 ---@field hl_group string|nil
----@field display "chip"|"header"|nil
+---@field display "chip"|"header"|"section"|nil
 
 ---@class AtlasJiraIssueTypeConfig
 ---@field icon string|nil

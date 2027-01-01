@@ -143,7 +143,9 @@ function M.issue(issue, details, width, opts)
 		author = details.reporter or author
 		extra[#extra + 1] = { "Priority", details.priority }
 		for _, field in ipairs(jira_mapper.to_shown_fields(issue.key, details.custom_fields)) do
-			extra[#extra + 1] = { field.name, field.formatted }
+			if field.display ~= "section" then
+				extra[#extra + 1] = { field.name, field.label }
+			end
 		end
 	end
 

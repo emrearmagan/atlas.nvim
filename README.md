@@ -775,7 +775,6 @@ pulls = {
 
 <img  alt="azure-pulls" src="https://github.com/user-attachments/assets/7ec68c57-7230-40bb-81d5-a93851fbabef" />
 
-
 </details>
 
 <a id="gitea"></a>
@@ -925,6 +924,7 @@ issues = {
 **Project fields**
 
 Custom fields to display go in the project's `fields` list, in the order they show up. `id` is the Jira field ID. Replace `KAN` with your project key.
+
 ```lua
 KAN = {
   fields = {
@@ -937,8 +937,8 @@ KAN = {
         end
         return #field.raw .. " approvers" -- field.raw is Jira's value
       end,
-      hl_group = "AtlasChipActive",
-      display = "chip", -- "chip" or "header"
+      hl_group = "AtlasChipActive", -- chips and header only
+      display = "chip", -- "chip", "header" or "section"
     },
   },
   -- Pre-fills new issues, with values as Jira shows them.
@@ -1104,7 +1104,6 @@ issues = {
 ```
 
 <img alt="azure-issues" src="https://github.com/user-attachments/assets/5c078ad6-6e13-49ed-b503-a9a0d139867b" />
-
 
 </details>
 
