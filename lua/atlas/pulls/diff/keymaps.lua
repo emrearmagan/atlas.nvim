@@ -340,16 +340,12 @@ function M.hints(viewer, buf)
 			"ui.close",
 		}
 	elseif buf == viewer.commits.buf then
-		return {
-			"pulls.open_diff",
-			"pulls.review.show_details",
-		}
+		return { "pulls.open_diff" }
 	elseif viewer.session.source.kind == "worktree" and not viewer.session.source.base then
-		return { "pulls.review.show_details" }
+		return {}
 	end
 
 	return {
-		"pulls.review.show_details",
 		"pulls.review.add_comment",
 		"pulls.review.submit_comment",
 		"pulls.review.toggle_file_reviewed",

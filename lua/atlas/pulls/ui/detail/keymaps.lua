@@ -439,13 +439,14 @@ end
 
 ---@return AtlasKeymapActionId[]
 function M.hints()
+	local tab_mod = state.tab_module(state.current_tab)
+	if tab_mod and tab_mod.hints then
+		return tab_mod.hints()
+	end
 	return {
 		"pulls.open_diff",
 		"pulls.checkout",
-		"ui.comments.add",
-		"ui.comments.reply",
 		"ui.open_actions",
-		"ui.next_panel_tab",
 	}
 end
 

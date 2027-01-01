@@ -76,6 +76,15 @@ function M.is_selectable_line(_lnum, entry)
 	return entry.comment ~= nil or entry.activity_entry ~= nil or entry.kind == "activity_gap"
 end
 
+---@return AtlasKeymapActionId[]
+function M.hints()
+	return {
+		"ui.comments.add",
+		"ui.comments.reply",
+		"ui.open_actions",
+	}
+end
+
 ---@param _issue Issue
 ---@param entry IssuesConversationLine|nil
 ---@return boolean|nil

@@ -4,6 +4,8 @@ local logger = require("atlas.core.logger")
 local providers = require("atlas.providers")
 local requests = require("atlas.core.requests")
 
+M.EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
 local function trim(value)
 	return vim.trim(value or "")
 end
@@ -251,6 +253,29 @@ function M.resolve_commit(root, revision, on_done)
 			on_done(trim(res.stdout), nil)
 		end
 	)
+end
+
+-- Like resolve_commit, but HEAD on a branch without commits yet is the empty tree, so every file shows as added.
+---@param root string
+---@param revision string
+---@param on_done fun(base: string|nil, err: string|nil)
+---@return AtlasRequestScope
+function M.resolve_base(root, revision, on_done)
+	local scope = requests.new()
+	scope.run(function(done)
+		return M.resolve_commit(root, revision, done)
+	end, function(commit, err)
+		if commit or revision ~= "HEAD" then
+			on_done(commit, err)
+			return
+		end
+		scope.run(function(done)
+			return M.run({ "symbolic-ref", "--quiet", "HEAD" }, { cwd = root }, done)
+		end, function(res)
+			on_done(res.code == 0 and M.EMPTY_TREE or nil, res.code ~= 0 and err or nil)
+		end)
+	end)
+	return scope
 end
 
 -- Commit of your files as they are on disk, uncommitted changes included.
@@ -776,16 +801,21 @@ end
 ---@param branch string
 ---@param remote string|nil
 ---@param on_done fun(ok: boolean, err: string|nil)
+---@param opts { set_upstream?: boolean }|nil
 ---@return { cancel: fun() }
-function M.push_branch(root, branch, remote, on_done)
+function M.push_branch(root, branch, remote, on_done, opts)
 	remote = remote or "origin"
-	return M.run(
-		{ "push", "--progress", "-u", remote, branch },
-		{ cwd = root, text = true, console = true },
-		function(res)
-			on_done(command_result(res, string.format("git push failed with code %d", res.code)))
-		end
-	)
+
+	local args = { "push", "--progress" }
+	if opts and opts.set_upstream then
+		table.insert(args, "-u")
+	end
+
+	vim.list_extend(args, { remote, branch })
+
+	return M.run(args, { cwd = root, text = true, console = true }, function(res)
+		on_done(command_result(res, string.format("git push failed with code %d", res.code)))
+	end)
 end
 
 return M

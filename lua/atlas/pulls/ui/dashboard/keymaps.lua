@@ -464,7 +464,6 @@ end
 function M.hints()
 	return {
 		"ui.toggle_panel",
-		"ui.show_details",
 		"pulls.open_diff",
 		"pulls.checkout",
 		"ui.open_actions",

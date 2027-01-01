@@ -464,7 +464,6 @@ end
 function M.hints()
 	return {
 		"ui.toggle_panel",
-		"ui.show_details",
 		"issues.create_issue",
 		"ui.search",
 		"ui.open_actions",

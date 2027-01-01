@@ -62,6 +62,7 @@ local function render(state)
 	view.lnum = state.cursor_row
 	vim.api.nvim_win_call(state.win, function()
 		vim.fn.winrestview(view)
+		vim.fn.winline()
 	end)
 end
 
@@ -218,6 +219,7 @@ function Commits:set_active(commits)
 			if self.active[item.hash] then
 				self.cursor_row = index + 1
 				vim.api.nvim_win_set_cursor(self.win, { self.cursor_row, 0 })
+				vim.api.nvim_win_call(self.win, vim.fn.winline)
 				break
 			end
 		end
