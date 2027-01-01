@@ -186,11 +186,145 @@ function M.to_issue(raw, sp_field, base_url)
 	}
 end
 
+---@param value any
+---@return string|nil
+local function to_text(value)
+	value = json.nilify(value)
+	if type(value) ~= "table" then
+		return json.safe_str(value)
+	elseif value.type == "doc" then
+		return adf.to_markdown(value)
+	elseif vim.islist(value) then
+		local parts = {}
+		for _, item in ipairs(value) do
+			parts[#parts + 1] = to_text(item)
+		end
+		return table.concat(parts, ", ")
+	end
+	return json.safe_str(value.displayName or value.value or value.name or value.id)
+end
+
+---@param kind string|nil
+---@param value any
+---@return JiraFieldValue|nil
+local function to_field_value(kind, value)
+	value = json.nilify(value)
+	if kind == "sprint" then
+		local open = vim.tbl_filter(function(sprint)
+			return type(sprint) == "table" and sprint.state ~= "closed"
+		end, json.safe_table(value))
+		local sprint = open[#open]
+		return sprint and { label = tostring(sprint.name), value = tonumber(sprint.id) } or nil
+	end
+
+	local label = vim.trim(to_text(value) or "")
+	if label == "" then
+		return nil
+	elseif kind == "select" then
+		value = { id = json.safe_str(value.id) }
+	elseif kind == "multi_select" then
+		value = vim.tbl_map(function(option)
+			return { id = json.safe_str(option.id) }
+		end, value)
+	end
+	return { label = label, value = value }
+end
+
+---@param id string
+---@param meta { name?: string, required?: boolean, schema?: table, allowedValues?: table }
+---@param raw any
+---@return JiraField
+function M.to_field(id, meta, raw)
+	local schema = json.safe_table(meta.schema)
+	local options = {}
+	for _, option in ipairs(json.safe_table(meta.allowedValues)) do
+		local option_id = json.safe_str(option.id)
+		if option_id then
+			table.insert(options, { id = option_id, name = json.safe_str(option.value or option.name) or option_id })
+		end
+	end
+
+	local kind = nil
+	if #options > 0 or schema.type == "option" or schema.items == "option" then
+		kind = schema.type == "array" and "multi_select" or "select"
+	elseif schema.type == "date" then
+		kind = "date"
+	elseif schema.type == "array" and schema.items == "string" then
+		kind = "labels"
+	elseif schema.custom == "com.pyxis.greenhopper.jira:gh-sprint" then
+		kind = "sprint"
+	elseif
+		schema.system == "environment"
+		or schema.custom == "com.atlassian.jira.plugin.system.customfieldtypes:textarea"
+	then
+		kind = "paragraph"
+	elseif
+		schema.custom == "com.atlassian.jira.plugin.system.customfieldtypes:textfield"
+		or schema.custom == "com.atlassian.jira.plugin.system.customfieldtypes:url"
+	then
+		kind = "text"
+	elseif schema.type == "number" then
+		kind = "number"
+	end
+
+	return {
+		id = id,
+		name = json.safe_str(meta.name) or id,
+		kind = kind,
+		required = meta.required == true,
+		options = options,
+		raw = json.nilify(raw),
+		value = to_field_value(kind, raw),
+	}
+end
+
+---@param issue_key string
+---@return AtlasJiraCustomFieldConfig[]
+function M.project_fields(issue_key)
+	local project_key = issue_key:match("^([^-]+)-")
+	return (config.options.issues.jira.projects[project_key] or {}).fields or {}
+end
+
+---@param issue_key string
+---@param custom_fields table<string, JiraField>
+---@return { name: string, formatted: string, hl_group: string|nil, display: "chip"|"header" }[]
+function M.to_shown_fields(issue_key, custom_fields)
+	local shown = {}
+	for _, field_config in ipairs(M.project_fields(issue_key)) do
+		local field = custom_fields[field_config.id]
+		if field and field.value then
+			table.insert(shown, {
+				name = field.name,
+				formatted = field.value.label,
+				hl_group = field_config.hl_group,
+				display = field_config.display or "chip",
+			})
+		end
+	end
+	return shown
+end
+
 ---@param raw table
----@param fields_config AtlasJiraCustomFieldConfig[]|nil
+---@param field_configs AtlasJiraCustomFieldConfig[]|nil
 ---@return JiraIssueDetails
-function M.to_issue_details(raw, fields_config)
+function M.to_issue_details(raw, field_configs)
 	local fields = json.safe_table(raw.fields)
+	local names = json.safe_table(raw.names)
+	local schemas = json.safe_table(raw.schema)
+	local custom_fields = {}
+	for _, field_config in ipairs(field_configs or {}) do
+		local id = field_config.id
+		local field = M.to_field(id, { name = field_config.name or names[id], schema = schemas[id] }, fields[id])
+		if field_config.format and field.raw ~= nil then
+			local ok, text = pcall(field_config.format, field)
+			if not ok then
+				logger.logerror("Jira field format failed", { field = id, error = text })
+			end
+			local label = ok and type(text) == "string" and text ~= "" and text or nil
+			field.value = label and { label = label, value = field.value and field.value.value } or nil
+		end
+		custom_fields[id] = field
+	end
 	local status = extract_status(safe_get(fields, "status"))
 	local assignee = normalize_issue_user(safe_get(fields, "assignee"))
 	local labels = {}
@@ -224,108 +358,10 @@ function M.to_issue_details(raw, fields_config)
 		milestone = nil,
 		is_subscribed = safe_get(fields, "watches", "isWatching") == true,
 		raw_description = json.nilify(fields.description),
-		custom_fields = {},
+		custom_fields = custom_fields,
 		attachments = attachments,
 	}
-	for _, field_config in ipairs(fields_config or {}) do
-		local value = json.nilify(fields[field_config.id])
-		if value ~= nil then
-			local ok, formatted = pcall(field_config.format, value)
-			if not ok then
-				logger.logerror("Jira field format failed", { field = field_config.id, error = formatted })
-			elseif formatted and formatted ~= "" then
-				table.insert(details.custom_fields, {
-					name = field_config.name or field_config.id,
-					formatted = formatted,
-					hl_group = field_config.hl_group,
-					display = field_config.display or "chip",
-				})
-			end
-		end
-	end
 	return details
-end
-
----@param option table
----@return string
-local function option_name(option)
-	return tostring(option.value or option.name or option.id)
-end
-
----@param kind string|nil
----@param value any
----@return JiraFieldValue|nil
-local function to_field_value(kind, value)
-	value = json.nilify(value)
-	if not kind or value == nil or (type(value) == "table" and next(value) == nil) then
-		return nil
-	elseif kind == "select" then
-		return { label = option_name(value), value = { id = tostring(value.id) } }
-	elseif kind == "multi_select" then
-		return {
-			label = table.concat(vim.tbl_map(option_name, value), ", "),
-			value = vim.tbl_map(function(option)
-				return { id = tostring(option.id) }
-			end, value),
-		}
-	elseif kind == "labels" then
-		return { label = table.concat(value, ", "), value = value }
-	elseif kind == "paragraph" then
-		local text = vim.trim(type(value) == "table" and adf.to_markdown(value) or tostring(value))
-		return text ~= "" and { label = text, value = value } or nil
-	elseif kind == "sprint" then
-		local open = vim.tbl_filter(function(sprint)
-			return type(sprint) == "table" and sprint.state ~= "closed"
-		end, json.safe_table(value))
-		local sprint = open[#open]
-		return sprint and { label = tostring(sprint.name), value = tonumber(sprint.id) } or nil
-	end
-	return { label = tostring(value), value = value }
-end
-
----@param raw table
----@param value any
----@return JiraMetaField
-function M.to_meta_field(raw, value)
-	local schema = json.safe_table(raw.schema)
-	local options = {}
-	for _, option in ipairs(json.safe_table(raw.allowedValues)) do
-		local id = json.safe_str(option.id)
-		if id then
-			table.insert(options, { id = id, name = json.safe_str(option.value or option.name) or id })
-		end
-	end
-
-	local kind = nil
-	if #options > 0 then
-		kind = schema.type == "array" and "multi_select" or "select"
-	elseif schema.type == "date" then
-		kind = "date"
-	elseif schema.type == "array" and schema.items == "string" then
-		kind = "labels"
-	elseif schema.custom == "com.pyxis.greenhopper.jira:gh-sprint" then
-		kind = "sprint"
-	elseif
-		schema.system == "environment"
-		or schema.custom == "com.atlassian.jira.plugin.system.customfieldtypes:textarea"
-	then
-		kind = "paragraph"
-	elseif
-		schema.custom == "com.atlassian.jira.plugin.system.customfieldtypes:textfield"
-		or schema.custom == "com.atlassian.jira.plugin.system.customfieldtypes:url"
-	then
-		kind = "text"
-	elseif schema.type == "number" then
-		kind = "number"
-	end
-
-	return {
-		name = json.safe_str(raw.name) or tostring(raw.fieldId),
-		required = raw.required == true,
-		kind = kind,
-		options = options,
-		initial = to_field_value(kind, value),
-	}
 end
 
 ---@param raw_issues table[]

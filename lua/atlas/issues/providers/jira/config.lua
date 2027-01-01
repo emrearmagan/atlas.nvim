@@ -37,7 +37,7 @@
 --               {
 --                 id       = "customfield_10038",
 --                 name     = "Team",
---                 format   = function(v) return type(v) == "table" and v.value or nil end,
+--                 format   = function(field) return "Team " .. field.value.label end,
 --                 hl_group = "AtlasChipActive",
 --                 display  = "chip", -- "chip" | "header"
 --               },
@@ -83,8 +83,8 @@
 
 ---@class AtlasJiraCustomFieldConfig
 ---@field id string Jira field ID, like "customfield_10038".
----@field name string
----@field format fun(value: any): string|nil
+---@field name string|nil
+---@field format (fun(field: JiraField): string|nil)|nil
 ---@field hl_group string|nil
 ---@field display "chip"|"header"|nil
 

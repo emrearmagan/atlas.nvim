@@ -13,7 +13,17 @@ local requests = require("atlas.core.requests")
 local icons = require("atlas.ui.shared.icons")
 local presentation = require("atlas.issues.ui.presentation")
 local field_input = require("atlas.issues.providers.jira.ui.field_input")
+local fields_api = require("atlas.issues.providers.jira.api.fields")
 local adf = require("atlas.formats.adf.from_markdown")
+
+local BUILTIN_FIELDS = {
+	summary = true,
+	description = true,
+	issuetype = true,
+	project = true,
+	assignee = true,
+	reporter = true,
+}
 
 ---@class JiraIssueEditorResult
 ---@field key string
@@ -33,14 +43,12 @@ local adf = require("atlas.formats.adf.from_markdown")
 ---@field assignee AtlasUser|nil
 ---@field reporter AtlasUser|nil
 ---@field issue_type IssueType|nil
----@field fields table<string, JiraFieldValue>
----@field meta_fields table<string, JiraMetaField>|nil
----@field sprints { id: string, name: string }[]|nil
+---@field fields table<string, JiraField>|nil
 ---@field defaults AtlasJiraProjectDefaultsConfig
 ---@field raw_description table|string|nil
 ---@field initial JiraIssueEditorValues
 ---@field requests AtlasRequestScope
----@field loading { assignee?: boolean, reporter?: boolean, type?: boolean, fields?: boolean, sprints?: boolean }
+---@field loading { assignee?: boolean, reporter?: boolean, type?: boolean, fields?: boolean }
 ---@field submitting boolean
 
 ---@param state JiraIssueEditorState
@@ -54,7 +62,9 @@ local function values(state, editor)
 		assignee = state.assignee and state.assignee.id or false,
 		reporter = state.reporter and state.reporter.id or false,
 		issue_type = state.issue_type and state.issue_type.id or false,
-		fields = state.fields,
+		fields = vim.tbl_map(function(field)
+			return field.value
+		end, state.fields or {}),
 	}
 end
 
@@ -153,83 +163,50 @@ end
 
 ---@param state JiraIssueEditorState
 ---@param editor AtlasForm
----@param fields table<string, JiraMetaField>|nil
----@param err string|nil
 ---@param on_loaded (fun())|nil
-local function apply_fields(state, editor, fields, err, on_loaded)
-	state.loading.fields = nil
-	if fields then
-		local handled = {
-			summary = true,
-			description = true,
-			issuetype = true,
-			project = true,
-			assignee = true,
-			reporter = true,
-		}
-		state.meta_fields = {}
-		for field_id, field in pairs(fields) do
-			if field.kind and not handled[field_id] then
-				state.meta_fields[field_id] = field
-				state.fields[field_id] = field.initial
-			end
-		end
-		state.initial.fields = vim.tbl_extend("force", {}, state.fields)
-	end
-	render_loading(state, editor)
-
-	if state.submitting then
-		return
-	elseif not fields then
-		editor.statusline:notify("error", err or "Unable to load fields")
-	elseif on_loaded then
-		on_loaded()
-	end
-end
-
----@param state JiraIssueEditorState
----@param editor AtlasForm
----@param on_loaded (fun())|nil
-local function load_create_fields(state, editor, on_loaded)
-	local issue_type = assert(state.issue_type)
+local function load_fields(state, editor, on_loaded)
+	local issue_type = state.issue_type
 	state.loading.fields = true
 	editor.statusline:notify("loading", "Loading fields...")
 	form.render_meta(editor)
 
 	state.requests.run(function(done)
-		return issues.get_create_fields(state.project_key, issue_type.id, done)
+		if state.issue then
+			return fields_api.get_edit_fields(state.project_key, state.issue.key, done)
+		end
+		return fields_api.get_create_fields(state.project_key, assert(issue_type).id, done)
 	end, function(fields, err)
-		if state.issue_type ~= issue_type then
+		if not state.issue and state.issue_type ~= issue_type then
 			return
 		end
 
-		for field_id, value in pairs(state.defaults.fields or {}) do
-			local field = fields and fields[field_id]
-			if field and field.kind then
-				local initial = field_input.from_config(field, value)
-				if not initial then
-					notify.warn("Invalid default for " .. field.name)
+		state.loading.fields = nil
+		if fields then
+			local defaults = not state.issue and state.defaults.fields or {}
+			state.fields = {}
+			state.initial.fields = {}
+			for field_id, field in pairs(fields) do
+				if field.kind and not BUILTIN_FIELDS[field_id] then
+					local default = defaults[field_id]
+					local value = default ~= nil and field_input.parse(field, default) or nil
+					if default ~= nil and not value then
+						notify.warn("Invalid default for " .. field.name)
+					end
+					field.value = value or field.value
+					state.fields[field_id] = field
+					state.initial.fields[field_id] = field.value
 				end
-				field.initial = initial or field.initial
 			end
 		end
-		apply_fields(state, editor, fields, err, on_loaded)
-	end)
-end
+		render_loading(state, editor)
 
----@param state JiraIssueEditorState
----@param editor AtlasForm
----@param on_loaded (fun())|nil
-local function load_edit_fields(state, editor, on_loaded)
-	local issue = assert(state.issue)
-	state.loading.fields = true
-	editor.statusline:notify("loading", "Loading fields...")
-	form.render_meta(editor)
-
-	state.requests.run(function(done)
-		return issues.get_edit_fields(issue.key, done)
-	end, function(fields, err)
-		apply_fields(state, editor, fields, err, on_loaded)
+		if state.submitting then
+			return
+		elseif not fields then
+			editor.statusline:notify("error", err or "Unable to load fields")
+		elseif on_loaded then
+			on_loaded()
+		end
 	end)
 end
 
@@ -281,9 +258,8 @@ local function select_issue_type(state, editor, on_selected)
 					if state.issue then
 						form.render_meta(editor)
 					else
-						state.fields = {}
-						state.meta_fields = nil
-						load_create_fields(state, editor, on_selected)
+						state.fields = nil
+						load_fields(state, editor, on_selected)
 					end
 				end
 			end,
@@ -313,7 +289,7 @@ local function load_default_type(state, editor)
 		if state.submitting then
 			return
 		elseif state.issue_type then
-			load_create_fields(state, editor)
+			load_fields(state, editor)
 		else
 			editor.statusline:notify("error", err or ("Unknown issue type " .. state.defaults.issue_type))
 		end
@@ -341,79 +317,34 @@ end
 
 ---@param state JiraIssueEditorState
 ---@param editor AtlasForm
----@param on_loaded fun()
-local function load_sprints(state, editor, on_loaded)
-	state.loading.sprints = true
-	editor.statusline:notify("loading", "Loading sprints...")
-	form.render_meta(editor)
-
-	state.requests.run(function(done)
-		return issues.get_sprints(state.project_key, done)
-	end, function(sprints, err)
-		state.loading.sprints = nil
-		state.sprints = sprints
-		render_loading(state, editor)
-
-		if state.submitting then
-			return
-		elseif not sprints then
-			editor.statusline:notify("error", err or "Unable to load sprints")
-		else
-			on_loaded()
-		end
-	end)
-end
-
----@param state JiraIssueEditorState
----@param editor AtlasForm
----@param field_id string
----@param field JiraMetaField
-local function edit_field(state, editor, field_id, field)
-	if field.kind == "sprint" and not state.sprints then
-		load_sprints(state, editor, function()
-			edit_field(state, editor, field_id, field)
-		end)
-		return
-	elseif field.kind == "sprint" then
-		field.options = state.sprints
-	end
-
-	field_input.edit(field_id, field, state.fields[field_id], function(value)
-		if not editor.closed and not state.submitting then
-			state.fields[field_id] = value
-			form.render_meta(editor)
-		end
-	end, function(err)
-		editor.statusline:notify("error", err)
-	end)
-end
-
----@param state JiraIssueEditorState
----@param editor AtlasForm
 local function select_field(state, editor)
-	if state.submitting or state.loading.fields or state.loading.sprints then
+	if state.submitting or state.loading.fields then
 		return
 	elseif not state.issue_type then
 		select_issue_type(state, editor, function()
 			select_field(state, editor)
 		end)
 		return
-	elseif not state.meta_fields and state.issue then
-		load_edit_fields(state, editor, function()
-			select_field(state, editor)
-		end)
-		return
-	elseif not state.meta_fields then
-		load_create_fields(state, editor, function()
+	elseif not state.fields then
+		load_fields(state, editor, function()
 			select_field(state, editor)
 		end)
 		return
 	end
 
-	field_input.select(state.meta_fields, state.fields, function(field_id, field)
-		if not editor.closed and not state.submitting then
-			edit_field(state, editor, field_id, field)
+	field_input.select(state.fields, function(field)
+		if editor.closed or state.submitting then
+			return
 		end
+
+		field_input.edit(field, function(value)
+			if not editor.closed and not state.submitting then
+				field.value = value
+				form.render_meta(editor)
+			end
+		end, function(err)
+			editor.statusline:notify("error", err)
+		end)
 	end)
 end
 
@@ -457,28 +388,14 @@ local function render_meta(state)
 		},
 	}
 
-	local fields = {}
-	for field_id, field in pairs(state.meta_fields or {}) do
-		local current = state.fields[field_id]
-		if current or field.required then
-			local value, hl = field_input.display(field_id, field, current)
-			table.insert(fields, { name = field.name, required = field.required, value = value, hl = hl })
-		end
-	end
-	table.sort(fields, function(a, b)
-		if a.required ~= b.required then
-			return a.required
-		end
-		return a.name < b.name
-	end)
+	local fields = vim.tbl_filter(function(field)
+		return field.value ~= nil or field.required
+	end, field_input.sorted(state.fields or {}))
 	for i = 1, #fields, 2 do
 		local row = {}
 		for _, field in ipairs({ fields[i], fields[i + 1] }) do
-			table.insert(row, {
-				key = field.name .. (field.required and "*" or "") .. ":",
-				value = field.value,
-				hl = field.hl,
-			})
+			local value, hl = field_input.display(field)
+			table.insert(row, { key = field_input.label(field) .. ":", value = value, hl = hl })
 		end
 		table.insert(rows, row)
 	end
@@ -488,46 +405,24 @@ end
 ---@param state JiraIssueEditorState
 ---@param current JiraIssueEditorValues
 ---@return table
-local function create_payload(state, current)
+local function payload(state, current)
 	local user_key = service.is_server() and "name" or "accountId"
 	local fields = {
-		project = { key = state.project_key },
+		project = not state.issue and { key = state.project_key } or nil,
 		summary = current.title,
 		description = description(state, current.body),
 		issuetype = { id = current.issue_type },
 	}
-	if current.assignee ~= state.initial.assignee then
-		fields.assignee = current.assignee and { [user_key] = current.assignee } or vim.NIL
+	for _, key in ipairs({ "assignee", "reporter" }) do
+		if current[key] ~= state.initial[key] then
+			fields[key] = current[key] and { [user_key] = current[key] } or vim.NIL
+		end
 	end
-	if current.reporter ~= state.initial.reporter then
-		fields.reporter = current.reporter and { [user_key] = current.reporter } or vim.NIL
-	end
-	for field_id, field in pairs(state.fields) do
-		fields[field_id] = field.value
-	end
-	return fields
-end
 
----@param state JiraIssueEditorState
----@param current JiraIssueEditorValues
----@return table
-local function update_payload(state, current)
-	local user_key = service.is_server() and "name" or "accountId"
-	local fields = {
-		summary = current.title,
-		description = description(state, current.body),
-		issuetype = { id = current.issue_type },
-	}
-	if current.assignee ~= state.initial.assignee then
-		fields.assignee = current.assignee and { [user_key] = current.assignee } or vim.NIL
-	end
-	if current.reporter ~= state.initial.reporter then
-		fields.reporter = current.reporter and { [user_key] = current.reporter } or vim.NIL
-	end
-	for field_id in pairs(state.meta_fields or {}) do
-		local field = state.fields[field_id]
-		if not vim.deep_equal(field, state.initial.fields[field_id]) then
-			fields[field_id] = field and field.value or vim.NIL
+	local initial = state.issue and state.initial.fields or {}
+	for field_id, field in pairs(state.fields or {}) do
+		if not vim.deep_equal(field.value, initial[field_id]) then
+			fields[field_id] = field.value and field.value.value or vim.NIL
 		end
 	end
 	return fields
@@ -594,13 +489,13 @@ local function submit(state, editor)
 	end
 
 	if state.issue then
-		issues.update_issue(state.issue.key, update_payload(state, current), function(ok, err)
+		issues.update_issue(state.issue.key, payload(state, current), function(ok, err)
 			done(ok and { key = state.issue.key } or nil, err)
 		end)
 		return
 	end
 
-	issues.create_issue(create_payload(state, current), done)
+	issues.create_issue(payload(state, current), done)
 end
 
 ---@param state JiraIssueEditorState
@@ -652,7 +547,6 @@ local function open_editor(project_key, issue, details, on_done)
 		assignee = assignee,
 		reporter = reporter,
 		issue_type = issue_type,
-		fields = {},
 		defaults = (config.options.issues.jira.projects[project_key] or {}).defaults or {},
 		raw_description = details and details.raw_description,
 		initial = {
@@ -730,7 +624,7 @@ local function open_editor(project_key, issue, details, on_done)
 	})
 
 	if issue then
-		load_edit_fields(state, editor)
+		load_fields(state, editor)
 	else
 		load_reporter(state, editor)
 	end

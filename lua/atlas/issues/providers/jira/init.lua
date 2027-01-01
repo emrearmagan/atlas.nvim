@@ -13,22 +13,18 @@
 ---@class JiraIssueStatus : IssueStatus
 ---@field category string|nil
 
----@class JiraIssueCustomField
----@field name string
----@field formatted string
----@field hl_group string|nil
----@field display "chip"|"header"
-
 ---@class JiraFieldValue
 ---@field label string
 ---@field value any
 
----@class JiraMetaField
+---@class JiraField
+---@field id string
 ---@field name string
----@field required boolean
 ---@field kind "select"|"multi_select"|"sprint"|"text"|"paragraph"|"number"|"date"|"labels"|nil
+---@field required boolean
 ---@field options { id: string, name: string }[]
----@field initial JiraFieldValue|nil
+---@field raw any
+---@field value JiraFieldValue|nil
 
 ---@class JiraIssueAttachment
 ---@field id string
@@ -45,7 +41,7 @@
 ---@field priority string|nil
 ---@field reporter AtlasUser|nil
 ---@field raw_description table|string|nil
----@field custom_fields JiraIssueCustomField[]
+---@field custom_fields table<string, JiraField>
 ---@field attachments JiraIssueAttachment[]
 
 local comments_api = require("atlas.issues.providers.jira.api.comments")

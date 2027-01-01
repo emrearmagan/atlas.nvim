@@ -925,18 +925,17 @@ issues = {
 **Project fields**
 
 Custom fields to display go in the project's `fields` list, in the order they show up. `id` is the Jira field ID. Replace `KAN` with your project key.
-
 ```lua
 KAN = {
   fields = {
     {
       id = "customfield_10003",
-      name = "Approvers", -- the field's label
-      format = function(value) -- what the detail panel shows
-        if type(value) ~= "table" or #value == 0 then
+      name = "Approvers", -- optional, Jira's field name by default
+      format = function(field) -- optional, field.value.label by default
+        if #field.raw == 0 then
           return nil -- nil hides the field
         end
-        return table.concat(value, ", ")
+        return #field.raw .. " approvers" -- field.raw is Jira's value
       end,
       hl_group = "AtlasChipActive",
       display = "chip", -- "chip" or "header"
@@ -955,7 +954,7 @@ KAN = {
 },
 ```
 
-To find out which custom fields your project has, expand the field names of any issue: `https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names`. `names` maps each field ID to its name, and `fields` holds the value `format` receives.
+To find out which custom fields your project has, expand the field names of any issue: `https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names`. `names` maps each field ID to its name, and `fields` holds each raw value (`field.raw`).
 
 If you came here to replace the browser with this plugin, here's a curl for you:
 
@@ -965,7 +964,7 @@ curl -s -u "you@example.com:your_jira_api_token" \
   | jq .names
 ```
 
-Once you have the ID, use `jq .fields.customfield_10003` to see the value `format` receives.
+Once you have the ID, use `jq .fields.customfield_10003` to see `field.raw`.
 
 On Jira Server/Data Center, use `/rest/api/2/`, and with bearer auth `-H "Authorization: Bearer your_jira_api_token"`.
 

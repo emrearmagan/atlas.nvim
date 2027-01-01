@@ -1,18 +1,60 @@
 local M = {}
 
+local from_markdown = require("atlas.formats.adf.from_markdown")
 local picker = require("atlas.ui.picker")
 local popup_editor = require("atlas.ui.popups.editor")
 local icons = require("atlas.ui.shared.icons")
 local utils = require("atlas.ui.shared.utils")
 local service = require("atlas.providers.jira.client")
-local adf = require("atlas.formats.adf.from_markdown")
 
----@param field_id string
----@param field JiraMetaField
----@param current JiraFieldValue|nil
+---@param field JiraField
+---@return string
+function M.label(field)
+	return field.name .. (field.required and "*" or "")
+end
+
+---@param field JiraField
+---@param input any
+---@return JiraFieldValue|nil
+function M.parse(field, input)
+	local list = type(input) == "table" and input or { input }
+	if field.kind == "select" or field.kind == "multi_select" then
+		local names, ids = {}, {}
+		for _, name in ipairs(list) do
+			for _, option in ipairs(field.options) do
+				if option.name:lower() == tostring(name):lower() then
+					table.insert(names, option.name)
+					table.insert(ids, { id = option.id })
+				end
+			end
+		end
+
+		if #ids == 0 or #ids ~= #list or (field.kind == "select" and #ids > 1) then
+			return nil
+		end
+		return { label = table.concat(names, ", "), value = field.kind == "select" and ids[1] or ids }
+	elseif field.kind == "labels" then
+		return #list > 0 and { label = table.concat(list, ", "), value = list } or nil
+	elseif field.kind == "number" then
+		local number = tonumber(input)
+		return number and { label = tostring(number), value = number } or nil
+	elseif field.kind == "date" then
+		local date = tostring(input)
+		return date:match("^%d%d%d%d%-%d%d%-%d%d$") and { label = date, value = date } or nil
+	elseif field.kind == "paragraph" then
+		local text = tostring(input)
+		return { label = text, value = service.is_server() and text or from_markdown.to_adf(text) }
+	elseif field.kind == "sprint" then
+		return nil
+	end
+	return { label = tostring(input), value = input }
+end
+
+---@param field JiraField
 ---@return string, string|nil
-function M.display(field_id, field, current)
-	if current and field_id == "priority" then
+function M.display(field)
+	local current = field.value
+	if current and field.id == "priority" then
 		local icon, hl = icons.get(current.label, "priority")
 		return icon .. " " .. current.label, hl
 	elseif current and field.kind == "paragraph" then
@@ -24,19 +66,18 @@ function M.display(field_id, field, current)
 	return "None", field.required and "AtlasTextWarning" or "AtlasTextMuted"
 end
 
----@param field_id string
----@param field JiraMetaField
----@param current JiraFieldValue|nil
+---@param field JiraField
 ---@param on_set fun(value: JiraFieldValue|nil)
 ---@param on_error fun(err: string)
-function M.edit(field_id, field, current, on_set, on_error)
-	if field.kind == "select" then
+function M.edit(field, on_set, on_error)
+	local current = field.value
+	if field.kind == "select" or field.kind == "sprint" then
 		local none = { id = "", name = "None" }
 		picker.select({
 			title = field.name,
 			items = vim.list_extend({ none }, field.options),
 			format_item = function(option)
-				if field_id ~= "priority" or option == none then
+				if field.id ~= "priority" or option == none then
 					return option.name
 				end
 				local icon, hl = icons.get(option.name, "priority")
@@ -46,23 +87,8 @@ function M.edit(field_id, field, current, on_set, on_error)
 				if option == none then
 					on_set(nil)
 				elseif option then
-					on_set({ label = option.name, value = { id = option.id } })
-				end
-			end,
-		})
-	elseif field.kind == "sprint" then
-		local none = { id = "", name = "None" }
-		picker.select({
-			title = field.name,
-			items = vim.list_extend({ none }, field.options),
-			format_item = function(option)
-				return option.name
-			end,
-			on_select = function(option)
-				if option == none then
-					on_set(nil)
-				elseif option then
-					on_set({ label = option.name, value = tonumber(option.id) })
+					local value = field.kind == "sprint" and tonumber(option.id) or { id = option.id }
+					on_set({ label = option.name, value = value })
 				end
 			end,
 		})
@@ -95,18 +121,14 @@ function M.edit(field_id, field, current, on_set, on_error)
 		})
 	elseif field.kind == "paragraph" then
 		popup_editor.open({
-			key = "jira-field-" .. field_id,
+			key = "jira-field-" .. field.id,
 			title = " " .. field.name .. " ",
 			initial_text = current and current.label,
 			width_ratio = 0.7,
 			height_ratio = 0.5,
 			on_save = function(text)
 				text = vim.trim(text)
-				if text == "" then
-					on_set(nil)
-				else
-					on_set({ label = text, value = service.is_server() and text or adf.to_adf(text) })
-				end
+				on_set(text ~= "" and M.parse(field, text) or nil)
 			end,
 		})
 	else
@@ -117,84 +139,53 @@ function M.edit(field_id, field, current, on_set, on_error)
 				return
 			elseif input == "" then
 				on_set(nil)
-			elseif field.kind == "labels" then
-				local labels = vim.split(input, "[,%s]+", { trimempty = true })
-				on_set(#labels > 0 and { label = table.concat(labels, ", "), value = labels } or nil)
-			elseif
-				(field.kind == "date" and not input:match("^%d%d%d%d%-%d%d%-%d%d$"))
-				or (field.kind == "number" and not tonumber(input))
-			then
-				on_error("Invalid format")
+				return
+			end
+
+			local value =
+				M.parse(field, field.kind == "labels" and vim.split(input, "[,%s]+", { trimempty = true }) or input)
+			if value then
+				on_set(value)
 			else
-				on_set({ label = input, value = field.kind == "number" and tonumber(input) or input })
+				on_error("Invalid format")
 			end
 		end)
 	end
 end
 
----@param field JiraMetaField
----@param value any
----@return JiraFieldValue|nil
-function M.from_config(field, value)
-	local list = type(value) == "table" and value or { value }
-	if field.kind == "select" or field.kind == "multi_select" then
-		local names, ids = {}, {}
-		for _, name in ipairs(list) do
-			for _, option in ipairs(field.options) do
-				if option.name:lower() == tostring(name):lower() then
-					table.insert(names, option.name)
-					table.insert(ids, { id = option.id })
-				end
-			end
+---@param fields table<string, JiraField>
+---@return JiraField[]
+function M.sorted(fields)
+	local sorted = vim.tbl_values(fields)
+	table.sort(sorted, function(a, b)
+		if a.required ~= b.required then
+			return a.required
 		end
-
-		if #ids == 0 or #ids ~= #list or (field.kind == "select" and #ids > 1) then
-			return nil
-		end
-		return { label = table.concat(names, ", "), value = field.kind == "select" and ids[1] or ids }
-	elseif field.kind == "labels" then
-		return { label = table.concat(list, ", "), value = list }
-	elseif field.kind == "number" then
-		local number = tonumber(value)
-		return number and { label = tostring(number), value = number } or nil
-	elseif field.kind == "sprint" then
-		return nil
-	elseif field.kind == "paragraph" then
-		local text = tostring(value)
-		return { label = text, value = service.is_server() and text or adf.to_adf(text) }
-	end
-	return { label = tostring(value), value = value }
+		return a.name < b.name
+	end)
+	return sorted
 end
 
----@param fields table<string, JiraMetaField>
----@param values table<string, JiraFieldValue>
----@param on_select fun(field_id: string, field: JiraMetaField)
-function M.select(fields, values, on_select)
-	local items = {}
+---@param fields table<string, JiraField>
+---@param on_select fun(field: JiraField)
+function M.select(fields, on_select)
+	local sorted = M.sorted(fields)
 	local name_width = 0
-	for field_id, field in pairs(fields) do
-		local name = field.name .. (field.required and "*" or "")
-		name_width = math.max(name_width, vim.fn.strdisplaywidth(name))
-		table.insert(items, { id = field_id, field = field, name = name })
+	for _, field in ipairs(sorted) do
+		name_width = math.max(name_width, vim.fn.strdisplaywidth(M.label(field)))
 	end
-	table.sort(items, function(a, b)
-		if a.field.required ~= b.field.required then
-			return a.field.required
-		end
-		return a.field.name < b.field.name
-	end)
 
 	picker.select({
 		title = "Fields",
-		items = items,
-		format_item = function(item)
-			local name = utils.pad_right(item.name, name_width) .. "  "
-			local value, hl = M.display(item.id, item.field, values[item.id])
+		items = sorted,
+		format_item = function(field)
+			local name = utils.pad_right(M.label(field), name_width) .. "  "
+			local value, hl = M.display(field)
 			return name .. value, { { name }, { value, hl } }
 		end,
-		on_select = function(item)
-			if item then
-				on_select(item.id, item.field)
+		on_select = function(field)
+			if field then
+				on_select(field)
 			end
 		end,
 	})
