@@ -15,6 +15,7 @@ CONTENTS                                                       *atlas-contents*
      Custom actions ......................... |atlas-custom-actions|
   4. Pulls .................................. |atlas-pulls|
      Notes .................................. |atlas-notes|
+     MCP .................................... |atlas-mcp|
      LSP for reviews ........................ |atlas-pulls-lsp|
      Pipelines .............................. |atlas-pulls-pipelines|
      GitHub ................................. |atlas-pulls-github|
@@ -116,6 +117,11 @@ up and what's missing.
       -- Reference and mention completions in these filetypes,
       -- e.g. { "gitcommit", "markdown" }.
       completion = {},
+    },
+
+    integrations = {
+      -- Let atlas-mcp and atlas-notes reach this Neovim, see |atlas-mcp|.
+      socket = false,
     },
 
     -- See |atlas-authentication|.
@@ -430,6 +436,26 @@ Notes added there appear in AtlasDiff, CodeDiff, Diffview, Diffview-plus, and
     --id note_1a2b3c --resolved true
   ./bin/atlas-notes delete --target github.com/owner/repository/pr-123 \
     --id note_1a2b3c
+<
+
+------------------------------------------------------------------------------
+MCP                                                              *atlas-mcp*
+
+`bin/atlas-mcp` is an MCP server, so agents can read pull requests and issues,
+comment on pull requests (not on Azure DevOps yet), and manage your notes.
+Comments go to your pending review. It uses the Atlas setup of your open
+Neovim.
+
+Set `integrations.socket = true` and add it to your agent's MCP config.
+`nvim` has to be on your `$PATH`. With lazy.nvim:
+>json
+  {
+    "mcpServers": {
+      "atlas": {
+        "command": "/home/you/.local/share/nvim/lazy/atlas.nvim/bin/atlas-mcp"
+      }
+    }
+  }
 <
 
 ------------------------------------------------------------------------------
