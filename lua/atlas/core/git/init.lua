@@ -801,16 +801,21 @@ end
 ---@param branch string
 ---@param remote string|nil
 ---@param on_done fun(ok: boolean, err: string|nil)
+---@param opts { set_upstream?: boolean }|nil
 ---@return { cancel: fun() }
-function M.push_branch(root, branch, remote, on_done)
+function M.push_branch(root, branch, remote, on_done, opts)
 	remote = remote or "origin"
-	return M.run(
-		{ "push", "--progress", "-u", remote, branch },
-		{ cwd = root, text = true, console = true },
-		function(res)
-			on_done(command_result(res, string.format("git push failed with code %d", res.code)))
-		end
-	)
+
+	local args = { "push", "--progress" }
+	if opts and opts.set_upstream then
+		table.insert(args, "-u")
+	end
+
+	vim.list_extend(args, { remote, branch })
+
+	return M.run(args, { cwd = root, text = true, console = true }, function(res)
+		on_done(command_result(res, string.format("git push failed with code %d", res.code)))
+	end)
 end
 
 return M
