@@ -74,7 +74,7 @@ local function open_commits(state, editor, content)
 		win = editor.editor_win,
 		height = math.max(8, math.min(15, math.floor(vim.o.lines * 0.3))),
 	})
-	local options = vim.wo[win]
+	local options = vim.wo[win][0]
 	options.number = false
 	options.relativenumber = false
 	options.list = false

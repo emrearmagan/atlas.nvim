@@ -340,10 +340,16 @@ PULLS CONFIGURATION                              *atlas-pulls-configuration*
         -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
         open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
         comment_display = "virtual_lines", -- or compact "virtual_text" hints
+        overlay = true, -- diff colors and removed lines inline, side-by-side always shows them
         signs = {
           comment = "┃", -- lines with comments or notes
           changed = "»", -- lines changed by other commits
           outdated = "~", -- lines with outdated comments
+          hunks = {
+            line = "┃", -- added, changed and removed lines, the color tells which
+            removed = "▁", -- below removed lines
+            removed_top = "▔", -- removed lines at the top of the file
+          },
           -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
           added = "A",
           modified = "M",
@@ -1317,6 +1323,7 @@ These `User` events fire after setup or cleanup completes:
             toggle_review_panel = "gR",
             toggle_detail_panel = "gD",
             toggle_comments = "gH",
+            toggle_overlay = "go",
             toggle_edit = "gE",
           },
           explorer = {

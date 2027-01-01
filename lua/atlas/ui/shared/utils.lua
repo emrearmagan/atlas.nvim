@@ -75,6 +75,31 @@ function M.window.has_buffer(win, buf)
 	return M.window.valid(win) and vim.api.nvim_win_get_buf(win) == buf
 end
 
+---@param win integer
+---@param overrides? table<string, any>
+function M.window.set_view_options(win, overrides)
+	local options = vim.tbl_extend("force", {
+		number = false,
+		relativenumber = false,
+		list = false,
+		signcolumn = "no",
+		statuscolumn = "",
+		foldcolumn = "0",
+		foldmethod = "manual",
+		foldenable = false,
+		wrap = false,
+		cursorline = true,
+		scrollbind = false,
+		cursorbind = false,
+		diff = false,
+		winbar = "",
+		winhighlight = "Normal:Normal,NormalFloat:Normal,FloatBorder:FloatBorder,CursorLine:CursorLine",
+	}, overrides or {})
+	for name, value in pairs(options) do
+		vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
+	end
+end
+
 ---@param anchor integer
 ---@param split_cmd string
 ---@param buf integer

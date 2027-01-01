@@ -1,3 +1,5 @@
+local signs = require("atlas.pulls.diff.ui.signs")
+
 local M = {}
 local namespace = vim.api.nvim_create_namespace("atlas.diff.inline")
 local deleted_namespace = vim.api.nvim_create_namespace("atlas.diff.deleted")
@@ -61,8 +63,6 @@ local function render_inline(renderer, document)
 
 	if file.status == "added" or file.status == "deleted" then
 		renderer.inline_hunk_lines = { 1 }
-		local group = file.status == "added" and "DiffAdd" or "DiffDelete"
-		highlight(buf, 1, vim.api.nvim_buf_line_count(buf), group)
 		return
 	end
 
@@ -71,7 +71,6 @@ local function render_inline(renderer, document)
 		local new_start, new_count = hunk.new_start, hunk.new_count
 		local target = new_count > 0 and new_start or new_start + 1
 		renderer.inline_hunk_lines[#renderer.inline_hunk_lines + 1] = math.min(target, line_count)
-		highlight(buf, new_start, new_count, "DiffAdd")
 	end
 
 	if #document.hunks > 0 then
@@ -88,6 +87,9 @@ end
 function M.deleted_lines(renderer, old_lines, hunks, cards, previews)
 	local buf = renderer.right.buf
 	vim.api.nvim_buf_clear_namespace(buf, deleted_namespace, 0, -1)
+	if not renderer.options.overlay then
+		return 0
+	end
 
 	local line_count = vim.api.nvim_buf_line_count(buf)
 	local width = vim.api.nvim_win_get_width(renderer.right.win) - vim.fn.getwininfo(renderer.right.win)[1].textoff
@@ -168,6 +170,31 @@ local function render_side_by_side(renderer, binary)
 	end
 end
 
+-- Inline only: marks the changes in the sign column while the overlay is off, and colors them while it's on.
+---@param renderer AtlasDiffNativeRenderer
+---@param document AtlasDiffDocument
+function M.draw_changes(renderer, document)
+	if renderer.left.win or document.binary then
+		return
+	end
+
+	local buf, status = renderer.right.buf, document.file.status
+	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+	if not renderer.options.overlay then
+		signs.render(namespace, buf, "RIGHT", document.hunks, status)
+		return
+	end
+
+	if status == "added" or status == "deleted" then
+		local group = status == "added" and "DiffAdd" or "DiffDelete"
+		highlight(buf, 1, vim.api.nvim_buf_line_count(buf), group)
+		return
+	end
+	for _, hunk in ipairs(document.hunks) do
+		highlight(buf, hunk.new_start, hunk.new_count, "DiffAdd")
+	end
+end
+
 ---@param renderer AtlasDiffNativeRenderer
 ---@param document AtlasDiffDocument
 function M.compact(renderer, document)
@@ -198,6 +225,7 @@ function M.render(renderer, document)
 	else
 		render_inline(renderer, document)
 	end
+	M.draw_changes(renderer, document)
 
 	M.compact(renderer, document)
 

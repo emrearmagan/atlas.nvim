@@ -79,10 +79,16 @@
 ---@field create (fun(ctx: AtlasWorktreeContext, done: fun(path: string|nil, err: string|nil)))|nil Requires `remove`.
 ---@field remove (fun(ctx: AtlasWorktreeContext, done: fun(result?: vim.SystemCompleted)))|nil Requires `create`.
 
+---@class AtlasPullsDiffHunkSignsConfig
+---@field line string|nil Added, changed and removed lines. The color tells which.
+---@field removed string|nil Below removed lines.
+---@field removed_top string|nil Removed lines at the top of the file.
+
 ---@class AtlasPullsDiffSignsConfig
 ---@field comment string|nil
 ---@field changed string|nil
 ---@field outdated string|nil
+---@field hunks AtlasPullsDiffHunkSignsConfig|nil Changed lines.
 ---@field added string|nil
 ---@field modified string|nil
 ---@field deleted string|nil
@@ -95,6 +101,7 @@
 ---@field open_cmd AtlasPullsDiffOpenCommand|string|nil
 ---@field layout "side-by-side"|"inline"|nil
 ---@field compact boolean|nil
+---@field overlay boolean|nil Diff colors and removed lines in the inline layout. Side-by-side always shows them.
 ---@field comment_display "virtual_lines"|"virtual_text"|nil
 ---@field explorer AtlasPullsDiffExplorerConfig|nil
 ---@field review_panel AtlasPullsDiffReviewPanelConfig|nil
@@ -266,11 +273,17 @@ local defaults = {
 			open_cmd = "auto",
 			layout = "inline",
 			compact = true,
+			overlay = true,
 			comment_display = "virtual_lines",
 			signs = {
 				comment = "┃",
 				changed = "»",
 				outdated = "~",
+				hunks = {
+					line = "┃",
+					removed = "▁",
+					removed_top = "▔",
+				},
 				added = "A",
 				modified = "M",
 				deleted = "D",
@@ -423,6 +436,7 @@ local defaults = {
 					toggle_review_panel = "gR",
 					toggle_detail_panel = "gD",
 					toggle_comments = "gH",
+					toggle_overlay = "go",
 					toggle_edit = "gE",
 				},
 				explorer = {

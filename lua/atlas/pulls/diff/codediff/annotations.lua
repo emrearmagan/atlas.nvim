@@ -1,5 +1,7 @@
+local codediff_config = require("codediff.config")
 local highlights = require("codediff.ui.highlights")
 local annotation_ui = require("atlas.pulls.diff.ui.annotations")
+local signs = require("atlas.pulls.diff.ui.signs")
 local has_scroll, scroll = pcall(require, "codediff.ui.scroll")
 
 local M = {}
@@ -68,6 +70,22 @@ local function modified_line(line, changes)
 		offset = offset + (modified.end_line - modified.start_line) - (original.end_line - original.start_line)
 	end
 	return line + offset, false
+end
+
+-- CodeDiff ranges stop before end_line, and an empty range starts below the line it follows.
+---@return DiffHunk[]
+local function to_hunks(changes)
+	return vim.tbl_map(function(change)
+		local original, modified = change.original, change.modified
+		local old_count = original.end_line - original.start_line
+		local new_count = modified.end_line - modified.start_line
+		return {
+			old_start = old_count > 0 and original.start_line or original.start_line - 1,
+			old_count = old_count,
+			new_start = new_count > 0 and modified.start_line or modified.start_line - 1,
+			new_count = new_count,
+		}
+	end, changes)
 end
 
 ---@param renderer AtlasDiffCodeDiffRenderer
@@ -148,10 +166,19 @@ function M.render(renderer, file, session)
 		})
 	end
 
+	-- CodeDiff's own gutter signs already mark the changes.
+	local show_signs = not renderer.options.overlay
+		and not renderer.left.win
+		and not file.binary
+		and type(codediff_config.options.diff.gutter_signs) ~= "table"
+	local hunks = show_signs and to_hunks(changes) or {}
 	for _, pane in ipairs(panes) do
 		annotation_ui.draw_signs(namespace, pane.buf, renderer.annotations[pane.buf])
 		local side = pane == renderer.left and "LEFT" or "RIGHT"
 		annotation_ui.draw_changed_lines(namespace, pane.buf, renderer.session, file, side)
+		if show_signs then
+			signs.render(namespace, pane.buf, side, hunks, file.status)
+		end
 
 		for line, items in pairs(placed[pane.buf]) do
 			if expanded then

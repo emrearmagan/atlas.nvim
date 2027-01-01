@@ -459,6 +459,17 @@ function Renderer:toggle_layout()
 	end
 end
 
+function Renderer:toggle_overlay()
+	if self.left.win then
+		return
+	end
+	self.options.overlay = not self.options.overlay
+	if self.document then
+		render.draw_changes(self, self.document)
+		self.annotations = annotations.render(self, self.document)
+	end
+end
+
 function Renderer:toggle_compact()
 	self.options.compact = not self.options.compact
 	if self.document then

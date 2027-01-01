@@ -207,13 +207,18 @@ local function links()
 		AtlasLogDebug = "AtlasTextMuted",
 
 		-- Diff file status
-		AtlasDiffAdded = "DiagnosticOk",
-		AtlasDiffModified = "DiagnosticWarn",
-		AtlasDiffDeleted = "DiagnosticError",
+		AtlasDiffAdded = "Added",
+		AtlasDiffModified = "Changed",
+		AtlasDiffDeleted = "Removed",
 		AtlasDiffRenamed = "DiagnosticInfo",
 		AtlasDiffCopied = "DiagnosticInfo",
 		AtlasDiffTypeChanged = "DiagnosticWarn",
 		AtlasDiffConflicted = "DiagnosticError",
+
+		-- Overlay signs. The GitSign in the name puts them next to git signs in Snacks.
+		AtlasGitSignAdd = "AtlasDiffAdded",
+		AtlasGitSignChange = "AtlasDiffModified",
+		AtlasGitSignDelete = "AtlasDiffDeleted",
 
 		-- Jira
 		AtlasJiraEpic = "AtlasLogWarn",
@@ -423,6 +428,26 @@ function M.dynamic_for_bg(identifier)
 		return nil
 	end
 	return string.format("AtlasDynBgColor%02d", palette_index(identifier))
+end
+
+local NONE = "AtlasNone"
+
+-- Turns highlight groups off in one window, or back on.
+---@param win integer
+---@param groups string[]
+---@param shown boolean
+function M.show_in_window(win, groups, shown)
+	local entries = vim.tbl_filter(function(entry)
+		return not vim.endswith(entry, ":" .. NONE)
+	end, vim.split(vim.wo[win][0].winhighlight, ",", { trimempty = true }))
+
+	-- An empty group drops the color, and the last entry for a group wins.
+	if not shown then
+		for _, group in ipairs(groups) do
+			entries[#entries + 1] = group .. ":" .. NONE
+		end
+	end
+	vim.wo[win][0].winhighlight = table.concat(entries, ",")
 end
 
 function M.setup()

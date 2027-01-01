@@ -13,10 +13,12 @@ local M = {}
 ---@field base_revision string
 ---@field head_revision string|nil Nil for the working tree.
 
+---@alias AtlasDiffFileStatus "added"|"deleted"|"modified"|"renamed"|"copied"|"type_changed"|"conflicted"
+
 ---@class AtlasDiffFile
 ---@field path string
 ---@field old_path string|nil
----@field status "added"|"deleted"|"modified"|"renamed"|"copied"|"type_changed"|"conflicted"
+---@field status AtlasDiffFileStatus
 ---@field additions integer|nil
 ---@field deletions integer|nil
 ---@field binary boolean

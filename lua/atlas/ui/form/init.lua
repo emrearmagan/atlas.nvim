@@ -66,7 +66,7 @@ end
 
 ---@param win integer
 local function configure_window(win)
-	local options = vim.wo[win]
+	local options = vim.wo[win][0]
 	options.number = false
 	options.relativenumber = false
 	options.list = false

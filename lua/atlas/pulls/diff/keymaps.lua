@@ -27,6 +27,7 @@ local shared_actions = {
 	"pulls.review.view.toggle_review_panel",
 	"pulls.review.view.toggle_detail_panel",
 	"pulls.review.view.toggle_comments",
+	"pulls.review.view.toggle_overlay",
 	"pulls.review.view.toggle_edit",
 	"pulls.review.explorer.toggle_commits",
 	"pulls.review.explorer.next_unreviewed_file",
@@ -122,6 +123,12 @@ function M.setup(viewer)
 	add(shared_items, "pulls.review.view.toggle_comments", 45, function()
 		viewer:toggle_comments()
 	end)
+	local renderer = viewer.renderer
+	if renderer.toggle_overlay then
+		add(shared_items, "pulls.review.view.toggle_overlay", 46, function()
+			renderer:toggle_overlay()
+		end)
+	end
 
 	local edit_items = {}
 	if editing then

@@ -519,10 +519,16 @@ pulls = {
     -- "auto", or a command that accepts explicit <base>...<head> Git revisions.
     open_cmd = "auto", -- CodeDiff, DiffviewOpen or AtlasDiff
     comment_display = "virtual_lines", -- "virtual_lines" or compact "virtual_text" hints.
+    overlay = true, -- Diff colors and removed lines in the inline layout. Side-by-side always shows them.
     signs = {
       comment = "┃", -- Lines with comments or notes.
       changed = "»", -- Lines changed by other commits.
       outdated = "~", -- Lines with outdated comments.
+      hunks = {
+        line = "┃", -- Added, changed and removed lines. The color tells which.
+        removed = "▁", -- Below removed lines.
+        removed_top = "▔", -- Removed lines at the top of the file.
+      },
       -- Explorer file status, highlighted with AtlasDiffAdded, AtlasDiffModified, ...
       added = "A",
       modified = "M",
@@ -1410,6 +1416,7 @@ keymaps = {
         toggle_review_panel = "gR",
         toggle_detail_panel = "gD",
         toggle_comments = "gH",
+        toggle_overlay = "go",
         toggle_edit = "gE",
       },
       explorer = {

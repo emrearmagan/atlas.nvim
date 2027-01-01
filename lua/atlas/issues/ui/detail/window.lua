@@ -12,27 +12,7 @@ local state = {
 
 ---@param win integer
 local function configure(win)
-	for name, value in pairs({
-		number = false,
-		relativenumber = false,
-		list = false,
-		signcolumn = "no",
-		statuscolumn = "",
-		foldcolumn = "0",
-		foldmethod = "manual",
-		foldenable = false,
-		wrap = true,
-		linebreak = true,
-		breakindent = false,
-		cursorline = true,
-		scrollbind = false,
-		cursorbind = false,
-		diff = false,
-		winbar = "",
-		winhighlight = "Normal:Normal,NormalFloat:Normal,FloatBorder:FloatBorder,CursorLine:CursorLine",
-	}) do
-		vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
-	end
+	utils.window.set_view_options(win, { wrap = true, linebreak = true, breakindent = false })
 	dashboard_window.statusline:attach(win)
 end
 
