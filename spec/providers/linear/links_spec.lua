@@ -1,0 +1,78 @@
+local client = require("atlas.providers.linear.client")
+local config = require("atlas.config")
+local links = require("atlas.providers.linear.links")
+
+---@param key string
+local function issue(key)
+	return { identifier = key, title = "Title " .. key, url = "https://linear.app/acme/issue/" .. key }
+end
+
+describe("Linear links", function()
+	before_each(function()
+		config.options = { providers = { linear = { token = "token" }, github = {} } }
+	end)
+
+	it("maps parent, sub-issues, relations both ways and attachments", function()
+		local result = links.to_links({
+			parent = issue("ENG-1"),
+			children = { nodes = { issue("ENG-3") } },
+			relations = {
+				nodes = {
+					{ type = "blocks", relatedIssue = issue("ENG-4") },
+					{ type = "related", relatedIssue = issue("ENG-5") },
+					{ type = "duplicate", relatedIssue = issue("ENG-6") },
+				},
+			},
+			inverseRelations = {
+				nodes = {
+					{ type = "blocks", issue = issue("ENG-7") },
+					{ type = "duplicate", issue = issue("ENG-8") },
+				},
+			},
+			attachments = {
+				nodes = {
+					{ url = "https://github.com/acme/app/pull/12", title = "Fix login" },
+					{ url = "https://example.com/doc", title = vim.NIL },
+				},
+			},
+		})
+
+		assert.same(
+			{
+				{ "ENG-1", "parent" },
+				{ "ENG-3", "sub-issue" },
+				{ "ENG-4", "blocks" },
+				{ "ENG-5", "relates to" },
+				{ "ENG-6", "duplicates" },
+				{ "ENG-7", "blocked by" },
+				{ "ENG-8", "duplicated by" },
+				{ "acme/app#12", "linked" },
+				{ "https://example.com/doc", "linked" },
+			},
+			vim.tbl_map(function(link)
+				return { link.key, link.relationship }
+			end, result)
+		)
+		assert.same({
+			url = "https://linear.app/acme/issue/ENG-1",
+			key = "ENG-1",
+			title = "Title ENG-1",
+			relationship = "parent",
+		}, result[1])
+		assert.equal("Fix login", result[8].title)
+		assert.is_nil(result[9].title)
+	end)
+
+	it("reports a missing issue", function()
+		stub(client, "graphql", function(_, _, on_done)
+			on_done({ issue = vim.NIL }, nil)
+		end)
+		local result, err
+		---@diagnostic disable-next-line: missing-fields
+		links.fetch("issue", { key = "ENG-9" }, nil, function(value, message)
+			result, err = value, message
+		end)
+		assert.is_nil(result)
+		assert.equal("Linear issue not found: ENG-9", err)
+	end)
+end)

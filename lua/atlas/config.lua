@@ -137,6 +137,7 @@
 ---@field gitea AtlasGiteaConfig|nil
 ---@field forgejo AtlasForgejoConfig|nil
 ---@field jira AtlasJiraConfig|nil
+---@field linear AtlasLinearConfig|nil
 
 ---@class AtlasPullsConfig
 ---@field git_transport AtlasGitTransport|nil Git transport for Atlas-managed repositories (default: "https").
@@ -179,6 +180,7 @@
 ---@field gitea AtlasGiteaIssuesConfig|nil
 ---@field forgejo AtlasForgejoIssuesConfig|nil
 ---@field jira AtlasJiraIssuesConfig|nil
+---@field linear AtlasLinearIssuesConfig|nil
 
 -- Config
 

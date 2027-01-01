@@ -6,7 +6,7 @@
 
 # atlas.nvim
 
-Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo and Jira without leaving your editor.
+Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo, Jira and Linear without leaving your editor.
 
 <p>
   <img alt="GitHub" src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white">
@@ -16,6 +16,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
   <img alt="Gitea" src="https://img.shields.io/badge/Gitea-609926?style=flat-square&logo=gitea&logoColor=white">
   <img alt="Forgejo" src="https://img.shields.io/badge/Forgejo-FB923C?style=flat-square&logo=forgejo&logoColor=white">
   <img alt="Jira" src="https://img.shields.io/badge/Jira-0052CC?style=flat-square&logo=jira&logoColor=white">
+  <img alt="Linear" src="https://img.shields.io/badge/Linear-5E6AD2?style=flat-square&logo=linear&logoColor=white">
 </p>
 
 <img alt="github" src="https://github.com/user-attachments/assets/08281971-0c9f-404f-a106-4aede061b770" />
@@ -39,6 +40,7 @@ Review pull requests and manage issues across GitHub, GitLab, Bitbucket, Azure D
   - [Jira](#jira)
   - [Azure DevOps](#azure-issues)
   - [Gitea and Forgejo](#gitea-issues)
+  - [Linear](#linear)
 - [Customization](#customization)
 - [Commands](#commands)
 - [Keymaps](#keymaps)
@@ -92,6 +94,7 @@ require("atlas").setup({})
 - Azure DevOps: `dev.azure.com`
 - Gitea: Gitea 1.27+ (`gitea.com` or self-hosted)
 - Forgejo: Forgejo 15+ (`codeberg.org` or self-hosted)
+- Linear: `api.linear.app`
 - Images: snacks.nvim with `image` enabled, or Neovim 0.13+
 
 </details>
@@ -337,12 +340,12 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
 - Type `#` or `!` to reference issues and pull requests, `@` to mention people and `:` for emoji while you write. References and mentions also work in your own files with `buffer.completion`.
 - Use Conventional Comments templates or define your own.
 - Save issue descriptions as templates and reuse them when creating issues.
-- Close or reopen GitHub/GitLab issues and change Jira workflow states.
+- Close or reopen GitHub/GitLab issues and change Jira and Linear workflow states.
 - Set GitHub issue types like Task, Bug or Feature.
 - Jump between linked issues and pull requests and back, or browse related issues and sub-issues.
 - See a GitHub PR's position in its stack (e.g. `2/5`) and step through the stack with `]s` / `[s`.
 - Hide, reorder or add your own columns in pull request and issue lists, for example reviewer approvals, see [Customization](#customization).
-- Read GitHub and GitLab notifications, open them in Atlas, and mark them as read or done.
+- Read GitHub, GitLab and Linear notifications, open them in Atlas, and mark them as read or done.
 - Open PR, issue and commit links, Jira keys or `owner/repo#12` in Atlas, and preview `#12` references in descriptions with `K`.
 - See images in descriptions and comments, and paste images from your clipboard while writing.
 - Remap shortcuts or assign multiple keys to the same action.
@@ -427,6 +430,12 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
       api_type = "cloud", -- either "cloud" or "server", defaults to "cloud". Cloud API is v3, server API is v2
       cache_ttl = 300, -- Set to 0 to disable caching.
     },
+
+    ---@type AtlasLinearConfig
+    linear = {
+      token = vim.env.LINEAR_TOKEN,
+      cache_ttl = 300, -- Set to 0 to disable caching.
+    },
   },
 
   -- See Pulls Configuration below.
@@ -445,6 +454,7 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
 - Azure DevOps: a [personal access token](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate), or the Azure CLI when `token` is unset.
 - Jira: an [API token](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/) with your `email`, or a bearer token with `auth_method = "bearer"`.
 - Gitea / Forgejo: an API token.
+- Linear: a [personal API key](https://linear.app/settings/account/security).
 
 GitHub and GitLab can also sign in through the browser with OAuth.
 
@@ -841,7 +851,7 @@ pulls = {
 
 ## Issues
 
-Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, Azure DevOps, Gitea, and Forgejo issues. Sign-in is set up under [Authentication](#authentication).
+Use `:Atlas issues [provider|.]` to browse and manage Jira, GitHub, GitLab, Azure DevOps, Gitea, Forgejo, and Linear issues. Sign-in is set up under [Authentication](#authentication).
 
 ### Issue Configuration
 
@@ -1169,6 +1179,51 @@ issues = {
 
 </details>
 
+<a id="linear"></a>
+
+<details>
+<summary><strong>Linear</strong></summary>
+
+Views use Linear's [`IssueFilter`](https://linear.app/developers/filtering).
+
+[Full configuration](https://github.com/emrearmagan/atlas.nvim/blob/main/lua/atlas/issues/providers/linear/config.lua)
+
+```lua
+issues = {
+  ---@type AtlasLinearIssuesConfig
+  linear = {
+    ---@type AtlasLinearIssuesViewConfig[]
+    views = {
+      {
+        name = "Assigned",
+        key = "1",
+        layout = "compact",
+        filter = { assignee = { isMe = { eq = true } } },
+        order_by = "updatedAt", -- "createdAt" or "updatedAt"
+        include_archived = false,
+      },
+      {
+        name = "Team",
+        key = "2",
+        filter = { team = { key = { eq = "ENG" } } },
+        -- search = "login", -- Optional text search within the filter.
+      },
+    },
+
+    bookmarks = {
+      key   = "S",      -- default
+      label = "Search", -- default
+      items = {
+        ["Login"]         = "login",
+        ["High priority"] = { filter = { priority = { lte = 2, neq = 0 } } },
+      },
+    },
+  },
+},
+```
+
+</details>
+
 ## Customization
 
 <details>
@@ -1269,7 +1324,7 @@ pulls = {
 - `:Atlas create pr` - Create a pull request from the current branch
 - `:Atlas create issue [provider|.]` - Create an issue; `.` uses the current repository's provider
 - `:Atlas search [provider|.]` - Search configured pull-request and issue providers; `.` searches the current repository's pull requests and issues, starting with the open ones
-- `:Atlas open [target|.]` - Open a provider URL, commit URL or hash, Jira key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
+- `:Atlas open [target|.]` - Open a provider URL, commit URL or hash, issue key, PR/issue number, or `owner/repo#12`; `.` opens the current branch's pull request
 - `:Atlas browse [repository URL|.|page] [page]` - Open the repository browser; `.` uses the current repository, a page name alone picks a repository first, and a URL to a repository page or item opens that page, e.g. `:Atlas browse . branches`, `:Atlas browse issues` or `:Atlas browse https://github.com/owner/repo/discussions`
 - `:Atlas notes [target|.|add]` - Inspect notes; `.` shows the current repository's notes; `add` adds a note of your branch to the current line, or to the selected lines with `:'<,'>Atlas notes add`
 - `:Atlas export notes|comments` - Copy the open notes or review comments of the open review as a Markdown list; without a review, `notes` uses the current branch

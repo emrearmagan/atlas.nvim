@@ -45,6 +45,7 @@ local meta_parts = {
 	end,
 }
 meta_parts.forgejo = meta_parts.gitea
+meta_parts.linear = meta_parts.jira
 
 ---@type table<"plain"|"compact", fun(issues: Issue[], columns: table[], opts: table): table[]>
 local layouts = {

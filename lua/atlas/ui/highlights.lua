@@ -10,6 +10,7 @@ local BRAND = {
 	gitea = "#609926",
 	forgejo = "#fb923c",
 	jira = "#2684ff",
+	linear = "#5E6AD2",
 }
 
 -- Standard groups used for stable per-author and per-status colors.
@@ -263,6 +264,7 @@ local function styles()
 		AtlasGiteaTheme = chip_style(BRAND.gitea),
 		AtlasForgejoTheme = chip_style(BRAND.forgejo),
 		AtlasJiraTheme = chip_style(BRAND.jira),
+		AtlasLinearTheme = chip_style(BRAND.linear),
 
 		-- Chips
 		AtlasChipActive = chip_style(info),

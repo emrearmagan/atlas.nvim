@@ -12,6 +12,7 @@ describe("providers.resolve", function()
 				gitea = { base_url = "https://gitea.example.com", token = "token" },
 				forgejo = { base_url = "https://forgejo.example.com", token = "token" },
 				jira = { base_url = "https://jira.example.com", token = "token" },
+				linear = { token = "token" },
 			},
 			pulls = {
 				azure = {},
@@ -27,6 +28,7 @@ describe("providers.resolve", function()
 				gitea = {},
 				forgejo = {},
 				jira = {},
+				linear = {},
 			},
 		}
 	end)
@@ -444,6 +446,72 @@ describe("providers.resolve", function()
 			local target, err = providers.resolve("https://jira.other.example.com/browse/ATLAS-123")
 			assert.is_nil(target)
 			assert.are.equal("Unsupported Atlas URL", err)
+		end)
+	end)
+
+	describe("Linear", function()
+		it("resolves issue URLs", function()
+			for _, value in ipairs({
+				"https://linear.app/acme/issue/ENG-123/fix-login",
+				"https://linear.app/acme/issue/ENG-123",
+				"https://LINEAR.APP/acme/issue/eng-123/fix-login/?view=board#comment-1",
+			}) do
+				local target = assert(providers.resolve(" <" .. value .. "> "))
+				assert.same({
+					provider = "linear",
+					domain = "issues",
+					entity = "issue",
+					host = "linear.app",
+					id = "ENG-123",
+					url = value,
+				}, target)
+				assert.same({ key = "ENG-123" }, assert(providers.load("linear", "issues")).issue_ref(target))
+			end
+		end)
+
+		it("rejects unsupported URLs", function()
+			for _, value in ipairs({
+				"https://linear.app/acme/issue/ENG-123abc",
+				"https://linear.app/acme/issue/ENG-",
+				"https://linear.app/acme/team/ENG/active",
+				"https://linear.app.evil.test/acme/issue/ENG-123",
+				"git@linear.app:acme/issue/ENG-123",
+			}) do
+				assert.is_nil(providers.resolve(value))
+			end
+		end)
+	end)
+
+	describe("bare issue keys", function()
+		local function provider_of(value)
+			local target, err = providers.resolve(value)
+			return target and target.provider, err
+		end
+
+		it("go to the configured issue provider, Jira first", function()
+			local providers_options = assert(config.options.providers)
+			local jira_options, linear_options = providers_options.jira, providers_options.linear
+
+			providers_options.jira = nil
+			local target = assert(providers.resolve("rob-1"))
+			assert.same({ "linear", "ROB-1" }, { target.provider, target.id })
+
+			providers_options.jira, providers_options.linear = jira_options, nil
+			assert.are.equal("jira", provider_of("ROB-1"))
+
+			providers_options.linear = linear_options
+			assert.are.equal("jira", provider_of("ROB-1"))
+
+			providers_options.jira, providers_options.linear = nil, nil
+			local none, err = provider_of("ROB-1")
+			assert.is_nil(none)
+			assert.are.equal("Missing Jira base_url", err)
+		end)
+
+		it("go to Linear when Jira is configured but the prefix is a Linear team key", function()
+			config.options.providers.linear.team_keys = { "rob" }
+			assert.are.equal("linear", provider_of("ROB-1"))
+			assert.are.equal("jira", provider_of("ATLAS-1"))
 		end)
 	end)
 

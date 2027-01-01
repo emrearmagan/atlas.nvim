@@ -1,0 +1,157 @@
+local api = require("atlas.issues.providers.linear.api.comments")
+local client = require("atlas.providers.linear.client")
+
+describe("Linear comments", function()
+	local calls
+	local issue = { key = "ROB-1", reporter = { id = "u-alice", name = "Alice" } }
+
+	local function page(nodes, next_cursor)
+		return {
+			issue = {
+				id = "issue-uuid",
+				url = "https://linear.app/rob/issue/ROB-1",
+				description = "Issue body",
+				createdAt = "2026-01-01T00:00:00Z",
+				creator = { id = "u-alice", name = "Alice", displayName = "alice" },
+				comments = {
+					nodes = nodes,
+					pageInfo = { hasNextPage = next_cursor ~= nil, endCursor = next_cursor or vim.NIL },
+				},
+			},
+		}
+	end
+
+	before_each(function()
+		calls = {}
+		stub(client, "graphql", function(query, variables, done)
+			table.insert(calls, { query = query, variables = variables, done = done })
+			return { cancel = function() end }
+		end)
+	end)
+
+	it("pages through comments, nests replies and names bot authors", function()
+		local result, failure
+		api.fetch_conversation(issue, { force_refresh = true }, function(conversation, err)
+			result, failure = conversation, err
+		end)
+
+		assert.same({ id = "ROB-1" }, calls[1].variables)
+		calls[1].done(
+			page({
+				{
+					id = "c1",
+					body = "Root",
+					url = "https://linear.app/rob/issue/ROB-1#comment-c1",
+					createdAt = "2026-01-02T00:00:00Z",
+					parent = vim.NIL,
+					user = { id = "u-alice", name = "Alice", displayName = "alice" },
+					botActor = vim.NIL,
+				},
+			}, "cursor-1"),
+			nil
+		)
+		assert.same({ id = "ROB-1", after = "cursor-1" }, calls[2].variables)
+		calls[2].done(
+			page({
+				{
+					id = "c2",
+					body = "Reply from GitHub",
+					createdAt = "2026-01-03T00:00:00Z",
+					parent = { id = "c1" },
+					user = vim.NIL,
+					botActor = { id = vim.NIL, name = "GitHub", userDisplayName = vim.NIL },
+				},
+			}),
+			nil
+		)
+
+		assert.is_nil(failure)
+		assert.same({
+			id = "issue-uuid",
+			url = "https://linear.app/rob/issue/ROB-1",
+			author = { id = "u-alice", name = "Alice", username = "alice" },
+			author_roles = { "Author" },
+			body = "Issue body",
+			created_at = "2026-01-01T00:00:00Z",
+			reactions = {},
+			reaction_ids = {},
+		}, result.description)
+		assert.same({}, result.activities)
+		assert.equal(2, #result.comments)
+		local root, reply = result.comments[1], result.comments[2]
+		assert.same({ "Author" }, root.author_roles)
+		assert.equal("https://linear.app/rob/issue/ROB-1#comment-c1", root.url)
+		assert.is_nil(root.parent_id)
+		assert.equal("c1", root.thread_id)
+		assert.equal("c1", reply.parent_id)
+		assert.equal("c1", reply.thread_id)
+		assert.same({ id = "GitHub", name = "GitHub", username = "GitHub" }, reply.author)
+		assert.is_nil(reply.author_roles)
+		assert.equal(result, (client.get_cache("linear:comments:ROB-1")))
+	end)
+
+	it("replies to the thread root", function()
+		local reply = { id = "c2", parent_id = "c1", thread_id = "c1" }
+		local created
+		api.add_comment(issue, "Hi", { parent = reply }, function(comment)
+			created = comment
+		end)
+
+		assert.is_truthy(calls[1].query:find("commentCreate(input: $input)", 1, true))
+		assert.same({ input = { issueId = "ROB-1", body = "Hi", parentId = "c1" } }, calls[1].variables)
+		calls[1].done({
+			commentCreate = {
+				comment = { id = "c3", body = "Hi", createdAt = "now", parent = { id = "c1" }, user = { id = "u-bob" } },
+			},
+		}, nil)
+		assert.equal("c3", created.id)
+		assert.equal("c1", created.parent_id)
+	end)
+
+	it("adds a reaction to a comment and keeps its id so it can be removed", function()
+		local comment = { id = "c1", reaction_ids = {} }
+		local ok, failure
+		api.add_reaction(issue, comment, "+1", function(value, err)
+			ok, failure = value, err
+		end)
+		assert.is_truthy(calls[1].query:find("reactionCreate(input: $input)", 1, true))
+		assert.same({ input = { emoji = "+1", commentId = "c1" } }, calls[1].variables)
+		calls[1].done({ reactionCreate = { reaction = { id = "r9" } } }, nil)
+		assert.is_true(ok)
+		assert.is_nil(failure)
+		assert.same({ ["+1"] = "r9" }, comment.reaction_ids)
+
+		api.remove_reaction(issue, comment, "+1", function(value, err)
+			ok, failure = value, err
+		end)
+		assert.is_truthy(calls[2].query:find("reactionDelete(id: $id)", 1, true))
+		assert.same({ id = "r9" }, calls[2].variables)
+		calls[2].done({ reactionDelete = { success = true } }, nil)
+		assert.is_true(ok)
+		assert.same({}, comment.reaction_ids)
+	end)
+
+	it("reacts to the issue when the comment is the description", function()
+		local linear_issue = vim.tbl_extend("force", issue, { id = "issue-uuid" })
+		local description = { id = "issue-uuid" }
+		local ok
+		api.add_reaction(linear_issue, description, "heart", function(value)
+			ok = value
+		end)
+		assert.same({ input = { emoji = "heart", issueId = "issue-uuid" } }, calls[1].variables)
+		calls[1].done({ reactionCreate = { reaction = { id = "r1" } } }, nil)
+		assert.is_true(ok)
+		assert.same({ heart = "r1" }, description.reaction_ids)
+	end)
+
+	it("fails to remove a reaction whose id is unknown, without a request", function()
+		local ok, failure
+		---@diagnostic disable-next-line: missing-fields
+		api.remove_reaction(issue, { id = "c1" }, "heart", function(value, err)
+			ok, failure = value, err
+		end)
+		assert.is_false(ok)
+		assert.is_truthy(failure:find("not found", 1, true))
+		assert.equal(0, #calls)
+	end)
+end)

@@ -158,6 +158,8 @@ M.jira = {
 	},
 }
 
+M.linear = M.jira
+
 M.azure = {
 	{
 		key = "name",
