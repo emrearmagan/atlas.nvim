@@ -450,7 +450,7 @@ function Session:reload_files(on_done)
 	-- The base and your commits can change while the diff is open, e.g. after a commit.
 	local starts = {
 		base = function(done)
-			return git.resolve_commit(range.root, source.base or "HEAD", done)
+			return git.resolve_base(range.root, source.base or "HEAD", done)
 		end,
 	}
 	if not source.edit then

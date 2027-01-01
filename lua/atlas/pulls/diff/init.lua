@@ -333,7 +333,7 @@ function M.open_worktree(opts, on_done)
 		end
 
 		requests.run(function(done)
-			return git.resolve_commit(root, ref, done)
+			return git.resolve_base(root, ref, done)
 		end, function(base, base_err)
 			if not base then
 				fail("Unable to resolve commit: " .. ref, base_err)

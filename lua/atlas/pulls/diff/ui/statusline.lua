@@ -1,5 +1,6 @@
 local components = require("atlas.ui.statusline.components")
 local diff_keymaps = require("atlas.pulls.diff.keymaps")
+local git = require("atlas.core.git")
 local icons = require("atlas.ui.shared.icons")
 local review_actions = require("atlas.pulls.actions.review")
 
@@ -17,11 +18,11 @@ function M.layout(viewer)
 			return string.format("#%s %s", pr.id, pr.title)
 		end
 
-		local base, head = session.range.base_revision:sub(1, 8), session.range.head_revision
+		local base, head = session.range.base_revision, session.range.head_revision
 		if not head then
-			return base .. "..working tree"
+			return base == git.EMPTY_TREE and "working tree" or base:sub(1, 8) .. "..working tree"
 		end
-		return string.format("%s...%s", base, head:sub(1, 8))
+		return string.format("%s...%s", base:sub(1, 8), head:sub(1, 8))
 	end
 
 	local function progress()
