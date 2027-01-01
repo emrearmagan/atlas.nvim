@@ -390,6 +390,8 @@ local function render(state, preferred)
 		view.lnum = state.cursor_row
 		vim.api.nvim_win_call(state.win, function()
 			vim.fn.winrestview(view)
+			-- Refreshes the cursor's screen row, else the next layout change scrolls the explorer to the cursor.
+			vim.fn.winline()
 		end)
 	end
 end
@@ -495,6 +497,7 @@ function Explorer:reveal(file)
 			local view = vim.fn.winsaveview()
 			view.lnum = row
 			vim.fn.winrestview(view)
+			vim.fn.winline()
 		end)
 	end
 end
