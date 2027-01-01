@@ -149,14 +149,14 @@ My dotfiles include a [Pi extension that wraps this script](https://github.com/e
 
 ### MCP
 
-`bin/atlas-mcp` is an MCP server, so agents like Claude Code or Codex can read pull requests and issues, comment on pull requests (not on Azure DevOps yet), and manage your notes. Comments go to your pending review. It uses the Atlas setup of your open Neovim, so there's nothing else to configure.
+`bin/atlas-mcp` is an MCP server, so agents can read pull requests and issues, comment on pull requests (not on Azure DevOps yet), and manage your notes. Comments go to your pending review. It uses the Atlas setup of your open Neovim.
 
-Add it to your agent's MCP config. `nvim` has to be on your `$PATH`.
+Set `integrations.socket = true` and add it to your agent's MCP config. `nvim` has to be on your `$PATH`. With lazy.nvim:
 
 ```json
 {
   "mcpServers": {
-    "atlas": { "command": "/path/to/atlas.nvim/bin/atlas-mcp" }
+    "atlas": { "command": "/home/you/.local/share/nvim/lazy/atlas.nvim/bin/atlas-mcp" }
   }
 }
 ```
@@ -389,9 +389,9 @@ Save searches as bookmarks, or star pull requests and issues to find them again 
     completion = {},
   },
 
-  socket = {
+  integrations = {
     -- Let atlas-mcp and atlas-notes reach this Neovim, see MCP.
-    enabled = true,
+    socket = false,
   },
 
   -- See Authentication below.

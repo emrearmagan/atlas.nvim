@@ -25,16 +25,6 @@ local function tool_error(text)
 	return { content = { { type = "text", text = text } }, isError = true }
 end
 
----@param name any
----@return AtlasMcpTool|nil
-local function find_tool(name)
-	for _, tool in ipairs(tools) do
-		if tool.name == name then
-			return tool
-		end
-	end
-end
-
 ---@type table<string, fun(params: table): table>
 local methods = {
 	initialize = function(params)
@@ -67,7 +57,10 @@ local methods = {
 ---@param context AtlasMcpContext
 ---@param on_done fun(result: table|nil, err: table|nil)
 local function call_tool(params, context, on_done)
-	local tool = find_tool(params.name)
+	local tool = vim.iter(tools):find(function(entry)
+		---@cast entry AtlasMcpTool
+		return entry.name == params.name
+	end)
 	if not tool then
 		on_done(nil, { code = -32602, message = "Unknown tool: " .. tostring(params.name) })
 		return

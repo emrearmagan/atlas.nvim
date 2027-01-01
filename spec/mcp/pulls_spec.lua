@@ -48,9 +48,8 @@ describe("atlas_pulls_comment", function()
 				},
 				reviews = {
 					fetch = function(_, _, done)
-						done({ review = { id = "review_1", pending = false }, comments = { { id = 5, body = "Why?" } } })
+						done({ comments = { { id = 5, body = "Why?" } } })
 					end,
-					submit_review = function() end,
 				},
 			},
 		}

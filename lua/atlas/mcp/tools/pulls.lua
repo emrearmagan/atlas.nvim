@@ -130,17 +130,6 @@ local function inline_position(pr, args)
 	}
 end
 
----@param list PullsComment[]
----@param id any
----@return PullsComment|nil
-local function find_comment(list, id)
-	for _, comment in ipairs(list) do
-		if tostring(comment.id) == tostring(id) then
-			return comment
-		end
-	end
-end
-
 ---@type AtlasMcpTool[]
 return {
 	{
@@ -283,7 +272,11 @@ return {
 					end
 					-- TODO: this fetches the whole review, history etc. just for the thread id. Find something better.
 					reviews.fetch(pr, { force_refresh = true }, function(data, review_err)
-						local parent = data and find_comment(data.comments, args.reply_to)
+						local parent = data
+							and vim.iter(data.comments):find(function(comment)
+								---@cast comment PullsComment
+								return tostring(comment.id) == tostring(args.reply_to)
+							end)
 						if not parent then
 							on_done(nil, review_err or ("No review comment " .. tostring(args.reply_to)))
 							return

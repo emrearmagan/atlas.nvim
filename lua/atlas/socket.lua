@@ -35,34 +35,32 @@ local function listening()
 end
 
 -- Listens unless another Neovim already does. A socket left by a crashed Neovim is removed first.
----@return string|nil address, string|nil err
+---@return string|nil err
 function M.start()
 	local address = M.address()
 	if vim.tbl_contains(vim.fn.serverlist(), address) or listening() then
-		return address
+		return
 	end
 	if not is_win then
 		local stat = vim.uv.fs_stat(address)
 		if stat and stat.type ~= "socket" then
-			return nil, address .. " exists and is not a socket"
+			return address .. " exists and is not a socket"
 		end
 		if stat then
 			os.remove(address)
 		end
-		vim.fn.mkdir(vim.fs.dirname(address), "p", tonumber("700", 8))
 	end
 	local ok, err = pcall(vim.fn.serverstart, address)
 	if not ok then
-		return nil, "Cannot listen on " .. address .. ": " .. tostring(err)
+		return "Cannot listen on " .. address .. ": " .. tostring(err)
 	end
-	return address
 end
 
 function M.setup()
-	if not require("atlas.config").options.socket.enabled then
+	if not require("atlas.config").options.integrations.socket then
 		return
 	end
-	local _, err = M.start()
+	local err = M.start()
 	if err then
 		require("atlas.core.logger").logwarn("Atlas socket not started", { error = err })
 	end
