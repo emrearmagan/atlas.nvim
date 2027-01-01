@@ -4,29 +4,6 @@ local keymaps = require("atlas.core.keymaps")
 
 local M = {}
 
-local cached_version = nil
-
-local function get_version()
-	if cached_version then
-		return cached_version
-	end
-
-	cached_version = "dev"
-	local cwd = vim.fn.fnamemodify(debug.getinfo(1).source:sub(2), ":h")
-	pcall(
-		require("atlas.core.git").run,
-		{ "describe", "--tags", "--abbrev=0" },
-		{ cwd = cwd, text = true },
-		function(result)
-			if result.code == 0 and vim.trim(result.stdout or "") ~= "" then
-				cached_version = vim.trim(result.stdout)
-				vim.cmd("redrawstatus")
-			end
-		end
-	)
-	return cached_version
-end
-
 ---@param ctx AtlasStatuslineContext
 ---@return string|nil
 function M.user(ctx)
@@ -39,7 +16,7 @@ end
 
 ---@return string
 function M.version()
-	return string.format("atlas (%s)", get_version())
+	return string.format("atlas (%s)", require("atlas.version"))
 end
 
 ---@param buf integer

@@ -1,19 +1,14 @@
 local git = require("atlas.core.git")
 
 describe("core.git push_branch", function()
-	local original_run, args
+	local args
 
 	before_each(function()
-		original_run = git.run
-		git.run = function(value, _, done)
+		stub(git, "run", function(value, _, done)
 			args = value
 			done({ code = 0, stdout = "", stderr = "" })
 			return { cancel = function() end }
-		end
-	end)
-
-	after_each(function()
-		git.run = original_run
+		end)
 	end)
 
 	it("sets the upstream only when asked", function()

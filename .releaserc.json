@@ -25,6 +25,12 @@
       }
     ],
     [
+      "@semantic-release/exec",
+      {
+        "verifyReleaseCmd": "grep -qxF 'return \"${nextRelease.version}\"' lua/atlas/version.lua || { echo 'lua/atlas/version.lua does not say ${nextRelease.version}'; exit 1; }"
+      }
+    ],
+    [
       "@semantic-release/release-notes-generator",
       {
         "preset": "conventionalcommits",
