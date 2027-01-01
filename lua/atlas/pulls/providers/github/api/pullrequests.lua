@@ -1,7 +1,6 @@
 local M = {}
 
 local cli = require("atlas.providers.github.client")
-local create_remotes = require("atlas.pulls.create.remotes")
 local mapper = require("atlas.pulls.providers.github.api.mapper")
 local json = require("atlas.core.json")
 local request_scope = require("atlas.core.requests")
@@ -731,7 +730,11 @@ end
 ---@return { cancel: fun() }|nil
 function M.create_pr(opts, on_done)
 	local slug = opts.repo_slug
-	local head = create_remotes.head_ref(slug, opts.head_repo_slug, tostring(opts.head or ""))
+	local head = opts.head
+	local owner = opts.head_repo_slug and opts.head_repo_slug:match("^([^/]+)/")
+	if owner and opts.head_repo_slug ~= slug then
+		head = owner .. ":" .. head
+	end
 
 	local args = {
 		"pr",

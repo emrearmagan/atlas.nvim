@@ -5,6 +5,7 @@ local meta = require("atlas.pulls.editor.meta")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
 local presentation = require("atlas.pulls.ui.presentation")
+local prompt = require("atlas.ui.prompt")
 local requests = require("atlas.core.requests")
 
 ---@class PullsEditPRState
@@ -17,12 +18,12 @@ local requests = require("atlas.core.requests")
 ---@field initial_reviewer_ids string[]|nil
 ---@field assignees AtlasUser[]
 ---@field labels PullsLabel[]
----@field base PullsRef
+---@field base PullsBranch
 ---@field draft boolean
 ---@field requests AtlasRequestScope
 ---@field loading "base"|"reviewers"|"assignees"|"labels"|"diff"|nil
 ---@field submitting boolean
----@field on_done (fun(changed: boolean, err: string|nil))|nil
+---@field on_done fun(changed: boolean, err: string|nil)
 
 ---@param items table[]
 ---@param key string
@@ -300,6 +301,22 @@ end
 
 ---@param state PullsEditPRState
 ---@param editor AtlasForm
+local function close(state, editor)
+	if state.submitting then
+		return
+	elseif not is_modified(state, editor) then
+		form.close(editor)
+	else
+		prompt.confirm("Discard PR changes?", function()
+			if not state.submitting then
+				form.close(editor)
+			end
+		end)
+	end
+end
+
+---@param state PullsEditPRState
+---@param editor AtlasForm
 local function submit(state, editor)
 	if state.submitting then
 		return
@@ -344,9 +361,7 @@ local function submit(state, editor)
 			---@cast err string
 			state.submitting = false
 			if editor.closed then
-				if state.on_done then
-					state.on_done(false, err)
-				end
+				state.on_done(false, err)
 				notify.error(err)
 			else
 				vim.bo[editor.editor_buf].modifiable = true
@@ -357,9 +372,7 @@ local function submit(state, editor)
 
 		form.close(editor)
 		state.submitting = false
-		if state.on_done then
-			state.on_done(true, nil)
-		end
+		state.on_done(true, nil)
 		notify.info("PR updated", { vim_notify = true })
 	end)
 end
@@ -503,13 +516,11 @@ local function open_editor(state)
 			submit(state, editor)
 		end,
 		close = function(editor)
-			if not state.submitting then
-				form.close(editor)
-			end
+			close(state, editor)
 		end,
 		on_closed = function()
 			state.requests.cancel()
-			if not state.submitting and state.on_done then
+			if not state.submitting then
 				state.on_done(false, nil)
 			end
 		end,
@@ -519,22 +530,19 @@ end
 
 ---@param provider PullsProvider
 ---@param pr PullRequest
----@param on_done (fun(changed: boolean, err: string|nil))|nil
----@return AtlasRequestScope
+---@param on_done fun(changed: boolean, err: string|nil)
 function M.open(provider, pr, on_done)
-	local scope = requests.new()
 	local write = provider.capabilities.write
 	if not write or not write.update then
 		local err = "Provider does not support editing pull requests: " .. provider.id
 		notify.error(err)
-		if on_done then
-			on_done(false, err)
-		end
-		return scope
+		on_done(false, err)
+		return
 	end
 	local core = provider.capabilities.core
 	notify.loading("Loading PR #" .. pr.id .. "...")
 
+	local scope = requests.new()
 	scope.all({
 		pullrequests = function(done)
 			return core.fetch_by_refs({ pr }, { force_refresh = true }, done)
@@ -551,9 +559,7 @@ function M.open(provider, pr, on_done)
 		if err or not current then
 			err = err or "Pull request not found"
 			notify.error(err)
-			if on_done then
-				on_done(false, err)
-			end
+			on_done(false, err)
 			return
 		end
 
@@ -576,8 +582,6 @@ function M.open(provider, pr, on_done)
 		notify.clear()
 		open_editor(state)
 	end)
-
-	return scope
 end
 
 return M

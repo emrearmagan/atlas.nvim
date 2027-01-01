@@ -162,7 +162,7 @@ describe("core.git remotes", function()
 		end)
 
 		local branches
-		git.list_all_remote_branches("/repo", { "origin", "upstream" }, function(value)
+		git.list_remote_branches("/repo", { "origin", "upstream" }, function(value)
 			branches = value
 		end)
 

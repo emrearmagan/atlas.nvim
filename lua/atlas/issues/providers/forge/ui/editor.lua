@@ -18,17 +18,22 @@ local request_scope = require("atlas.core.requests")
 ---@field open fun(repo_slug: string, on_done: fun(result: ForgeIssueCreateResult|nil, err: string|nil)|nil): AtlasForm
 ---@field edit fun(issue: GiteaIssue|ForgejoIssue, on_done: fun(result: ForgeIssueCreateResult|nil, err: string|nil)|nil): ForgeRequestHandle|nil
 
+---@class ForgeIssueEditorFields
+---@field repo_slug string
+---@field labels (GiteaIssueLabel|ForgejoIssueLabel)[]
+---@field assignees AtlasUser[]
+---@field milestone GiteaIssueMilestone|ForgejoIssueMilestone|nil
+---@field due_date string|nil
+
 ---@class ForgeIssueEditorState
----@field fields { repo_slug: string, labels: (GiteaIssueLabel|ForgejoIssueLabel)[], assignees: AtlasUser[], milestone: GiteaIssueMilestone|ForgejoIssueMilestone|nil, due_date: string|nil }
+---@field fields ForgeIssueEditorFields
 ---@field issue GiteaIssue|ForgejoIssue|nil
----@field provider_name "Gitea"|"Forgejo"
 ---@field api ForgeIssuesApi
 ---@field users AtlasUsersCapability
 ---@field initial table
----@field layout AtlasForm
 ---@field is_submitting boolean
+---@field loading "assignees"|"labels"|"milestone"|nil
 ---@field closed boolean
----@field completed boolean
 ---@field requests AtlasRequestScope
 ---@field on_done fun(result: ForgeIssueCreateResult|nil, err: string|nil)|nil
 
@@ -70,6 +75,8 @@ local function meta_rows(state)
 	local assignee_text = #assignees > 0 and table.concat(assignees, ", ") or "Unassigned"
 	local milestone = state.fields.milestone and state.fields.milestone.title or "None"
 	local due_date = state.fields.due_date or "None"
+	local labels = labels_cell(state.fields.labels)
+	labels.loading = state.loading == "labels"
 	return {
 		{
 			{
@@ -77,59 +84,59 @@ local function meta_rows(state)
 				value = state.fields.repo_slug,
 				hl = highlights.dynamic_for(state.fields.repo_slug:lower()),
 			},
-			{ key = "Milestone:", value = milestone, hl = state.fields.milestone and "Normal" or "AtlasTextMuted" },
+			{
+				key = "Milestone:",
+				value = milestone,
+				hl = state.fields.milestone and "Normal" or "AtlasTextMuted",
+				loading = state.loading == "milestone",
+			},
 		},
 		{
-			{ key = "Assignees:", value = assignee_text, hl = #assignees > 0 and "Normal" or "AtlasTextMuted" },
+			{
+				key = "Assignees:",
+				value = assignee_text,
+				hl = #assignees > 0 and "Normal" or "AtlasTextMuted",
+				loading = state.loading == "assignees",
+			},
 			{ key = "Due:", value = due_date, hl = state.fields.due_date and "AtlasTextWarning" or "AtlasTextMuted" },
 		},
-		{ labels_cell(state.fields.labels) },
+		{ labels },
 	}
-end
-
----@param state ForgeIssueEditorState
-local function render_meta(state)
-	form.render_meta(state.layout)
 end
 
 ---@param state ForgeIssueEditorState
 ---@param result ForgeIssueCreateResult|nil
 ---@param err string|nil
 local function complete(state, result, err)
-	if state.completed then
-		return
-	end
-	state.completed = true
 	if state.on_done then
 		state.on_done(result, err)
 	end
 end
 
 ---@param state ForgeIssueEditorState
+---@param editor AtlasForm
 ---@param cancelled boolean|nil
-local function close(state, cancelled)
+local function close(state, editor, cancelled)
 	if state.closed then
 		return
 	end
 	state.closed = true
 	state.requests.cancel()
-	form.close(state.layout)
-	state.is_submitting = false
+	form.close(editor)
 	if cancelled then
 		complete(state, nil, nil)
 	end
 end
 
----@param state ForgeIssueEditorState
----@param content { title: string, body: string }|nil
+---@param fields ForgeIssueEditorFields
+---@param content { title: string, body: string }
 ---@return table
-local function values(state, content)
-	content = content or form.get_content(state.layout)
+local function values(fields, content)
 	local labels, assignees = {}, {}
-	for _, label in ipairs(state.fields.labels) do
+	for _, label in ipairs(fields.labels) do
 		labels[#labels + 1] = label.id
 	end
-	for _, user in ipairs(state.fields.assignees) do
+	for _, user in ipairs(fields.assignees) do
 		assignees[#assignees + 1] = user.username
 	end
 	table.sort(labels)
@@ -139,50 +146,57 @@ local function values(state, content)
 		body = content.body,
 		labels = labels,
 		assignees = assignees,
-		milestone = state.fields.milestone and state.fields.milestone.id or false,
-		due_date = state.fields.due_date or false,
+		milestone = fields.milestone and fields.milestone.id or false,
+		due_date = fields.due_date or false,
 	}
 end
 
 ---@param state ForgeIssueEditorState
+---@param editor AtlasForm
 ---@return boolean
-local function is_modified(state)
-	return not vim.deep_equal(values(state), state.initial)
+local function is_modified(state, editor)
+	return not vim.deep_equal(values(state.fields, form.get_content(editor)), state.initial)
 end
 
 ---@param state ForgeIssueEditorState
-local function confirm_close(state)
+---@param editor AtlasForm
+local function confirm_close(state, editor)
 	if state.closed or state.is_submitting then
 		return
 	end
-	if not is_modified(state) then
-		close(state, true)
+	if not is_modified(state, editor) then
+		close(state, editor, true)
 		return
 	end
 	prompt.confirm("Discard issue changes?", function()
 		if not state.closed and not state.is_submitting then
-			close(state, true)
+			close(state, editor, true)
 		end
 	end)
 end
 
 ---@param state ForgeIssueEditorState
-local function pick_assignees(state)
-	if state.closed or state.is_submitting then
+---@param editor AtlasForm
+local function pick_assignees(state, editor)
+	if state.closed or state.is_submitting or state.loading then
 		return
 	end
-	state.layout.statusline:notify("loading", "Loading assignees...")
+	state.loading = "assignees"
+	editor.statusline:notify("loading", "Loading assignees...")
+	form.render_meta(editor)
 	state.requests.run(function(done)
 		return state.users.get_assignable_users(state.fields.repo_slug, nil, done)
 	end, function(items, err)
+		state.loading = nil
+		form.render_meta(editor)
 		if state.is_submitting then
 			return
 		end
 		if err or not items then
-			state.layout.statusline:notify("error", err or "Failed to load assignees")
+			editor.statusline:notify("error", err or "Failed to load assignees")
 			return
 		end
-		state.layout.statusline:clear_notice()
+		editor.statusline:clear_notice()
 		picker.multi_select({
 			items = items,
 			selected = state.fields.assignees,
@@ -198,29 +212,34 @@ local function pick_assignees(state)
 					return
 				end
 				state.fields.assignees = selected
-				render_meta(state)
+				form.render_meta(editor)
 			end,
 		})
 	end)
 end
 
 ---@param state ForgeIssueEditorState
-local function pick_labels(state)
-	if state.closed or state.is_submitting then
+---@param editor AtlasForm
+local function pick_labels(state, editor)
+	if state.closed or state.is_submitting or state.loading then
 		return
 	end
-	state.layout.statusline:notify("loading", "Loading labels...")
+	state.loading = "labels"
+	editor.statusline:notify("loading", "Loading labels...")
+	form.render_meta(editor)
 	state.requests.run(function(done)
 		return state.api.list_labels(state.fields.repo_slug, done)
 	end, function(items, err)
+		state.loading = nil
+		form.render_meta(editor)
 		if state.is_submitting then
 			return
 		end
 		if err or not items then
-			state.layout.statusline:notify("error", err or "Failed to load labels")
+			editor.statusline:notify("error", err or "Failed to load labels")
 			return
 		end
-		state.layout.statusline:clear_notice()
+		editor.statusline:clear_notice()
 		picker.multi_select({
 			items = items,
 			selected = state.fields.labels,
@@ -236,29 +255,34 @@ local function pick_labels(state)
 					return
 				end
 				state.fields.labels = selected
-				render_meta(state)
+				form.render_meta(editor)
 			end,
 		})
 	end)
 end
 
 ---@param state ForgeIssueEditorState
-local function pick_milestone(state)
-	if state.closed or state.is_submitting then
+---@param editor AtlasForm
+local function pick_milestone(state, editor)
+	if state.closed or state.is_submitting or state.loading then
 		return
 	end
-	state.layout.statusline:notify("loading", "Loading milestones...")
+	state.loading = "milestone"
+	editor.statusline:notify("loading", "Loading milestones...")
+	form.render_meta(editor)
 	state.requests.run(function(done)
 		return state.api.list_milestones(state.fields.repo_slug, done)
 	end, function(items, err)
+		state.loading = nil
+		form.render_meta(editor)
 		if state.is_submitting then
 			return
 		end
 		if err or not items then
-			state.layout.statusline:notify("error", err or "Failed to load milestones")
+			editor.statusline:notify("error", err or "Failed to load milestones")
 			return
 		end
-		state.layout.statusline:clear_notice()
+		editor.statusline:clear_notice()
 		local choices = { { id = nil, title = "None" } }
 		vim.list_extend(choices, items)
 		picker.select({
@@ -270,7 +294,7 @@ local function pick_milestone(state)
 			on_select = function(choice)
 				if not state.closed and not state.is_submitting and choice then
 					state.fields.milestone = choice.id and choice or nil
-					render_meta(state)
+					form.render_meta(editor)
 				end
 			end,
 		})
@@ -278,7 +302,8 @@ local function pick_milestone(state)
 end
 
 ---@param state ForgeIssueEditorState
-local function pick_due_date(state)
+---@param editor AtlasForm
+local function pick_due_date(state, editor)
 	if state.closed or state.is_submitting then
 		return
 	end
@@ -291,39 +316,38 @@ local function pick_due_date(state)
 		end
 		value = vim.trim(value)
 		if value ~= "" and not value:match("^%d%d%d%d%-%d%d%-%d%d$") then
-			state.layout.statusline:notify("warn", "Due date must use YYYY-MM-DD", 1500)
+			editor.statusline:notify("warn", "Due date must use YYYY-MM-DD", 1500)
 			return
 		end
 		state.fields.due_date = value ~= "" and value or nil
-		render_meta(state)
+		form.render_meta(editor)
 	end)
 end
 
 ---@param state ForgeIssueEditorState
+---@param editor AtlasForm
 ---@param result ForgeIssueCreateResult
-local function finish(state, result)
-	if state.closed then
-		return
-	end
+local function finish(state, editor, result)
 	local editing = state.issue ~= nil
-	close(state)
+	close(state, editor)
 	complete(state, result, nil)
 	notify.info(editing and "Issue updated" or "Issue created", { timeout = 1200 })
 end
 
 ---@param state ForgeIssueEditorState
-local function submit(state)
+---@param editor AtlasForm
+local function submit(state, editor)
 	if state.closed or state.is_submitting then
 		return
 	end
-	local current = values(state)
+	local current = values(state.fields, form.get_content(editor))
 	local title = current.title
 	if title == "" then
-		state.layout.statusline:notify("warn", "Title is required", 1500)
+		editor.statusline:notify("warn", "Title is required", 1500)
 		return
 	end
-	if state.issue and not is_modified(state) then
-		close(state, true)
+	if state.issue and not is_modified(state, editor) then
+		close(state, editor, true)
 		notify.info("No changes")
 		return
 	end
@@ -331,49 +355,48 @@ local function submit(state)
 	local milestone = current.milestone or nil
 	local due_date = state.fields.due_date and (state.fields.due_date .. "T00:00:00Z") or nil
 	state.is_submitting = true
-	vim.bo[state.layout.editor_buf].modifiable = false
-	state.layout.statusline:notify("loading", state.issue and "Updating issue..." or "Creating issue...")
+	vim.bo[editor.editor_buf].modifiable = false
+	editor.statusline:notify("loading", state.issue and "Updating issue..." or "Creating issue...")
 
 	local function failed(err)
+		err = tostring(err or "Issue request failed")
+		state.is_submitting = false
 		if state.closed then
+			complete(state, nil, err)
+			notify.error(err)
 			return
 		end
-		state.is_submitting = false
-		vim.bo[state.layout.editor_buf].modifiable = true
-		state.layout.statusline:notify("error", tostring(err or "Issue request failed"))
+		vim.bo[editor.editor_buf].modifiable = true
+		editor.statusline:notify("error", err)
 	end
 
 	if not state.issue then
-		state.requests.run(function(done)
-			return state.api.create({
-				repo_slug = state.fields.repo_slug,
-				title = title,
-				body = current.body,
-				labels = labels,
-				assignees = assignees,
-				milestone = milestone,
-				due_date = due_date,
-			}, done)
-		end, function(result, err)
+		state.api.create({
+			repo_slug = state.fields.repo_slug,
+			title = title,
+			body = current.body,
+			labels = labels,
+			assignees = assignees,
+			milestone = milestone,
+			due_date = due_date,
+		}, function(result, err)
 			if err or not result then
 				failed(err or "Invalid create issue response")
 				return
 			end
-			finish(state, result)
+			finish(state, editor, result)
 		end)
 		return
 	end
 
-	state.requests.run(function(done)
-		return state.api.update_issue(state.issue, {
-			title = title,
-			body = current.body,
-			assignees = assignees,
-			milestone = milestone or 0,
-			due_date = due_date,
-			unset_due_date = due_date == nil,
-		}, done)
-	end, function(updated, err)
+	state.api.update_issue(state.issue, {
+		title = title,
+		body = current.body,
+		assignees = assignees,
+		milestone = milestone or 0,
+		due_date = due_date,
+		unset_due_date = due_date == nil,
+	}, function(updated, err)
 		if err or not updated then
 			failed(err or "Invalid update issue response")
 			return
@@ -381,17 +404,15 @@ local function submit(state)
 		state.issue = updated
 		local result = { key = updated.key }
 		if vim.deep_equal(labels, state.initial.labels) then
-			finish(state, result)
+			finish(state, editor, result)
 			return
 		end
-		state.requests.run(function(done)
-			return state.api.update_labels(state.issue, labels, done)
-		end, function(ok, label_err)
+		state.api.update_labels(state.issue, labels, function(ok, label_err)
 			if not ok then
 				failed(label_err or "Issue updated, but labels could not be updated")
 				return
 			end
-			finish(state, result)
+			finish(state, editor, result)
 		end)
 	end)
 end
@@ -400,8 +421,6 @@ end
 ---@param service ForgeService
 ---@param api ForgeIssuesApi
 local function open(opts, service, api)
-	highlights.setup()
-
 	local labels, assignees, milestone, due_date, initial_body = {}, {}, nil, nil, ""
 	if opts.details then
 		labels = vim.deepcopy(opts.details.labels)
@@ -410,36 +429,35 @@ local function open(opts, service, api)
 		initial_body = opts.details.description
 		due_date = opts.details.due_date and opts.details.due_date:match("^%d%d%d%d%-%d%d%-%d%d") or nil
 	end
+	---@type ForgeIssueEditorFields
+	local fields = {
+		repo_slug = opts.repo_slug,
+		labels = labels,
+		assignees = assignees,
+		milestone = milestone,
+		due_date = due_date,
+	}
 	---@type ForgeIssueEditorState
 	local state = {
-		fields = {
-			repo_slug = opts.repo_slug,
-			labels = labels,
-			assignees = assignees,
-			milestone = milestone,
-			due_date = due_date,
-		},
+		fields = fields,
 		issue = opts.issue,
-		provider_name = service.name,
 		api = api,
 		users = service.users,
-		layout = {},
+		initial = values(fields, {
+			title = (opts.details and opts.details.title) or (opts.issue and opts.issue.title) or "",
+			body = initial_body,
+		}),
 		is_submitting = false,
 		closed = false,
-		completed = false,
 		requests = request_scope.new(),
 		on_done = opts.on_done,
 	}
 
-	state.initial = values(state, {
-		title = (opts.details and opts.details.title) or (opts.issue and opts.issue.title) or "",
-		body = initial_body,
-	})
-	state.layout = form.open({
-		header = state.provider_name .. " Issue",
+	local editor = form.open({
+		header = opts.issue and string.format("Edit issue #%d", opts.issue.number) or "Create issue",
 		initial_title = state.initial.title,
-		is_modified = function(editor)
-			return not vim.deep_equal(values(state, form.get_content(editor)), state.initial)
+		is_modified = function(current)
+			return is_modified(state, current)
 		end,
 		completion = {
 			context = {
@@ -449,14 +467,14 @@ local function open(opts, service, api)
 			},
 		},
 		initial_body = initial_body,
-		close = function()
-			confirm_close(state)
+		close = function(current)
+			confirm_close(state, current)
 		end,
-		on_closed = function()
-			close(state, true)
+		on_closed = function(current)
+			close(state, current, not state.is_submitting)
 		end,
-		submit = function()
-			submit(state)
+		submit = function(current)
+			submit(state, current)
 		end,
 		meta = function()
 			return meta_rows(state)
@@ -464,37 +482,37 @@ local function open(opts, service, api)
 		keymaps = {
 			{
 				keymap = "editor.assignees",
-				action = function()
-					pick_assignees(state)
+				action = function(current)
+					pick_assignees(state, current)
 				end,
 			},
 			{
 				keymap = "editor.labels",
-				action = function()
-					pick_labels(state)
+				action = function(current)
+					pick_labels(state, current)
 				end,
 			},
 			{
 				keymap = "editor.milestone",
-				action = function()
-					pick_milestone(state)
+				action = function(current)
+					pick_milestone(state, current)
 				end,
 			},
 			{
 				keymap = "editor.due_date",
-				action = function()
-					pick_due_date(state)
+				action = function(current)
+					pick_due_date(state, current)
 				end,
 			},
 		},
 	})
 
 	vim.schedule(function()
-		if not state.closed and vim.api.nvim_get_current_buf() == state.layout.editor_buf then
+		if not state.closed and vim.api.nvim_get_current_buf() == editor.editor_buf then
 			vim.cmd("startinsert!")
 		end
 	end)
-	return state.layout
+	return editor
 end
 
 ---@param service ForgeService

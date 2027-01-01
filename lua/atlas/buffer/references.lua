@@ -58,7 +58,7 @@ local function show(value, repository, root)
 		end
 
 		if target.entity == "commit" and root then
-			require("atlas.core.git").branch_commits(root, target.id .. "^!", function(commits, commit_err)
+			require("atlas.core.git").commits(root, target.id .. "^!", function(commits, commit_err)
 				if commits and commits[1] then
 					hover.commit(commits[1], target)
 				else

@@ -1,5 +1,4 @@
 local config = require("atlas.config")
-local create_remotes = require("atlas.pulls.create.remotes")
 local json = require("atlas.core.json")
 local mapping = require("atlas.providers.forge.mapping")
 local request_scope = require("atlas.core.requests")
@@ -111,22 +110,15 @@ local function new(service, mapper)
 	---@return { cancel: fun() }|nil
 	function M.create(opts, on_done)
 		local endpoint = repo_endpoint(opts.repo_slug) --[[@as string]]
-		local title = vim.trim(opts.title)
-		local branch = vim.trim(opts.head)
-		local base = vim.trim(opts.base)
-		if title == "" or branch == "" or base == "" then
-			on_done(nil, "Title, head, and base are required")
-			return nil
-		end
-		local head = create_remotes.head_ref(opts.repo_slug, opts.head_repo_slug, branch)
-		if head == base then
-			on_done(nil, "Head and base branches must differ")
-			return nil
+		local head = opts.head
+		local owner = opts.head_repo_slug and opts.head_repo_slug:match("^([^/]+)/")
+		if owner and opts.head_repo_slug ~= opts.repo_slug then
+			head = owner .. ":" .. head
 		end
 		local payload = {
-			base = base,
+			base = opts.base,
 			head = head,
-			title = with_draft_state(title, opts.draft == true),
+			title = with_draft_state(opts.title, opts.draft == true),
 			body = opts.body,
 		}
 		local reviewers = reviewer_logins(opts.reviewers)

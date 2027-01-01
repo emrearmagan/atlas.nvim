@@ -111,7 +111,7 @@ local function commit_preview(target, done)
 			return
 		end
 		scope.run(function(loaded)
-			return require("atlas.core.git").branch_commits(root, commit .. "^!", loaded)
+			return require("atlas.core.git").commits(root, commit .. "^!", loaded)
 		end, function(commits, load_err)
 			done(commits and commits[1] and picker_format.commit(commits[1]), load_err)
 		end)

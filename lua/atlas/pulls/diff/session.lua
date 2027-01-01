@@ -187,9 +187,9 @@ end
 ---@return { cancel: fun() }
 local function load_commits(source, root, base, head, done)
 	if head then
-		return git.branch_commits(root, base .. ".." .. head, done)
+		return git.commits(root, base .. ".." .. head, done)
 	end
-	return git.branch_commits(root, (source.base or "origin/HEAD") .. "..HEAD", function(commits)
+	return git.commits(root, (source.base or "origin/HEAD") .. "..HEAD", function(commits)
 		done(commits or {})
 	end)
 end

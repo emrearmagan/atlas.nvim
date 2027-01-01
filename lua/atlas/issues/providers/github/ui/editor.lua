@@ -69,14 +69,6 @@ end
 
 ---@param state GitHubIssueEditorState
 ---@param editor AtlasForm
----@return boolean
-local function content_modified(state, editor)
-	local current = values(state, editor)
-	return current.title ~= state.initial.title or current.body ~= state.initial.body
-end
-
----@param state GitHubIssueEditorState
----@param editor AtlasForm
 local function update_loading_notice(state, editor)
 	local statusline = editor.statusline
 	if statusline.loading_spinner then
@@ -404,7 +396,7 @@ local function submit(state, editor)
 
 	local current = values(state, editor)
 	if current.title == "" then
-		notify.warn("Title is required")
+		editor.statusline:notify("warn", "Title is required")
 		return
 	end
 
@@ -481,7 +473,7 @@ end
 local function close(state, editor)
 	if state.submitting then
 		return
-	elseif not content_modified(state, editor) then
+	elseif not is_modified(state, editor) then
 		form.close(editor)
 	else
 		prompt.confirm("Discard issue changes?", function()
@@ -534,7 +526,7 @@ local function open_editor(repo_slug, issue, details, on_done)
 			context = { provider = "github", repository = repo_slug, issue = issue and { key = issue.key } },
 		},
 		is_modified = function(editor)
-			return content_modified(state, editor)
+			return is_modified(state, editor)
 		end,
 		meta = function()
 			return render_meta(state)

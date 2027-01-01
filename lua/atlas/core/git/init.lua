@@ -367,31 +367,11 @@ function M.diff_revisions(root, base, head, on_done)
 	end)
 end
 
----@param root string
----@param range string
----@param on_done fun(commits: { hash: string, subject: string }[]|nil, err: string|nil)
----@return { cancel: fun() }
-function M.commits_for_range(root, range, on_done)
-	return M.run({ "-C", root, "log", "--reverse", "--format=%h %s", range }, { text = true }, function(res)
-		local ok, err = command_result(res, "Failed to load commits")
-		if not ok then
-			on_done(nil, err)
-			return
-		end
-		local commits = {}
-		for line in (res.stdout or ""):gmatch("[^\r\n]+") do
-			local hash, subject = line:match("^(%S+)%s+(.+)$")
-			if hash and subject then
-				table.insert(commits, { hash = hash, subject = trim(subject) })
-			end
-		end
-		on_done(commits, nil)
-	end)
-end
-
 ---@class AtlasGitCommit
 ---@field hash string
+---@field short_hash string
 ---@field parent string|nil
+---@field subject string
 ---@field message string
 ---@field author string
 ---@field date string
@@ -400,13 +380,13 @@ end
 ---@param rev string
 ---@param on_done fun(commits: AtlasGitCommit[]|nil, err: string|nil)
 ---@return { cancel: fun() }
-function M.branch_commits(root, rev, on_done)
+function M.commits(root, rev, on_done)
 	return M.run({
 		"log",
 		"--no-show-signature",
 		"--no-color",
 		"-z",
-		"--format=%H%x00%P%x00%an%x00%cI%x00%B",
+		"--format=%H%x00%h%x00%P%x00%an%x00%cI%x00%s%x00%B",
 		"--end-of-options",
 		rev,
 		"--",
@@ -419,13 +399,15 @@ function M.branch_commits(root, rev, on_done)
 
 		local fields = vim.split(res.stdout or "", "\0", { plain = true })
 		local commits = {}
-		for index = 1, #fields - 4, 5 do
+		for index = 1, #fields - 6, 7 do
 			table.insert(commits, {
 				hash = fields[index],
-				parent = fields[index + 1]:match("^%S+"),
-				author = fields[index + 2],
-				date = fields[index + 3],
-				message = fields[index + 4],
+				short_hash = fields[index + 1],
+				parent = fields[index + 2]:match("^%S+"),
+				author = fields[index + 3],
+				date = fields[index + 4],
+				subject = fields[index + 5],
+				message = fields[index + 6],
 			})
 		end
 
@@ -476,24 +458,6 @@ function M.resolved_remotes(root, on_done)
 		end
 		on_done(resolved)
 	end)
-end
-
----@param remotes AtlasGitRemote[]
----@param target AtlasTarget
----@return AtlasGitRemote|nil
-function M.remote_for_repository(remotes, target)
-	for _, remote in ipairs(remotes) do
-		local candidate = remote.target
-		if
-			candidate
-			and candidate.provider == target.provider
-			and candidate.host:lower() == target.host:lower()
-			and candidate.repo_full_name:lower() == target.repo_full_name:lower()
-		then
-			return remote
-		end
-	end
-	return nil
 end
 
 ---@param cwd string|nil
@@ -608,11 +572,12 @@ local function with_repository(remote, repo_full_name)
 	return { name = remote.name, url = remote.url, target = target }
 end
 
---- The remote chosen with `gh repo set-default` or `glab repo set-default`.
+--- `repo set-default` from gh/glab wins, then the tracked remote, then upstream > <provider> > origin > others.
 ---@param remotes AtlasGitRemote[]
 ---@param resolved table<string, string>|nil
+---@param tracked string|nil
 ---@return AtlasGitRemote|nil
-function M.default_remote(remotes, resolved)
+function M.select_base_remote(remotes, resolved, tracked)
 	for _, remote in ipairs(remotes) do
 		local value = remote.target and resolved and resolved[remote.name]
 		if value == "base" then
@@ -621,39 +586,25 @@ function M.default_remote(remotes, resolved)
 			return with_repository(remote, (value:gsub("^base:", "")))
 		end
 	end
-	return nil
-end
-
---- Mirrors gh/glab: an explicit `repo set-default` wins, then upstream > <provider> > origin > others.
----@param remotes AtlasGitRemote[]
----@param resolved table<string, string>|nil
----@return AtlasGitRemote|nil
-function M.select_base_remote(remotes, resolved)
-	local default = M.default_remote(remotes, resolved)
-	if default then
-		return default
-	end
-	local candidates = {}
-	for index, remote in ipairs(remotes) do
-		if remote.target then
-			table.insert(candidates, { remote = remote, index = index })
+	for _, remote in ipairs(remotes) do
+		if remote.name == tracked and remote.target then
+			return remote
 		end
 	end
-	table.sort(candidates, function(left, right)
-		local left_priority, right_priority = remote_priority(left.remote), remote_priority(right.remote)
-		if left_priority ~= right_priority then
-			return left_priority > right_priority
+	local best
+	for _, remote in ipairs(remotes) do
+		if remote.target and (not best or remote_priority(remote) > remote_priority(best)) then
+			best = remote
 		end
-		return left.index < right.index
-	end)
-	return candidates[1] and candidates[1].remote
+	end
+	return best
 end
 
 ---@param root string
 ---@param remotes string[]
 ---@param on_done fun(branches: table<string, string[]>|nil, err: string|nil)
 ---@return { cancel: fun() }
-function M.list_all_remote_branches(root, remotes, on_done)
+function M.list_remote_branches(root, remotes, on_done)
 	local names = {}
 	for _, name in ipairs(remotes) do
 		table.insert(names, name)
@@ -692,6 +643,39 @@ function M.list_all_remote_branches(root, remotes, on_done)
 	end)
 end
 
+--- The branch `branch` was created from, read from the reflog. Can be a remote branch like origin/main.
+---@param root string
+---@param branch string
+---@param on_done fun(base: string|nil)
+---@return { cancel: fun() }
+function M.created_from(root, branch, on_done)
+	local scope = requests.new()
+	scope.run(function(done)
+		return M.run(
+			{ "-C", root, "reflog", "show", "--format=%gs", "refs/heads/" .. branch, "--" },
+			{ text = true },
+			done
+		)
+	end, function(res)
+		local entries = res.code == 0 and vim.split(trim(res.stdout), "\n") or {}
+		local base = (entries[#entries] or ""):match("^branch: Created from (.+)$")
+		if base ~= "HEAD" then
+			on_done(base)
+			return
+		end
+		scope.run(function(done)
+			return M.run({ "-C", root, "reflog", "show", "--format=%gs", "HEAD", "--" }, { text = true }, done)
+		end, function(head)
+			local from
+			for line in (head.stdout or ""):gmatch("[^\r\n]+") do
+				from = line:match("^checkout: moving from (%S+) to " .. vim.pesc(branch) .. "$") or from
+			end
+			on_done(from)
+		end)
+	end)
+	return scope
+end
+
 ---@param root string
 ---@param remote string|nil
 ---@param on_done fun(branch: string|nil, err: string|nil)
@@ -715,33 +699,6 @@ function M.default_branch(root, remote, on_done)
 		end)
 	end)
 	return scope
-end
-
----@param root string
----@param remote string
----@param on_done fun(branches: string[]|nil, err: string|nil)
----@return { cancel: fun() }
-function M.list_remote_branches(root, remote, on_done)
-	remote = remote or "origin"
-	return M.run({ "-C", root, "branch", "-r", "--format=%(refname:short)" }, { text = true }, function(res)
-		local ok, err = command_result(res, "Failed to list remote branches")
-		if not ok then
-			on_done(nil, err)
-			return
-		end
-		local prefix = remote .. "/"
-		local out = {}
-		for line in (res.stdout or ""):gmatch("[^\r\n]+") do
-			local name = trim(line)
-			if name:sub(1, #prefix) == prefix then
-				local short = name:sub(#prefix + 1)
-				if short ~= "HEAD" then
-					table.insert(out, short)
-				end
-			end
-		end
-		on_done(out, nil)
-	end)
 end
 
 ---@param root string

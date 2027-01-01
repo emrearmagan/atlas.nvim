@@ -1,11 +1,11 @@
 local config = require("atlas.config")
 local git = require("atlas.core.git")
-local description = require("atlas.pulls.create.description")
+local description = require("atlas.pulls.editor.create.description")
 
-describe("pulls.create.description", function()
+describe("pulls.editor.create.description", function()
 	---@param options AtlasPullsDescriptionConfig
 	---@param repository { provider: string, url: string }
-	---@param commits { hash: string, subject: string }[]
+	---@param commits { short_hash: string, subject: string }[]
 	---@param diffstat string[]
 	---@return PullsCreateDescription
 	local function build(options, repository, commits, diffstat)
@@ -19,7 +19,7 @@ describe("pulls.create.description", function()
 		stub(git, "diff_revisions", function(_, _, _, done)
 			done("base", "head")
 		end)
-		stub(git, "commits_for_range", function(_, _, done)
+		stub(git, "commits", function(_, _, done)
 			done(commits)
 		end)
 		stub(git, "diff_stat", function(_, _, _, done)
@@ -40,9 +40,9 @@ describe("pulls.create.description", function()
 			{ include_summary = false, include_commit_hashes = false, include_related = true, include_diffstat = true },
 			{ provider = "github", url = "https://github.com/owner/repo" },
 			{
-				{ hash = "a1", subject = "feat(api): add search" },
-				{ hash = "b2", subject = "fix(KAN-1): handle empty results #12" },
-				{ hash = "c3", subject = "[KAN-2] feat!: drop v1 endpoints" },
+				{ short_hash = "c3", subject = "[KAN-2] feat!: drop v1 endpoints" },
+				{ short_hash = "b2", subject = "fix(KAN-1): handle empty results #12" },
+				{ short_hash = "a1", subject = "feat(api): add search" },
 			},
 			{ " a.lua | 2 +-" }
 		)
@@ -83,7 +83,7 @@ describe("pulls.create.description", function()
 		local result = build(
 			{ include_summary = false, include_commit_hashes = true, include_related = false, include_diffstat = false },
 			{ provider = "gitlab", url = "https://gitlab.com/group/repo" },
-			{ { hash = "a1b2", subject = "Update readme" }, { hash = "c3d4", subject = "Bump deps" } },
+			{ { short_hash = "c3d4", subject = "Bump deps" }, { short_hash = "a1b2", subject = "Update readme" } },
 			{}
 		)
 
@@ -104,7 +104,7 @@ describe("pulls.create.description", function()
 				done()
 			end,
 		}, { provider = "github", url = "https://github.com/owner/repo" }, {
-			{ hash = "a1", subject = "feat: add search" },
+			{ short_hash = "a1", subject = "feat: add search" },
 		}, {})
 
 		assert.equal("## Changes\n\n- add search", atlas_body)

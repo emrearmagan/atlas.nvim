@@ -26,10 +26,11 @@ function M.complete(arglead)
 		scope.run(function(done)
 			return git.local_repository(cwd, done)
 		end, function(_, _, remote)
+			remote = remote or "origin"
 			scope.run(function(done)
-				return git.list_remote_branches(cwd, remote or "origin", done)
+				return git.list_remote_branches(cwd, { remote }, done)
 			end, function(branches)
-				cache.branches = branches or {}
+				cache.branches = branches and branches[remote] or {}
 				cache.request = nil
 			end)
 		end)

@@ -6,7 +6,6 @@ local issues = require("atlas.issues.providers.azure.api.issues")
 local notify = require("atlas.core.notify")
 local picker = require("atlas.ui.picker")
 local prompt = require("atlas.ui.prompt")
-local requests = require("atlas.core.requests")
 local users = require("atlas.providers.azure.users")
 
 ---@param item_types table[]
@@ -27,7 +26,7 @@ end
 ---@param on_done fun(issue: Issue|nil, err: string|nil)
 ---@return AtlasForm
 local function open_editor(project, item_types, issue, details, on_done)
-	local initial_title = details and details.title or (issue and issue.title or "")
+	local initial_title = vim.trim(details and details.title or (issue and issue.title or ""))
 	local initial_body = details and details.description or ""
 	local item_type = issue and issue.type or default_type(item_types)
 	local initial_type_name = item_type and item_type.name
@@ -45,7 +44,7 @@ local function open_editor(project, item_types, issue, details, on_done)
 
 	local function is_modified(editor)
 		local content = form.get_content(editor)
-		return content.title ~= initial_title
+		return vim.trim(content.title) ~= initial_title
 			or content.body ~= initial_body
 			or (item_type and item_type.name) ~= initial_type_name
 			or (assignee and assignee.username) ~= initial_assignee
@@ -206,6 +205,7 @@ local function open_editor(project, item_types, issue, details, on_done)
 			end
 			if issue and not is_modified(editor) then
 				form.close(editor)
+				notify.info("No changes")
 				return
 			end
 			submitting = true
@@ -280,13 +280,10 @@ end
 
 ---@param issue AzureIssue
 ---@param on_done fun(issue: Issue|nil, err: string|nil)
----@return AtlasRequestScope
+---@return { cancel: fun() }|nil
 function M.edit(issue, on_done)
 	notify.loading("Loading work item...")
-	local scope = requests.new()
-	scope.run(function(done)
-		return issues.fetch_issue(issue, { force_refresh = true }, done)
-	end, function(details, err)
+	return issues.fetch_issue(issue, { force_refresh = true }, function(details, err)
 		if not details then
 			err = err or "Unable to load work item"
 			notify.error(err)
@@ -294,11 +291,8 @@ function M.edit(issue, on_done)
 			return
 		end
 		---@cast details AzureIssueDetails
-		scope.run(function(done)
-			return load_types(issue.project, issue, details, done)
-		end, on_done)
+		load_types(issue.project, issue, details, on_done)
 	end)
-	return scope
 end
 
 return M

@@ -1,30 +1,4 @@
 --------------------------------------------------------------------------------
--- Author
---------------------------------------------------------------------------------
-
---------------------------------------------------------------------------------
--- Refs
---------------------------------------------------------------------------------
-
----@class PullsRef
----@field branch string
----@field commit_hash string
----@field fetch_ref string|nil Remote ref used instead of `refs/heads/<branch>`.
----@field https_url string|nil Provider-advertised HTTPS Git URL.
----@field ssh_url string|nil Provider-advertised SSH Git URL.
-
---------------------------------------------------------------------------------
--- Links
---------------------------------------------------------------------------------
-
----@class PullsLink
----@field html string
-
----@class PullsLabel
----@field name string
----@field color string|nil
-
---------------------------------------------------------------------------------
 -- Pull Request
 --------------------------------------------------------------------------------
 
@@ -36,8 +10,8 @@
 ---@field title string
 ---@field state "open"|"merged"|"declined"|"draft"
 ---@field author AtlasUser
----@field source PullsRef
----@field destination PullsRef
+---@field source PullsBranch
+---@field destination PullsBranch
 ---@field comments_count number
 ---@field created_on string
 ---@field updated_on string
@@ -53,6 +27,32 @@
 ---@field is_subscribed boolean|nil
 ---@field assignees AtlasUser[]|nil
 ---@field labels PullsLabel[]|nil
+
+--------------------------------------------------------------------------------
+-- Branches
+--------------------------------------------------------------------------------
+
+---@class PullsBranch
+---@field branch string
+---@field commit_hash string
+---@field fetch_ref string|nil Remote ref used instead of `refs/heads/<branch>`.
+---@field https_url string|nil Provider-advertised HTTPS Git URL.
+---@field ssh_url string|nil Provider-advertised SSH Git URL.
+
+--------------------------------------------------------------------------------
+-- Links
+--------------------------------------------------------------------------------
+
+---@class PullsLink
+---@field html string
+
+--------------------------------------------------------------------------------
+-- Labels
+--------------------------------------------------------------------------------
+
+---@class PullsLabel
+---@field name string
+---@field color string|nil
 
 --------------------------------------------------------------------------------
 -- Reviewer

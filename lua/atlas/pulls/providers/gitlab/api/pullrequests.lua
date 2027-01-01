@@ -616,21 +616,7 @@ end
 ---@return { cancel: fun() }|nil
 function M.create_pr(opts, on_done)
 	local path = opts.repo_slug
-	local source = tostring(opts.head or "")
-	if source == "" then
-		on_done(nil, "Missing source branch")
-		return nil
-	end
-	local target = tostring(opts.base or "")
-	if target == "" then
-		on_done(nil, "Missing target branch")
-		return nil
-	end
-	local title = tostring(opts.title or "")
-	if vim.trim(title) == "" then
-		on_done(nil, "Title is required")
-		return nil
-	end
+	local title = opts.title
 
 	-- GitLab marks drafts via the "Draft: " title prefix.
 	if opts.draft == true and not (title:match("^%s*[Dd]raft:") or title:match("^%s*WIP:")) then
@@ -638,8 +624,8 @@ function M.create_pr(opts, on_done)
 	end
 
 	local payload = {
-		source_branch = source,
-		target_branch = target,
+		source_branch = opts.head,
+		target_branch = opts.base,
 		title = title,
 		description = opts.body,
 	}
@@ -676,8 +662,8 @@ function M.create_pr(opts, on_done)
 		end, {
 			action = "Create MR",
 			path = path,
-			source = source,
-			target = target,
+			source = opts.head,
+			target = opts.base,
 			draft = opts.draft == true,
 		})
 	end

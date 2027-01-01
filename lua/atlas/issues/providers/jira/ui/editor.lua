@@ -76,14 +76,6 @@ local function is_modified(state, editor)
 end
 
 ---@param state JiraIssueEditorState
----@param editor AtlasForm
----@return boolean
-local function content_modified(state, editor)
-	local current = values(state, editor)
-	return current.title ~= state.initial.title or current.body ~= state.initial.body
-end
-
----@param state JiraIssueEditorState
 ---@param body string
 ---@return table|string|userdata
 local function description(state, body)
@@ -284,6 +276,7 @@ local function load_default_type(state, editor)
 				state.issue_type = item
 			end
 		end
+		state.initial.issue_type = state.issue_type and state.issue_type.id or false
 		render_loading(state, editor)
 
 		if state.submitting then
@@ -407,12 +400,19 @@ end
 ---@return table
 local function payload(state, current)
 	local user_key = service.is_server() and "name" or "accountId"
+	local creating = not state.issue
 	local fields = {
-		project = not state.issue and { key = state.project_key } or nil,
-		summary = current.title,
-		description = description(state, current.body),
-		issuetype = { id = current.issue_type },
+		project = creating and { key = state.project_key } or nil,
 	}
+	if creating or current.title ~= state.initial.title then
+		fields.summary = current.title
+	end
+	if creating or current.body ~= state.initial.body then
+		fields.description = description(state, current.body)
+	end
+	if creating or current.issue_type ~= state.initial.issue_type then
+		fields.issuetype = { id = current.issue_type }
+	end
 	for _, key in ipairs({ "assignee", "reporter" }) do
 		if current[key] ~= state.initial[key] then
 			fields[key] = current[key] and { [user_key] = current[key] } or vim.NIL
@@ -437,12 +437,13 @@ local function submit(state, editor)
 
 	local current = values(state, editor)
 	if current.title == "" then
-		notify.warn("Title is required")
+		editor.statusline:notify("warn", "Title is required")
 		return
 	elseif not current.issue_type then
-		notify.warn("Issue type is required")
+		editor.statusline:notify("warn", "Issue type is required")
 		return
 	elseif not state.issue and next(state.loading) then
+		editor.statusline:notify("warn", "Wait for loading to finish")
 		return
 	end
 
@@ -503,7 +504,7 @@ end
 local function close(state, editor)
 	if state.submitting then
 		return
-	elseif not content_modified(state, editor) then
+	elseif not is_modified(state, editor) then
 		form.close(editor)
 	else
 		prompt.confirm("Discard issue changes?", function()
@@ -603,7 +604,7 @@ local function open_editor(project_key, issue, details, on_done)
 			context = { provider = "jira", project = project_key, issue = issue and { key = issue.key } },
 		},
 		is_modified = function(form_editor)
-			return content_modified(state, form_editor)
+			return is_modified(state, form_editor)
 		end,
 		meta = function()
 			return render_meta(state)

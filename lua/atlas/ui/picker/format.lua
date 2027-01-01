@@ -102,7 +102,7 @@ function M.markdown(preview, width)
 	return { title = preview.title, lines = content.lines, highlights = content.highlights }
 end
 
----@param commit AtlasGitCommit
+---@param commit { hash: string, message: string, author: string, date: string }
 ---@return AtlasPickerPreview
 function M.commit(commit)
 	local lines = vim.split(commit.message:gsub("\r\n", "\n"), "\n", { plain = true })

@@ -114,13 +114,13 @@ local function pr_diff_revisions(pr)
 	return base, head, nil
 end
 
----@param ref PullsRef
+---@param ref PullsBranch
 ---@return string remote_ref
 local function fetch_ref(ref)
 	return ref.fetch_ref or (ref.branch ~= "" and "refs/heads/" .. ref.branch or "")
 end
 
----@param ref PullsRef
+---@param ref PullsBranch
 ---@param transport AtlasGitTransport
 ---@param provider string
 ---@return string|nil remote URL, or nil to fetch from the base remote
@@ -149,7 +149,19 @@ local function repository_remote(root, target, on_done)
 		return nil
 	end
 	return git.list_repository_remotes(root, function(remotes, err)
-		on_done(remotes and git.remote_for_repository(remotes, target) or nil, err)
+		for _, remote in ipairs(remotes or {}) do
+			local candidate = remote.target
+			if
+				candidate
+				and candidate.provider == target.provider
+				and candidate.host:lower() == target.host:lower()
+				and candidate.repo_full_name:lower() == target.repo_full_name:lower()
+			then
+				on_done(remote, err)
+				return
+			end
+		end
+		on_done(nil, err)
 	end)
 end
 
@@ -713,7 +725,7 @@ function M.branch_history(root, remote, branch, on_done)
 		end
 
 		scope.run(function(done)
-			return git.branch_commits(root, branch.hash, done)
+			return git.commits(root, branch.hash, done)
 		end, on_done)
 	end)
 

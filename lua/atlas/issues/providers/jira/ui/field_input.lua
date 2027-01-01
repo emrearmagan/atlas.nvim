@@ -93,16 +93,21 @@ function M.edit(field, on_set, on_error)
 			end,
 		})
 	elseif field.kind == "multi_select" then
-		local chosen = {}
-		for _, option in ipairs(current and current.value or {}) do
-			chosen[option.id] = true
+		local options = {}
+		for _, option in ipairs(field.options) do
+			options[option.id] = option
 		end
+		local current_ids = {}
+		local selected_options = {}
+		for _, value in ipairs(current and current.value or {}) do
+			table.insert(current_ids, value.id)
+			table.insert(selected_options, options[value.id] or { id = value.id, name = value.id })
+		end
+		table.sort(current_ids)
 		picker.multi_select({
 			title = field.name,
 			items = field.options,
-			selected = vim.tbl_filter(function(option)
-				return chosen[option.id]
-			end, field.options),
+			selected = selected_options,
 			key = function(option)
 				return option.id
 			end,
@@ -110,6 +115,13 @@ function M.edit(field, on_set, on_error)
 				return option.name
 			end,
 			on_done = function(selected)
+				local selected_ids = vim.tbl_map(function(option)
+					return option.id
+				end, selected)
+				table.sort(selected_ids)
+				if vim.deep_equal(selected_ids, current_ids) then
+					return
+				end
 				local names = vim.tbl_map(function(option)
 					return option.name
 				end, selected)

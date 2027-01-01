@@ -16,7 +16,8 @@ local URL_PATHS = {
 	github = { issue = "/issues/", commit = "/commit/" },
 	gitlab = { issue = "/-/issues/", commit = "/-/commit/" },
 	bitbucket = { issue = "/issues/", commit = "/commits/" },
-	jira = { issue = "/browse/" },
+	gitea = { issue = "/issues/", commit = "/commit/" },
+	forgejo = { issue = "/issues/", commit = "/commit/" },
 }
 
 local COMMIT_CATEGORIES = {
@@ -59,7 +60,7 @@ local SECTIONS = {
 ---@class PullsCreateDescription
 ---@field title string
 ---@field body string
----@field commits { hash: string, subject: string }[]
+---@field commits AtlasGitCommit[]
 ---@field diffstat string[]
 ---@field root string
 ---@field repository AtlasTarget
@@ -67,8 +68,7 @@ local SECTIONS = {
 ---@field head string
 
 ---@class PullsCreateDescriptionLinks
----@field provider AtlasPullsProviderId|"unknown"|nil
----@field repo_url string|nil
+---@field repo_url string
 ---@field jira_url string|nil
 ---@field urls { issue: string|nil, commit: string|nil }
 
@@ -121,17 +121,16 @@ local function jira_url()
 	if base_url == "" then
 		return nil
 	end
-	return base_url .. URL_PATHS.jira.issue:gsub("/+$", "")
+	return base_url .. "/browse"
 end
 
----@param remote AtlasTarget|nil
+---@param repository AtlasTarget
 ---@return PullsCreateDescriptionLinks
-local function links(remote)
+local function links(repository)
 	return {
-		provider = remote and remote.provider or nil,
-		repo_url = remote and remote.url or nil,
+		repo_url = repository.url,
 		jira_url = jira_url(),
-		urls = (remote and URL_PATHS[remote.provider]) or {},
+		urls = URL_PATHS[repository.provider] or {},
 	}
 end
 
@@ -145,10 +144,9 @@ local function add_links(text, context)
 		end)
 	end
 
-	if context.repo_url and context.urls.issue then
-		local issue_path = context.urls.issue
+	if context.urls.issue then
 		text = text:gsub("%[?#(%d+)%]?", function(number)
-			return string.format("[#%s](%s%s%s)", number, context.repo_url, issue_path, number)
+			return string.format("[#%s](%s%s%s)", number, context.repo_url, context.urls.issue, number)
 		end)
 	end
 
@@ -159,27 +157,24 @@ end
 ---@param context PullsCreateDescriptionLinks
 ---@return string
 local function commit_link(hash, context)
-	if context.repo_url == nil then
-		return "`" .. hash .. "`"
-	end
 	local path = context.urls.commit or "/commit/"
 	return string.format("[`%s`](%s%s%s)", hash, context.repo_url, path, hash)
 end
 
----@param commits { hash: string, subject: string }[]
+---@param commits AtlasGitCommit[]
 ---@param context PullsCreateDescriptionLinks
 ---@param options AtlasPullsDescriptionConfig
 ---@return string[]
 local function plain_commits(commits, context, options)
 	return vim.tbl_map(function(commit)
-		local hash = options.include_commit_hashes and (commit_link(commit.hash, context) .. " ") or ""
+		local hash = options.include_commit_hashes and (commit_link(commit.short_hash, context) .. " ") or ""
 		return "- " .. hash .. add_links(commit.subject, context)
 	end, commits)
 end
 
 ---@param context PullsCreateDescriptionLinks
 ---@param head string
----@param commits { hash: string, subject: string }[]
+---@param commits AtlasGitCommit[]
 ---@return string[]
 local function related(context, head, commits)
 	local items = {}
@@ -203,10 +198,9 @@ local function related(context, head, commits)
 				add(key, context.jira_url .. "/" .. key)
 			end
 		end
-		if context.repo_url then
-			local issue_path = context.urls.issue or "/issues/"
+		if context.urls.issue then
 			for number in text:gmatch("#(%d+)") do
-				add("#" .. number, context.repo_url .. issue_path .. number)
+				add("#" .. number, context.repo_url .. context.urls.issue .. number)
 			end
 		end
 	end
@@ -246,7 +240,7 @@ end
 
 ---@param context PullsCreateDescriptionLinks
 ---@param head string
----@param commits { hash: string, subject: string }[]
+---@param commits AtlasGitCommit[]
 ---@param diffstat string[]
 ---@return string
 local function build_body(context, head, commits, diffstat)
@@ -258,7 +252,7 @@ local function build_body(context, head, commits, diffstat)
 		local category, description, parsed = parse_commit(commit.subject)
 		conventional = conventional or parsed
 		categories[category] = categories[category] or {}
-		local hash = options.include_commit_hashes and (" (" .. commit_link(commit.hash, context) .. ")") or ""
+		local hash = options.include_commit_hashes and (" (" .. commit_link(commit.short_hash, context) .. ")") or ""
 		table.insert(categories[category], "- " .. add_links(description, context) .. hash)
 	end
 
@@ -320,13 +314,17 @@ function M.build(root, repository, base, head, on_done)
 		end
 		scope.all({
 			commits = function(done)
-				return git.commits_for_range(root, base_revision .. ".." .. head_revision, done)
+				return git.commits(root, base_revision .. ".." .. head_revision, done)
 			end,
 			diffstat = function(done)
 				return git.diff_stat(root, base_revision, head_revision, done)
 			end,
 		}, function(values)
-			local commits, diffstat = values.commits or {}, values.diffstat or {}
+			local commits = {}
+			for _, commit in ipairs(values.commits or {}) do
+				table.insert(commits, 1, commit)
+			end
+			local diffstat = values.diffstat or {}
 			local latest_commit = commits[#commits]
 			---@type PullsCreateDescription
 			local pr = {
