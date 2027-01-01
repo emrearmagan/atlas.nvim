@@ -10,6 +10,7 @@ local icons = require("atlas.ui.shared.icons")
 local image = require("atlas.ui.image")
 local table_tree = require("atlas.ui.components.table_tree")
 local view = require("atlas.ui.popups.view")
+local mapper = require("atlas.issues.providers.jira.api.mapper")
 
 local view_mode = "markdown"
 
@@ -86,11 +87,31 @@ local function render_attachments(lines, spans, line_map, attachments, width)
 	)
 end
 
----@param _issue Issue
+---@param issue Issue
+---@param details JiraIssueDetails
+---@param lines string[]
+---@param spans table[]
+---@param line_map table<integer, table>
+---@param width integer
+local function render_sections(issue, details, lines, spans, line_map, width)
+	for _, field in ipairs(mapper.to_shown_fields(issue.key, details.custom_fields)) do
+		if field.display == "section" then
+			table.insert(lines, "")
+			utils.push(lines, spans, field.name, "AtlasColumnHeader", 1)
+			local first = #lines
+			utils.append_block(lines, spans, markdown.render(field.label, { width = width, padding = 1 }))
+			for row = first, #lines do
+				line_map[row] = { kind = "section", title = field.name, text = field.label }
+			end
+		end
+	end
+end
+
+---@param issue Issue
 ---@param details IssueDetails|nil
 ---@param width integer
 ---@return string[], table[], table<integer, table>|nil
-function M.render(_issue, details, width)
+function M.render(issue, details, width)
 	if details == nil then
 		return {}, {}, {}
 	end
@@ -114,8 +135,9 @@ function M.render(_issue, details, width)
 			local content = markdown.render(description, { width = width, padding = 1 })
 			local line_map = {}
 			for row = 1, #content.lines do
-				line_map[row] = { kind = "description", text = description }
+				line_map[row] = { kind = "description", title = "Description", text = description }
 			end
+			render_sections(issue, details, content.lines, content.highlights, line_map, width)
 			render_attachments(content.lines, content.highlights, line_map, details.attachments, width)
 			return content.lines, content.highlights, line_map
 		end
@@ -123,6 +145,7 @@ function M.render(_issue, details, width)
 
 	local content = utils.wrap_content({ lines = lines, highlights = spans }, content_width, " ")
 	local line_map = {}
+	render_sections(issue, details, content.lines, content.highlights, line_map, width)
 	render_attachments(content.lines, content.highlights, line_map, details.attachments, width)
 	return content.lines, content.highlights, line_map
 end
@@ -130,8 +153,8 @@ end
 ---@param issue Issue
 ---@param entry table|nil
 function M.show_details(issue, entry)
-	if entry and entry.kind == "description" then
-		view.open({ title = { { "Description" } }, text = entry.text, filetype = "markdown" })
+	if entry and (entry.kind == "description" or entry.kind == "section") then
+		view.open({ title = { { entry.title } }, text = entry.text, filetype = "markdown" })
 		return
 	end
 

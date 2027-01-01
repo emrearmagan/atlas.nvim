@@ -15,30 +15,31 @@
 --       ---@type AtlasJiraIssuesConfig
 --       jira = {
 --
---         -- Global Jira display settings and per-project custom fields
---         project_config = {
---           story_points_field = "customfield_10016",
---           -- Override issue type styles by name (lowercase).
---           issue_types = {
---             bug = { icon = "" },
---             maintenance = { icon = "", hl_group = "AtlasTextWarning" },
---             infrastructure = { icon = "󰒋", hl_group = "AtlasLogInfo" },
---           },
---           -- Override icons by status name or category.
---           status_icons = {
---             new = "●",
---             indeterminate = "",
---             done = "",
---             ["In Review"] = "",
---           },
---           -- Custom fields to display per project; replace KAN with your project key.
+--         story_points_field = "customfield_10016",
+--         -- Override issue type styles by name (lowercase).
+--         issue_types = {
+--           bug = { icon = "" },
+--           maintenance = { icon = "", hl_group = "AtlasTextWarning" },
+--           infrastructure = { icon = "󰒋", hl_group = "AtlasLogInfo" },
+--         },
+--         -- Override icons by status name or category.
+--         status_icons = {
+--           new = "●",
+--           indeterminate = "",
+--           done = "",
+--           ["In Review"] = "",
+--         },
+--         -- Per project settings; replace KAN with your project key.
+--         projects = {
 --           KAN = {
+--             -- Custom fields to show, in this order.
 --             fields = {
---               customfield_10038 = {
---                 name    = "Team",
---                 format  = function(v) return type(v) == "table" and v.value or nil end,
+--               {
+--                 id       = "customfield_10038",
+--                 name     = "Team",
+--                 format   = function(field) return "Team " .. field.value.label end,
 --                 hl_group = "AtlasChipActive",
---                 display  = "chip", -- "chip" | "table"
+--                 display  = "chip", -- "chip" | "header" | "section"
 --               },
 --             },
 --             defaults = {
@@ -81,10 +82,11 @@
 ---@field jql string
 
 ---@class AtlasJiraCustomFieldConfig
----@field name string
----@field format fun(value: any): string|nil
+---@field id string Jira field ID, like "customfield_10038".
+---@field name string|nil
+---@field format (fun(field: JiraField): string|nil)|nil
 ---@field hl_group string|nil
----@field display "chip"|"table"|nil
+---@field display "chip"|"header"|"section"|nil
 
 ---@class AtlasJiraIssueTypeConfig
 ---@field icon string|nil
@@ -92,21 +94,13 @@
 
 ---@alias AtlasJiraIssueTypesConfig table<string, AtlasJiraIssueTypeConfig>
 
----@alias AtlasJiraProjectFieldsConfig table<string, AtlasJiraCustomFieldConfig>
-
 ---@class AtlasJiraProjectDefaultsConfig
 ---@field issue_type string|nil
 ---@field fields table<string, any>|nil
 
----@class AtlasJiraProjectOptions
----@field fields AtlasJiraProjectFieldsConfig|nil
----@field defaults AtlasJiraProjectDefaultsConfig|nil
-
 ---@class AtlasJiraProjectConfig
----@field story_points_field string|nil
----@field issue_types AtlasJiraIssueTypesConfig|nil
----@field status_icons table<string, string>|nil Icons by status name or category (new, indeterminate, done).
----@field [string] AtlasJiraProjectOptions
+---@field fields AtlasJiraCustomFieldConfig[]|nil
+---@field defaults AtlasJiraProjectDefaultsConfig|nil
 
 ---@class AtlasJiraBookmarkConfig : AtlasIssuesBookmarkConfig
 ---@field jql string
@@ -119,4 +113,7 @@
 ---@class AtlasJiraIssuesConfig
 ---@field views AtlasJiraViewConfig[]|nil
 ---@field bookmarks AtlasJiraBookmarksConfig|nil
----@field project_config AtlasJiraProjectConfig|nil
+---@field story_points_field string|nil
+---@field issue_types AtlasJiraIssueTypesConfig|nil
+---@field status_icons table<string, string>|nil Icons by status name or category (new, indeterminate, done).
+---@field projects table<string, AtlasJiraProjectConfig>|nil

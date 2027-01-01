@@ -775,7 +775,6 @@ pulls = {
 
 <img  alt="azure-pulls" src="https://github.com/user-attachments/assets/7ec68c57-7230-40bb-81d5-a93851fbabef" />
 
-
 </details>
 
 <a id="gitea"></a>
@@ -895,25 +894,25 @@ issues = {
       },
     },
 
-    project_config = {
-      -- The Jira custom field ID used for story points. Defaults to "customfield_10016".
-      story_points_field = "customfield_10016",
-      -- Override issue type styles by name (lowercase).
-      issue_types = {
-        bug = { icon = "" },
-        maintenance = { icon = "", hl_group = "AtlasTextWarning" },
-        infrastructure = { icon = "󰒋", hl_group = "AtlasLogInfo" },
-      },
-      -- Icons for issue statuses and the transition picker; names override categories.
-      status_icons = {
-        new = "●",
-        indeterminate = "",
-        done = "",
-        ["In Review"] = "",
-        ["Blocked"] = "",
-      },
+    -- The Jira custom field ID used for story points. Defaults to "customfield_10016".
+    story_points_field = "customfield_10016",
+    -- Override issue type styles by name (lowercase).
+    issue_types = {
+      bug = { icon = "" },
+      maintenance = { icon = "", hl_group = "AtlasTextWarning" },
+      infrastructure = { icon = "󰒋", hl_group = "AtlasLogInfo" },
+    },
+    -- Icons for issue statuses and the transition picker; names override categories.
+    status_icons = {
+      new = "●",
+      indeterminate = "",
+      done = "",
+      ["In Review"] = "",
+      ["Blocked"] = "",
+    },
 
-      -- Fields and defaults per project; see "Project fields" below.
+    -- Fields and defaults per project; see "Project fields" below.
+    projects = {
       KAN = { ... },
     },
   },
@@ -924,21 +923,23 @@ issues = {
 
 **Project fields**
 
-Custom fields to display go under `fields` in the project's entry, keyed by Jira field ID. Replace `KAN` with your project key.
+Custom fields to display go in the project's `fields` list, in the order they show up. `id` is the Jira field ID. Replace `KAN` with your project key.
 
 ```lua
 KAN = {
   fields = {
-    customfield_10003 = {
-      name = "Approvers", -- the field's label
-      format = function(value) -- what the detail panel shows
-        if type(value) ~= "table" or #value == 0 then
+    {
+      id = "customfield_10003",
+      name = "Approvers", -- optional, Jira's field name by default
+      ---@param field JiraField
+      format = function(field) -- optional, field.value.label by default
+        if #field.raw == 0 then
           return nil -- nil hides the field
         end
-        return table.concat(value, ", ")
+        return #field.raw .. " approvers" -- field.raw is Jira's value
       end,
-      hl_group = "AtlasChipActive",
-      display = "chip", -- "chip" or "table"
+      hl_group = "AtlasChipActive", -- chips and header only
+      display = "chip", -- "chip", "header" or "section" (rendered as markdown)
     },
   },
   -- Pre-fills new issues, with values as Jira shows them.
@@ -954,7 +955,20 @@ KAN = {
 },
 ```
 
-To find out which custom fields your project has, expand the field names of any issue: `https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names`. `names` maps each field ID to its name, and `fields` holds the value `format` receives.
+```lua
+-- JiraField, what format gets:
+{
+  id = "customfield_10069",
+  name = "Acceptance criteria",
+  kind = "paragraph", -- "select", "multi_select", "date", "labels", "sprint", "text", "number" or nil
+  raw = { ... }, -- Jira's value, untouched
+  value = { -- nil when the field is empty
+    label = "- Works offline", -- the value as text, rich text as markdown. format replaces it
+  },
+}
+```
+
+To find out which custom fields your project has, expand the field names of any issue: `https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names`. `names` maps each field ID to its name, and `fields` holds each raw value (`field.raw`).
 
 If you came here to replace the browser with this plugin, here's a curl for you:
 
@@ -963,8 +977,6 @@ curl -s -u "you@example.com:your_jira_api_token" \
   "https://your-site.atlassian.net/rest/api/3/issue/KAN-1?expand=names" \
   | jq .names
 ```
-
-Once you have the ID, use `jq .fields.customfield_10003` to see the value `format` receives.
 
 On Jira Server/Data Center, use `/rest/api/2/`, and with bearer auth `-H "Authorization: Bearer your_jira_api_token"`.
 
@@ -1104,7 +1116,6 @@ issues = {
 ```
 
 <img alt="azure-issues" src="https://github.com/user-attachments/assets/5c078ad6-6e13-49ed-b503-a9a0d139867b" />
-
 
 </details>
 

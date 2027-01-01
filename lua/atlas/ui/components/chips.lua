@@ -14,7 +14,7 @@ function M.render(chips, opts)
 	local has_chip = false
 
 	for _, chip in ipairs(chips) do
-		local label = string.format(" %s ", chip.label)
+		local label = string.format(" %s ", (chip.label:gsub("%s*\n%s*", " ")))
 		local gap = has_chip and " " or ""
 		if has_chip and line_width + vim.api.nvim_strwidth(gap .. label) > width then
 			table.insert(lines, line)

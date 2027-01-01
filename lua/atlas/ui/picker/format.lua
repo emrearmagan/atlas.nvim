@@ -138,11 +138,14 @@ function M.issue(issue, details, width, opts)
 	local status, author, extra = issue.status, issue.reporter, {}
 	if opts.provider == "jira" and details then
 		---@cast details JiraIssueDetails
+		local jira_mapper = require("atlas.issues.providers.jira.api.mapper")
 		status = details.status or status
 		author = details.reporter or author
 		extra[#extra + 1] = { "Priority", details.priority }
-		for _, field in ipairs(details.custom_fields) do
-			extra[#extra + 1] = { field.name, field.formatted }
+		for _, field in ipairs(jira_mapper.to_shown_fields(issue.key, details.custom_fields)) do
+			if field.display ~= "section" then
+				extra[#extra + 1] = { field.name, field.label }
+			end
 		end
 	end
 

@@ -1,19 +1,18 @@
 ---@type IssuesProviderDetail
 local M = {}
 
-local config = require("atlas.config")
 local icons = require("atlas.ui.shared.icons")
 local highlights = require("atlas.ui.highlights")
 local utils = require("atlas.ui.shared.utils")
 local helper = require("atlas.issues.ui.presentation")
 local spinner = require("atlas.ui.components.spinner")
+local mapper = require("atlas.issues.providers.jira.api.mapper")
 
 ---@param issue JiraIssue
----@param display "chip"|"table"
+---@param display "chip"|"header"
 ---@return boolean
 local function has_fields(issue, display)
-	local project_key = issue.project and issue.project.key or issue.key:match("^([^-]+)-")
-	for _, field in pairs((config.options.issues.jira.project_config[project_key] or {}).fields or {}) do
+	for _, field in ipairs(mapper.project_fields(issue.key)) do
 		if (field.display or "chip") == display then
 			return true
 		end
@@ -56,7 +55,7 @@ function M.header_fields(issue, details, loading)
 	}
 
 	if loading then
-		if has_fields(issue, "table") then
+		if has_fields(issue, "header") then
 			table.insert(fields, {
 				label = "Fields",
 				value = spinner.with_text("Loading..."),
@@ -65,11 +64,11 @@ function M.header_fields(issue, details, loading)
 		end
 	elseif details then
 		---@cast details JiraIssueDetails
-		for _, field in ipairs(details.custom_fields) do
-			if field.display == "table" then
+		for _, field in ipairs(mapper.to_shown_fields(issue.key, details.custom_fields)) do
+			if field.display == "header" then
 				table.insert(fields, {
 					label = field.name,
-					value = field.formatted,
+					value = field.label,
 					hl = field.hl_group or "Normal",
 				})
 			end
@@ -132,10 +131,10 @@ function M.chips(issue, details, loading)
 			})
 		end
 
-		for _, field in ipairs(details.custom_fields) do
+		for _, field in ipairs(mapper.to_shown_fields(issue.key, details.custom_fields)) do
 			if field.display == "chip" then
 				table.insert(chips, {
-					label = field.formatted,
+					label = field.label,
 					hl = field.hl_group and highlights.chip_from_group(field.hl_group) or "AtlasChipActive",
 				})
 			end
