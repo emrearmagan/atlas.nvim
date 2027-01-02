@@ -169,7 +169,7 @@ local function copy_url(notification)
 		return
 	end
 
-	vim.fn.setreg("+", notification.url)
+	utils.yank(notification.url)
 	notify.success("Copied URL")
 end
 

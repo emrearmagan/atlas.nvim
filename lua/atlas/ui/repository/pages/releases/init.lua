@@ -242,7 +242,7 @@ end
 local function copy_tag(state)
 	local entry = current(state)
 	if entry then
-		vim.fn.setreg("+", entry.release.tag)
+		utils.yank(entry.release.tag)
 		notify.success("Copied " .. entry.release.tag)
 	end
 end
@@ -251,7 +251,7 @@ end
 local function copy_url(state)
 	local entry = current(state)
 	if entry then
-		vim.fn.setreg("+", entry.asset and entry.asset.url or entry.release.url)
+		utils.yank(entry.asset and entry.asset.url or entry.release.url)
 		notify.success("Copied URL")
 	end
 end

@@ -5,6 +5,7 @@ local note_renderer = require("atlas.pulls.notes.ui.renderer")
 local requests = require("atlas.core.requests")
 local review = require("atlas.pulls.actions.review")
 local viewer = require("atlas.pulls.diff.viewer")
+local utils = require("atlas.ui.shared.utils")
 
 local M = {}
 
@@ -27,7 +28,7 @@ local function copy(text, count, noun)
 		notify.info("No open " .. noun .. "s to export")
 		return
 	end
-	vim.fn.setreg("+", text)
+	utils.yank(text)
 	notify.success(string.format("Copied %d %s", count, count == 1 and noun or noun .. "s"))
 end
 

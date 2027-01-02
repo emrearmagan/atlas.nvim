@@ -99,7 +99,7 @@ end
 ---@param state RepositoryOverview
 local function copy_url(state)
 	if state.repo.html_url then
-		vim.fn.setreg("+", state.repo.html_url)
+		utils.yank(state.repo.html_url)
 		notify.success("Copied URL")
 	end
 end

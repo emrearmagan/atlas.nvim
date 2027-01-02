@@ -259,7 +259,9 @@ function M.curl_request(method, url, headers, data, callback, opts)
 				error_body = nil
 			end
 
-			local response_text = one_line(body)
+			local response_text = body:match("^%s*<") and body:gsub("<[^>]*>", " ") or body
+			response_text = response_text:gsub("%s+", " ")
+			response_text = vim.trim(response_text):sub(1, 400)
 			if response_text == "" then
 				callback(error_body, string.format("HTTP %d", http_status), http_status)
 			else

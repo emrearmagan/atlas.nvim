@@ -458,7 +458,7 @@ function Explorer:copy_path()
 		return
 	end
 
-	vim.fn.setreg("+", file.path)
+	utils.yank(file.path)
 	notify.success("Copied file path")
 end
 

@@ -2,6 +2,7 @@ local M = {}
 
 local notify = require("atlas.core.notify")
 local providers = require("atlas.providers")
+local utils = require("atlas.ui.shared.utils")
 
 ---@type { cancel: fun() }|nil
 local active
@@ -142,7 +143,7 @@ function M.run(args)
 	notify.info("Opening " .. source.host .. " in your browser")
 	active = a.login({
 		on_code = function(code, uri, complete)
-			pcall(vim.fn.setreg, "+", code)
+			utils.yank(code)
 			notify.info(string.format("Enter code %s at %s", code, uri), { vim_notify = true })
 			if uri ~= nil then
 				vim.ui.open(complete or uri)

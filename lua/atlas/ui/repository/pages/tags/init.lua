@@ -255,7 +255,7 @@ end
 local function copy_sha(state)
 	local tag = current(state)
 	if tag then
-		vim.fn.setreg("+", tag.hash)
+		utils.yank(tag.hash)
 		notify.success("Copied commit SHA")
 	end
 end
@@ -264,7 +264,7 @@ end
 local function copy_url(state)
 	local tag = current(state)
 	if tag and tag.url and tag.url ~= "" then
-		vim.fn.setreg("+", tag.url)
+		utils.yank(tag.url)
 		notify.success("Copied URL")
 	elseif tag then
 		notify.warn("No URL available for this tag")

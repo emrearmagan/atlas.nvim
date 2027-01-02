@@ -258,7 +258,7 @@ end
 local function copy_url(state)
 	local discussion = current(state)
 	if discussion and discussion.url ~= "" then
-		vim.fn.setreg("+", discussion.url)
+		utils.yank(discussion.url)
 		notify.success("Copied URL")
 	end
 end

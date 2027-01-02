@@ -4,6 +4,7 @@ local config = require("atlas.config")
 local git_checkout = require("atlas.core.git.checkout")
 local console = require("atlas.ui.console")
 local icons = require("atlas.ui.shared.icons")
+local utils = require("atlas.ui.shared.utils")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 
@@ -123,7 +124,7 @@ M.copy_id = {
 	is_available = has_pr,
 	run = function(context, done)
 		local pr = assert(context.pr)
-		vim.fn.setreg("+", tostring(pr.id))
+		utils.yank(tostring(pr.id))
 		notify.success(string.format("Copied #%s to clipboard", tostring(pr.id)), { timeout = 1200 })
 		done({ changed_pr = false }, nil)
 	end,
@@ -142,7 +143,7 @@ M.copy_url = {
 			done(nil, "No URL available")
 			return
 		end
-		vim.fn.setreg("+", url)
+		utils.yank(url)
 		notify.success("Copied URL", { timeout = 1200 })
 		done({ changed_pr = false }, nil)
 	end,

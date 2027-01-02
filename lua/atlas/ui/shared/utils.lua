@@ -631,4 +631,10 @@ function M.task_text(text)
 	return (M.strip_markup(text):gsub("^%s*[-*+]?%s*%[[xX ]%]%s*", "", 1))
 end
 
+---@param text string
+function M.yank(text)
+	vim.fn.setreg('"', text)
+	pcall(vim.fn.setreg, "+", text)
+end
+
 return M

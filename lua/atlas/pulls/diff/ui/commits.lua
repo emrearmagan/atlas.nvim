@@ -250,7 +250,7 @@ function Commits:copy_hash()
 		return
 	end
 
-	vim.fn.setreg("+", commit.hash)
+	utils.yank(commit.hash)
 	notify.success("Copied commit SHA")
 end
 

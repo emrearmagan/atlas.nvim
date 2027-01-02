@@ -289,7 +289,7 @@ local function submit(state, editor)
 		local message = result.message or "PR created"
 		if result.url then
 			message = message .. ": " .. result.url
-			pcall(vim.fn.setreg, "+", result.url)
+			utils.yank(result.url)
 		end
 		notify.info(message, { vim_notify = true })
 		if result.url and not was_closed then

@@ -174,7 +174,7 @@ end
 local function copy_url(state)
 	local run = current(state)
 	if run and run.url then
-		vim.fn.setreg("+", run.url)
+		utils.yank(run.url)
 		notify.success("Copied URL")
 	elseif run then
 		notify.info("This build has no browser URL")

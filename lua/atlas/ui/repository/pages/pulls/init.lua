@@ -274,7 +274,7 @@ end
 local function copy_url(state)
 	local pr = current(state)
 	if pr and pr.link.html ~= "" then
-		vim.fn.setreg("+", pr.link.html)
+		utils.yank(pr.link.html)
 		notify.success("Copied URL")
 	end
 end

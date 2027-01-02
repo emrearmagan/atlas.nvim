@@ -133,7 +133,7 @@ function Session:open_actions(selection)
 			label = "Copy URL",
 			icon = icons.get("link"),
 			callback = function()
-				vim.fn.setreg("+", url)
+				utils.yank(url)
 				notify.success("Copied URL", { timeout = 1200 })
 			end,
 		}

@@ -8,6 +8,7 @@ local logs = require("atlas.pulls.pipelines.ui.logs")
 local logs_keymaps = require("atlas.pulls.pipelines.ui.logs.keymaps")
 local overview_keymaps = require("atlas.pulls.pipelines.ui.overview.keymaps")
 local help = require("atlas.ui.popups.help")
+local utils = require("atlas.ui.shared.utils")
 
 ---@param pane PullsPipelinesExplorer|PullsPipelinesLogs|PullsPipelinesOverview|PullsPipelinesConfig
 ---@param explorer_pane PullsPipelinesExplorer
@@ -73,7 +74,7 @@ local function shared_items(pane, session)
 				local url = selection
 					and (selection.job and selection.job.url or selection.pipeline and selection.pipeline.url)
 				if url and url ~= "" then
-					vim.fn.setreg("+", url)
+					utils.yank(url)
 					notify.success("Copied URL")
 				end
 			end,

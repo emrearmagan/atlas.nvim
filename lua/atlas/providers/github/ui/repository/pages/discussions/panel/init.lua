@@ -123,7 +123,7 @@ end
 ---@param panel GitHubDiscussionPanel
 local function copy_url(panel)
 	if type(panel.discussion) == "table" then
-		vim.fn.setreg("+", panel.discussion.url)
+		utils.yank(panel.discussion.url)
 		notify.success("Copied URL")
 	end
 end

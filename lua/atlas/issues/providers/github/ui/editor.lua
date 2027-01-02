@@ -9,6 +9,7 @@ local requests = require("atlas.core.requests")
 local users = require("atlas.providers.github.users")
 local highlights = require("atlas.ui.highlights")
 local icons = require("atlas.ui.shared.icons")
+local utils = require("atlas.ui.shared.utils")
 local presentation = require("atlas.issues.ui.presentation")
 
 ---@class GitHubIssueEditorValues
@@ -439,7 +440,7 @@ local function submit(state, editor)
 		local message = state.issue and "Issue updated" or "Issue created"
 		if not state.issue and result.url then
 			message = message .. ": " .. result.url
-			pcall(vim.fn.setreg, "+", result.url)
+			utils.yank(result.url)
 		end
 
 		notify.info(message, { vim_notify = true })

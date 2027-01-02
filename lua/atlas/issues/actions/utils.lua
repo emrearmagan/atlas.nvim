@@ -3,6 +3,7 @@ local M = {}
 local config = require("atlas.config")
 local console = require("atlas.ui.console")
 local icons = require("atlas.ui.shared.icons")
+local utils = require("atlas.ui.shared.utils")
 local logger = require("atlas.core.logger")
 local notify = require("atlas.core.notify")
 
@@ -151,8 +152,7 @@ M.copy_issue_key = {
 	is_available = has_issue,
 	run = function(context, done)
 		local key = tostring(context.issue and context.issue.key or "")
-		vim.fn.setreg("+", key)
-		vim.fn.setreg('"', key)
+		utils.yank(key)
 		notify.success("Copied issue key", { timeout = 1200 })
 		done(nil, nil)
 	end,
@@ -170,8 +170,7 @@ M.copy_issue_url = {
 			done(nil, "No URL available")
 			return
 		end
-		vim.fn.setreg("+", url)
-		vim.fn.setreg('"', url)
+		utils.yank(url)
 		notify.success("Copied URL", { timeout = 1200 })
 		done(nil, nil)
 	end,
