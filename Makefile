@@ -19,13 +19,13 @@ test:
 lint: lint-stylua lint-selene
 
 lint-stylua:
-	stylua --check lua spec
+	stylua --check lua plugin spec
 
 lint-selene:
-	selene lua spec
+	selene lua plugin spec
 
 format:
-	stylua lua spec
+	stylua lua plugin spec
 
 release:
 	./scripts/release.sh

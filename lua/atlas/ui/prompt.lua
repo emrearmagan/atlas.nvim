@@ -79,7 +79,7 @@ function M.open(opts)
 	})
 
 	local default = opts.default and tostring(opts.default) or ""
-	local keys = vim.api.nvim_replace_termcodes(":" .. cmd_name .. " " .. default, true, false, true)
+	local keys = vim.api.nvim_replace_termcodes(":" .. cmd_name .. " " .. default:gsub("<", "<lt>"), true, true, true)
 	vim.schedule(function()
 		vim.api.nvim_feedkeys(keys, "n", false)
 	end)

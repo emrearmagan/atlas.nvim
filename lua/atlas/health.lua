@@ -97,6 +97,23 @@ local function check_provider_views(id)
 	end
 end
 
+local function check_provider_names()
+	local known = {}
+	for _, provider in ipairs(providers.list()) do
+		known[provider.id] = true
+	end
+	local unknown = {}
+	for id in pairs(config.options.providers or {}) do
+		if not known[id] then
+			unknown[#unknown + 1] = id
+		end
+	end
+	table.sort(unknown)
+	for _, id in ipairs(unknown) do
+		vim.health.warn("Unknown provider: providers." .. id)
+	end
+end
+
 local function check_pulls()
 	local pulls = config.options.pulls
 	local diff_cmd = config.diff_command()
@@ -418,6 +435,7 @@ function M.check()
 	end
 	check_executable("git", "Git")
 	check_executable("curl", "curl")
+	check_provider_names()
 
 	vim.health.start("Pulls")
 	check_pulls()
